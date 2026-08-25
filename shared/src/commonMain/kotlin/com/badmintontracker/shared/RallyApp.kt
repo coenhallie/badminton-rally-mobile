@@ -1,7 +1,9 @@
 package com.badmintontracker.shared
 
 import com.badmintontracker.shared.localvideo.LocalAnnotationsRepository
+import com.badmintontracker.shared.localvideo.LocalVideoEntry
 import com.badmintontracker.shared.localvideo.LocalVideoRepository
+import com.badmintontracker.shared.prefs.PlaybackPreferenceRepository
 import com.badmintontracker.shared.prefs.ThemePreferenceRepository
 import com.badmintontracker.shared.repo.AnnotationsRepository
 import com.badmintontracker.shared.repo.AnnotationsRepositoryImpl
@@ -26,9 +28,20 @@ import kotlinx.coroutines.flow.map
 class RallyApp(
     config: SupabaseConfig,
     private val settings: Settings,
+    /**
+     * Secure store for the auth session. Defaults to [settings]; iOS passes a
+     * Keychain-backed store so the refresh token never sits in a plaintext plist.
+     */
+    sessionSettings: Settings = settings,
     httpEngine: HttpClientEngine? = null,
+    /**
+     * Releases the file behind a local-video entry when that entry is removed.
+     * iOS passes its file store's delete; Android's entries are content:// handles
+     * into the gallery, which the app must not delete. See [LocalVideoRepository].
+     */
+    onLocalVideoRemoved: (LocalVideoEntry) -> Unit = {},
 ) {
-    val client: SupabaseClient = buildSupabaseClient(config, settings, httpEngine)
+    val client: SupabaseClient = buildSupabaseClient(config, settings, sessionSettings, httpEngine)
     val auth:        AuthRepository        = AuthRepositoryImpl(client)
     val clips:       ClipsRepository       = ClipsRepositoryImpl(client)
     val annotations: AnnotationsRepository = AnnotationsRepositoryImpl(client)
@@ -39,7 +52,8 @@ class RallyApp(
     val authState: Flow<AuthState> = auth.sessionFlow.map { it.toAuthState() }
 
     // On-device local video registry + annotations (shared persistence, native UI).
-    val localVideos:      LocalVideoRepository       = LocalVideoRepository(settings)
-    val localAnnotations: LocalAnnotationsRepository = LocalAnnotationsRepository(settings)
-    val themePrefs:       ThemePreferenceRepository  = ThemePreferenceRepository(settings)
+    val localVideos:      LocalVideoRepository         = LocalVideoRepository(settings, onLocalVideoRemoved)
+    val localAnnotations: LocalAnnotationsRepository   = LocalAnnotationsRepository(settings)
+    val themePrefs:       ThemePreferenceRepository    = ThemePreferenceRepository(settings)
+    val playbackPrefs:    PlaybackPreferenceRepository = PlaybackPreferenceRepository(settings)
 }

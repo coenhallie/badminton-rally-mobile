@@ -1,14 +1,22 @@
 import Foundation
+import Shared
 
 enum LocalVideoLogic {
-    /// Same cap as Android's VideoIntake (and the web app): 1 GB.
-    static let maxSizeBytes: Int64 = 1_073_741_824
-
     /// Returns the user-facing rejection message, or nil when the size is acceptable.
+    /// The cap and its copy live in Shared (LocalVideoLimits) so Android and iOS
+    /// cannot drift apart on either.
     static func oversizeMessage(bytes: Int64) -> String? {
-        bytes > maxSizeBytes
-            ? "Video is larger than 1GB. Please use a shorter recording."
-            : nil
+        LocalVideoLimits.shared.oversizeMessage(sizeBytes: bytes)
+    }
+
+    /// Names of files in the store that no registry entry points at, given the
+    /// store's file names and the entries' Documents-relative paths.
+    ///
+    /// Compares by file name so a referenced path whose file is already gone
+    /// simply matches nothing, rather than shifting the result.
+    static func orphanedFileNames(inStore names: [String], referenced: [String]) -> [String] {
+        let keep = Set(referenced.map { ($0 as NSString).lastPathComponent })
+        return names.filter { !keep.contains($0) }
     }
 
     /// m:ss — matches Android's LocalVideoListViewModel.formatDuration.
