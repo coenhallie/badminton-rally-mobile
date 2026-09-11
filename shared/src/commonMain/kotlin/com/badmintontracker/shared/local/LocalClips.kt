@@ -80,3 +80,17 @@ fun localClipKeyPrefix(entryId: String): String = "$LOCAL_CLIP_PREFIX$entryId:"
  * not finished, and treating it as local would hide its share button.
  */
 fun List<RallyClip>.isLocalMatch(): Boolean = isNotEmpty() && all { isLocalClipId(it.id) }
+
+/**
+ * Whether [clip] belongs to the coach looking at it right now.
+ *
+ * A clip on this phone belongs to whoever is holding the phone - checked
+ * first and OR'd in, never folded into the [currentUserId] comparison,
+ * because `currentUserId()` is null in the window before supabase-kt restores
+ * the session, and comparing against it there would render a coach's own
+ * local rallies read-only: no Add note, no delete. The single definition
+ * both `ClipDetailViewModel` and `ClipDetailModel` call, so there is exactly
+ * one place this rule can drift.
+ */
+fun isOwnedBy(clip: RallyClip, currentUserId: String?): Boolean =
+    isLocalClipId(clip.id) || clip.ownerId == currentUserId

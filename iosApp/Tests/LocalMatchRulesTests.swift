@@ -18,11 +18,6 @@ final class LocalMatchRulesTests: XCTestCase {
         )
     }
 
-    /// The rule ClipDetailViewModel and ClipDetailModel both apply.
-    private func isOwner(_ clip: RallyClip, currentUserId: String?) -> Bool {
-        LocalClipsKt.isLocalClipId(id: clip.id) || clip.ownerId == currentUserId
-    }
-
     func testAMatchWhoseRalliesAreLocalCannotBeShared() {
         XCTAssertEqual(
             LocalClipsKt.isLocalMatch(
@@ -46,14 +41,14 @@ final class LocalMatchRulesTests: XCTestCase {
         // session. Comparing against it there renders a coach's own rallies
         // read-only: no Add note, no delete, intermittently, after a cold start.
         let local = clip(id: LocalClipsKt.localClipId(entryId: "e1", index: 1), owner: LocalClipsKt.LOCAL_CLIP_OWNER)
-        XCTAssertTrue(isOwner(local, currentUserId: nil))
-        XCTAssertTrue(isOwner(local, currentUserId: "someone"))
+        XCTAssertTrue(LocalClipsKt.isOwnedBy(clip: local, currentUserId: nil))
+        XCTAssertTrue(LocalClipsKt.isOwnedBy(clip: local, currentUserId: "someone"))
     }
 
     func testACloudRallyStillComparesOwners() {
         let cloud = clip(id: "6f1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9", owner: "owner")
-        XCTAssertTrue(isOwner(cloud, currentUserId: "owner"))
-        XCTAssertFalse(isOwner(cloud, currentUserId: "someone else"))
-        XCTAssertFalse(isOwner(cloud, currentUserId: nil))
+        XCTAssertTrue(LocalClipsKt.isOwnedBy(clip: cloud, currentUserId: "owner"))
+        XCTAssertFalse(LocalClipsKt.isOwnedBy(clip: cloud, currentUserId: "someone else"))
+        XCTAssertFalse(LocalClipsKt.isOwnedBy(clip: cloud, currentUserId: nil))
     }
 }

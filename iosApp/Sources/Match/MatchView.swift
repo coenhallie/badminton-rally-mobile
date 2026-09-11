@@ -713,7 +713,9 @@ struct MatchView: View {
                                 dismiss()
                             }
                         }
-                        Button("Analyze") { analyzeLocalVideo(videoId) }
+                        if canAnalyzeLocalVideo(entry: localEntry, device: localAnalysis?.state(for: videoId) ?? .idle) {
+                            Button("Analyze") { analyzeLocalVideo(videoId) }
+                        }
                         #if DEBUG
                         // The A/B comparison surface Route.LocalClips/
                         // LocalClipsView was written for (§8 of the 2026-09-11
@@ -749,6 +751,18 @@ struct MatchView: View {
             navigationTarget = CourtMarkingRoute(entryId: entryId)
         }
     }
+}
+
+/// Whether the match page's own "Analyze" item may be shown for `entry`.
+///
+/// Delegates to `LocalVideoStatus.canAnalyze`, the same rule the drawer row's
+/// own Analyze button uses: a device run never moves the entry's stage, so
+/// the stage alone cannot tell a run in flight from a fresh video. See
+/// `LocalAnalysisRunner.kt`'s own doc comment for what an ungated Analyze
+/// item does over a run already in progress.
+func canAnalyzeLocalVideo(entry: LocalVideoEntry?, device: LocalAnalysisState) -> Bool {
+    guard let entry else { return false }
+    return LocalVideoStatus.canAnalyze(stage: entry.stage, device: device)
 }
 
 /// What the match list's row says about this match's video, repeated on the

@@ -2,8 +2,8 @@ package com.badmintontracker.android.match
 
 import com.badmintontracker.shared.local.LOCAL_CLIP_OWNER
 import com.badmintontracker.shared.local.isLocalMatch
+import com.badmintontracker.shared.local.isOwnedBy
 import com.badmintontracker.shared.local.localClipId
-import com.badmintontracker.shared.local.isLocalClipId
 import com.badmintontracker.shared.model.RallyClip
 import io.kotest.matchers.shouldBe
 import kotlinx.datetime.Instant
@@ -17,10 +17,6 @@ class LocalMatchRulesTest {
         clipStoragePath = "x", annotationCount = 0,
         createdAt = Instant.fromEpochMilliseconds(0),
     )
-
-    /** The rule ClipDetailViewModel and ClipDetailModel both apply. */
-    private fun isOwner(clip: RallyClip, currentUserId: String?) =
-        isLocalClipId(clip.id) || clip.ownerId == currentUserId
 
     @Test
     fun a_match_whose_rallies_are_local_cannot_be_shared() {
@@ -36,15 +32,15 @@ class LocalMatchRulesTest {
         // currentUserId() is null in the window before supabase-kt restores the
         // session. Comparing against it there renders a coach's own rallies
         // read-only: no Add note, no delete, intermittently, after a cold start.
-        isOwner(clip(localClipId("e1", 1), LOCAL_CLIP_OWNER), currentUserId = null) shouldBe true
-        isOwner(clip(localClipId("e1", 1), LOCAL_CLIP_OWNER), currentUserId = "someone") shouldBe true
+        isOwnedBy(clip(localClipId("e1", 1), LOCAL_CLIP_OWNER), currentUserId = null) shouldBe true
+        isOwnedBy(clip(localClipId("e1", 1), LOCAL_CLIP_OWNER), currentUserId = "someone") shouldBe true
     }
 
     @Test
     fun a_cloud_rally_still_compares_owners() {
         val cloud = clip("6f1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9", "owner")
-        isOwner(cloud, currentUserId = "owner") shouldBe true
-        isOwner(cloud, currentUserId = "someone else") shouldBe false
-        isOwner(cloud, currentUserId = null) shouldBe false
+        isOwnedBy(cloud, currentUserId = "owner") shouldBe true
+        isOwnedBy(cloud, currentUserId = "someone else") shouldBe false
+        isOwnedBy(cloud, currentUserId = null) shouldBe false
     }
 }

@@ -63,6 +63,7 @@ import com.badmintontracker.android.ui.components.ShuttlButtonVariant
 import com.badmintontracker.android.ui.components.ThemeToggleButton
 import com.badmintontracker.android.ui.shareText
 import com.badmintontracker.shared.local.isLocalMatch
+import com.badmintontracker.shared.localvideo.AnalyzeStage
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
 import com.badmintontracker.shared.localvideo.canEditLocalVideoDetails
 import com.badmintontracker.shared.localvideo.canRemoveLocalVideo
@@ -365,10 +366,12 @@ fun MatchScreen(
                                         onClick = { overflowOpen = false; removeLocalTarget = true },
                                     )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text("Analyze") },
-                                    onClick = { overflowOpen = false; onAnalyzeLocalVideo(videoId) },
-                                )
+                                if (canAnalyzeLocalVideo(localEntry, localDeviceRunning)) {
+                                    DropdownMenuItem(
+                                        text = { Text("Analyze") },
+                                        onClick = { overflowOpen = false; onAnalyzeLocalVideo(videoId) },
+                                    )
+                                }
                                 // The A/B comparison surface Route.LocalClips was
                                 // written for (§8 of the 2026-09-11 design). Its
                                 // only entry point once the drawer item is gone.
@@ -528,6 +531,21 @@ fun MatchScreen(
         )
     }
 }
+
+/**
+ * Whether the match page's own "Analyze" item may be shown for [entry].
+ *
+ * Matches `LocalVideoListViewModel.kt`'s `canAnalyze` exactly: a device run
+ * never moves the entry's stage, so the stage alone cannot tell a run in
+ * flight from a fresh video. See `LocalAnalysisRunner.kt`'s own doc comment
+ * for what an ungated Analyze item does over a run already in progress -
+ * walks the coach through marking the court again, and `start()` returns
+ * immediately: twelve taps, no effect, no explanation.
+ */
+internal fun canAnalyzeLocalVideo(entry: LocalVideoEntry?, deviceRunning: Boolean): Boolean =
+    entry != null &&
+        (entry.stage == AnalyzeStage.LOCAL || entry.stage == AnalyzeStage.FAILED) &&
+        !deviceRunning
 
 /**
  * The confirm for both video gestures. What it says is built in shared
