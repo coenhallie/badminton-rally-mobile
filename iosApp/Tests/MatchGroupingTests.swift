@@ -340,4 +340,72 @@ final class MatchGroupingTests: XCTestCase {
         )
         XCTAssertEqual(rows.count, 2)
     }
+
+    // MARK: - Ownership (mirrors Android MatchOwnershipTest). A clip on this
+    // phone belongs to whoever is holding the phone (design section 4.3).
+    // `MatchGrouping.matches` must apply that rule too, not only
+    // `ClipDetailModel`'s per-clip check (Task 9) - without it every
+    // device-analysed match is classified not-owned and lands under "Shared
+    // with me" instead of "My matches", and mergeMatchRows' entry-binding
+    // fallback (above) never gets a video match to fold in, because `regroup()`
+    // only ever hands it `owned`.
+
+    private func localClip(entryId: String = "e1") -> ClipInfo {
+        clip(
+            id: LocalClipsKt.localClipId(entryId: entryId, index: 1), videoId: entryId,
+            owner: LocalClipsKt.LOCAL_CLIP_OWNER, rallyIndex: 1, createdAt: 0
+        )
+    }
+
+    func testAMatchCutOnThisPhoneIsOwned() {
+        // currentUserId() is nil in the window before supabase-kt restores the
+        // session. A local match must read as owned even then - the case that
+        // would regress silently, since it only shows up in a narrow
+        // cold-start window.
+        let nilUser = MatchGrouping.matches(
+            from: [localClip()], currentUserId: nil, sharerByVideoId: [:], metadataByVideoId: [:]
+        )
+        XCTAssertEqual(nilUser.owned.first?.isOwned, true)
+
+        let realUser = MatchGrouping.matches(
+            from: [localClip()], currentUserId: "real-user-uuid", sharerByVideoId: [:], metadataByVideoId: [:]
+        )
+        XCTAssertEqual(realUser.owned.first?.isOwned, true)
+    }
+
+    func testACloudMatchStillComparesOwners() {
+        let matching = MatchGrouping.matches(
+            from: [clip(id: "6f1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9", videoId: "v1", owner: "user-self", rallyIndex: 1, createdAt: 0)],
+            currentUserId: "user-self", sharerByVideoId: [:], metadataByVideoId: [:]
+        )
+        XCTAssertEqual(matching.owned.first?.isOwned, true)
+
+        let mismatched = MatchGrouping.matches(
+            from: [clip(id: "6f1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9", videoId: "v1", owner: "someone-else", rallyIndex: 1, createdAt: 0)],
+            currentUserId: "user-self", sharerByVideoId: [:], metadataByVideoId: [:]
+        )
+        XCTAssertEqual(mismatched.shared.first?.isOwned, false)
+    }
+
+    func testADeviceAnalysedVideoBoundToAScoredMatchIsOneRow() {
+        // End-to-end proof that rule 2 actually fires in production, not just
+        // against mergeMatchRows in isolation: MatchGrouping.matches ->
+        // owned/shared -> mergeMatchRows, for a video whose clips are all
+        // local and whose score card has no videoId yet (CREATE_ROW hasn't
+        // run). Before the ownership fix, `owned` was empty here and this row
+        // never resolved a video at all.
+        let result = MatchGrouping.matches(
+            from: [localClip()], currentUserId: "real-user-uuid", sharerByVideoId: [:], metadataByVideoId: [:]
+        )
+        let rows = mergeMatchRows(
+            videoMatches: result.owned,
+            scoreMatches: [scoreMatch("log-1", 200)],
+            attachByScoreLogId: [:],
+            scoreLogIdByVideoId: ["e1": "log-1"]
+        )
+
+        XCTAssertEqual(rows.count, 1)
+        guard case .score(let content) = rows[0] else { return XCTFail("expected a score row") }
+        XCTAssertEqual(content.video?.videoId, "e1")
+    }
 }

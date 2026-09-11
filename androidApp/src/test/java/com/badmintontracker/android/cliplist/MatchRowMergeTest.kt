@@ -1,5 +1,7 @@
 package com.badmintontracker.android.cliplist
 
+import com.badmintontracker.shared.local.LOCAL_CLIP_OWNER
+import com.badmintontracker.shared.local.localClipId
 import com.badmintontracker.shared.model.RallyClip
 import com.badmintontracker.shared.scoring.AttachKind
 import com.badmintontracker.shared.scoring.AttachStatus
@@ -156,5 +158,34 @@ class MatchRowMergeTest {
             scoreLogIdByVideoId = mapOf("e1" to "log-2"),
         )
         rows.size shouldBe 2
+    }
+
+    @Test
+    fun a_device_analysed_video_bound_to_a_scored_match_is_one_row() {
+        // End-to-end proof that rule 2 actually fires in production, not just
+        // against mergeMatchRows in isolation: toMatches -> partition(owned) ->
+        // mergeMatchRows, for a video whose clips are all local (ownerId =
+        // LOCAL_CLIP_OWNER, MatchOwnershipTest's concern) and whose score card
+        // has no videoId yet (CREATE_ROW hasn't run, this task's own concern).
+        // Before MatchOwnershipTest's fix, `owned` was empty here and this row
+        // never resolved a video at all.
+        val clip = RallyClip(
+            id = localClipId("e1", 1), videoId = "e1", ownerId = LOCAL_CLIP_OWNER, rallyIndex = 1,
+            startTimestamp = 0f, endTimestamp = 3f, durationSeconds = 3f,
+            clipStoragePath = "file:///x/rally-1.mp4", thumbnailStoragePath = "file:///x/rally-1.mp4",
+            title = null, annotationCount = 0, createdAt = Instant.fromEpochMilliseconds(0),
+        )
+        val (owned, _) = listOf(clip).toMatches(
+            currentUserId = "real-user-uuid", sharerByVideoId = emptyMap(), metadataByVideoId = emptyMap(),
+        ).partition { it.isOwned }
+
+        val rows = mergeMatchRows(
+            videoMatches = owned,
+            scoreMatches = listOf(scoreMatch("log-1", 200)),
+            scoreLogIdByVideoId = mapOf("e1" to "log-1"),
+        )
+
+        rows.size shouldBe 1
+        (rows.single() as MatchRow.Score).video?.videoId shouldBe "e1"
     }
 }

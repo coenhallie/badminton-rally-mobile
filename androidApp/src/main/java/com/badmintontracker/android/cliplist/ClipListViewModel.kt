@@ -2,6 +2,7 @@ package com.badmintontracker.android.cliplist
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.badmintontracker.shared.local.isLocalClipId
 import com.badmintontracker.shared.localvideo.AnalyzeCoordinator
 import com.badmintontracker.shared.localvideo.LocalVideoRepository
 import com.badmintontracker.shared.localvideo.canRemoveLocalVideo
@@ -79,7 +80,13 @@ internal fun List<RallyClip>.toMatches(
     groupBy { it.videoId }
         .map { (videoId, list) ->
             val cover = list.minByOrNull { it.rallyIndex } ?: list.first()
-            val owned = currentUserId != null && cover.ownerId == currentUserId
+            // A clip on this phone belongs to whoever is holding the phone -
+            // ownership does not route through auth. Checked first and OR'd in
+            // rather than folded into a currentUserId comparison: currentUserId()
+            // is null in the window before supabase-kt restores the session, and
+            // gating a local match on it there would flip the coach's own match
+            // to "Shared with me" until the session finished restoring.
+            val owned = isLocalClipId(cover.id) || (currentUserId != null && cover.ownerId == currentUserId)
             MatchSummary(
                 videoId = videoId,
                 rallyCount = list.size,

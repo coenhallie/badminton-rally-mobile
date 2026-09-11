@@ -63,7 +63,15 @@ enum MatchGrouping {
         let all = Dictionary(grouping: clips, by: \.videoId)
             .map { videoId, list -> MatchSummary in
                 let cover = list.min { $0.rallyIndex < $1.rallyIndex } ?? list[0]
-                let owned = currentUserId != nil && cover.ownerId == currentUserId
+                // A clip on this phone belongs to whoever is holding the phone -
+                // ownership does not route through auth. Checked first and OR'd
+                // in rather than folded into a currentUserId comparison:
+                // currentUserId() is nil in the window before supabase-kt
+                // restores the session, and gating a local match on it there
+                // would flip the coach's own match to "Shared with me" until
+                // the session finished restoring.
+                let owned = LocalClipsKt.isLocalClipId(id: cover.id)
+                    || (currentUserId != nil && cover.ownerId == currentUserId)
                 return MatchSummary(
                     videoId: videoId,
                     rallyCount: list.count,

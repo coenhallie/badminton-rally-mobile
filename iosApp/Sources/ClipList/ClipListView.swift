@@ -401,7 +401,13 @@ struct MatchesList: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if match.isOwned {
+                // A match on this phone alone has no server row to grant anyone;
+                // the share sheet's every outcome is an error. `model.owned` now
+                // includes these (the ownership fix above), so `isOwned` alone no
+                // longer means "shareable". Task 9 replaces this with the fuller
+                // isLocalMatch()-driven gate and moves the affordance for a local
+                // match into its own overflow menu.
+                if match.isOwned && !LocalClipsKt.isLocalClipId(id: match.coverClipId) {
                     Button {
                         shareTarget = match
                     } label: {
@@ -523,22 +529,26 @@ struct MatchesList: View {
                     // (SwiftUI's `AccessibilityTraits` has no public "not
                     // enabled" member to add directly - `.disabled` is the only
                     // way to produce that trait, hence the proxy.)
+                    // A video folded in here (Task 8's rule 2) can be a local
+                    // one, which has no server row to grant anyone - same
+                    // reasoning as `row(_:model:)`'s share button above.
+                    let canShare = content.video.map { !LocalClipsKt.isLocalClipId(id: $0.coverClipId) } ?? false
                     Button {
-                        if let video = content.video { shareTarget = video }
+                        if canShare, let video = content.video { shareTarget = video }
                     } label: {
                         Image(systemName: "square.and.arrow.up")
                             .foregroundStyle(Shuttl.textSecondary)
-                            .opacity(content.video != nil ? 1 : 0.35)
+                            .opacity(canShare ? 1 : 0.35)
                     }
                     .frame(width: 44, height: 44, alignment: .trailing)
                     .buttonStyle(.borderless)
                     .accessibilityRepresentation {
                         Button(
-                            content.video != nil ? "Share match" : "Add a video to share this match"
+                            canShare ? "Share match" : "Add a video to share this match"
                         ) {
-                            if let video = content.video { shareTarget = video }
+                            if canShare, let video = content.video { shareTarget = video }
                         }
-                        .disabled(content.video == nil)
+                        .disabled(!canShare)
                     }
                 }
             }

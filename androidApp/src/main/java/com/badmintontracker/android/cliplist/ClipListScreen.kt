@@ -56,6 +56,7 @@ import com.badmintontracker.android.ui.components.ShuttlEmptyState
 import com.badmintontracker.android.ui.icons.ShuttlIcons
 import com.badmintontracker.android.ui.theme.ShuttlRadius
 import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.shared.local.isLocalClipId
 import com.badmintontracker.shared.localvideo.AnalyzeStage
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
 import com.badmintontracker.shared.model.RallyClip
@@ -242,12 +243,27 @@ fun ClipListScreen(
                                     is MatchRow.Video -> VideoMatchRow(
                                         match = row.match,
                                         onClick = { onMatchClick(row.match) },
-                                        onShareClick = { sheetVideoId = row.match.videoId },
+                                        // A match on this phone alone has no server row to
+                                        // grant anyone; the share sheet's every outcome is
+                                        // an error. `ownedRows` now includes these (Task 8's
+                                        // ownership fix), so this can no longer assume every
+                                        // owned video is shareable. Task 9 replaces this with
+                                        // the fuller isLocalMatch()-driven gate and moves the
+                                        // affordance for a local match into the overflow menu.
+                                        onShareClick = if (isLocalClipId(row.match.coverClip.id)) {
+                                            null
+                                        } else {
+                                            { sheetVideoId = row.match.videoId }
+                                        },
                                     )
                                     is MatchRow.Score -> ScoreMatchRow(
                                         row = row,
                                         onClick = { onScoreMatchClick(row.card) },
-                                        onShareClick = row.video?.let { { sheetVideoId = it.videoId } },
+                                        // Same reasoning as VideoMatchRow above: a score row's
+                                        // folded video (Task 8's rule 2) can now be a local one.
+                                        onShareClick = row.video
+                                            ?.takeIf { !isLocalClipId(it.coverClip.id) }
+                                            ?.let { video -> { sheetVideoId = video.videoId } },
                                         onMarkCourt = { onAttachedMarkCourt(row.card.scoreLogId) },
                                         onRetry = { onAttachedRetry(row.card.scoreLogId) },
                                     )
