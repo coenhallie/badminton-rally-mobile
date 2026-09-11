@@ -66,6 +66,10 @@ The mobile app is versioned independently from the web app.
   seeks. Say which arm holds the racket and the other arm's tiles go away; the
   choice is remembered per match. A file whose court marks are missing or do
   not fit says which, because the two need different fixes.
+- Rallies analysed on the phone now appear as an ordinary match: one row in
+  "My matches", the rally list, and a rally page where they can be given notes
+  and labels like any other. They stay on the phone - a match analysed this way
+  is not uploaded and cannot be shared.
 
 ### Fixed
 - **Court mapping on iPhone placed every mark in the wrong place, and the near
