@@ -29,8 +29,16 @@ struct PlaybackPosition: Equatable {
 /// Portrait video gets a square card and sits pillarboxed in it rather than a
 /// card taller than the screen.
 ///
-/// Port of androidApp's `VideoCard.kt`, minus its pinch-to-zoom and pan, which
-/// are an interaction rather than a token and have not been ported yet.
+/// The frame pinches to zoom and pans once zoomed, up to `VideoZoom`'s limit; a
+/// double tap zooms in, or out again. The video and the `overlay` scale as one
+/// layer, which is the whole point of doing it here rather than leaving it to
+/// AVKit: the skeleton view draws its pose by letterbox arithmetic against the
+/// box it is handed, so a video that scales without the overlay leaves the
+/// drawing at the old size over a body that has moved.
+///
+/// Port of androidApp's `VideoCard.kt`, including its pinch-to-zoom and pan,
+/// which this carried a note about not having ported until it turned out that
+/// AVKit's own pinch was filling the gap badly - see `PlayerSurface`.
 struct ShuttlVideoCard<Overlay: View, ErrorContent: View>: View {
     let player: AVPlayer?
     let position: PlaybackPosition
@@ -45,6 +53,12 @@ struct ShuttlVideoCard<Overlay: View, ErrorContent: View>: View {
     /// and settles rather than jumping from nothing.
     @State private var measured: Double? = nil
 
+    /// Pinch, pan and double tap. The video and the overlay scale together as
+    /// one layer - see the body - because the overlay positions itself by
+    /// letterbox arithmetic against the box it is handed, so a frame that
+    /// scales without it leaves the drawing behind on a body that has moved.
+    @State private var zoom = VideoZoom()
+
     private var ratio: Double {
         // Never below 1: a portrait video in a card of its own ratio would be
         // taller than the screen. It gets a square card and pillarboxes.
@@ -52,19 +66,54 @@ struct ShuttlVideoCard<Overlay: View, ErrorContent: View>: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black
-            PlayerSurface(player: player)
-            overlay
-            chips
-            scrubBar
-            errorContent
+        GeometryReader { proxy in
+            ZStack {
+                Color.black
+                // The frame and whatever is drawn over it scale as ONE layer.
+                // Splitting them is the bug this exists to prevent: the skeleton
+                // is positioned by letterbox arithmetic against the box it is
+                // given, so a video that scales without it leaves the drawing
+                // sitting at the old size over a body that has moved.
+                ZStack {
+                    PlayerSurface(player: player)
+                    overlay
+                }
+                .scaleEffect(zoom.scale)
+                .offset(x: zoom.offset.width, y: zoom.offset.height)
+                // Chips, scrub bar and the error message stay outside the zoom
+                // layer. They are chrome about the video, not part of the
+                // picture, and Android keeps them outside its own layer too.
+                chips
+                scrubBar
+                errorContent
+            }
+            .contentShape(Rectangle())
+            .gesture(zoomGesture(in: proxy.size))
+            .simultaneousGesture(panGesture(in: proxy.size))
+            .onTapGesture(count: 2) { zoom.toggle(in: proxy.size) }
         }
         .aspectRatio(ratio, contentMode: .fit)
         .frame(maxWidth: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: ShuttlRadius.large))
         .padding(.horizontal, CardMetrics.gutter)
         .task(id: playerIdentity) { await trackPresentationSize() }
+        // An offset computed for one size is nonsense at another, and the card
+        // changes size on rotation and on entering fullscreen.
+        .onChange(of: ratio) { _, _ in zoom.reset() }
+    }
+
+    private func zoomGesture(in size: CGSize) -> some Gesture {
+        MagnifyGesture()
+            .onChanged { value in zoom.magnify(by: value.magnification, in: size) }
+            .onEnded { _ in zoom.settle() }
+    }
+
+    /// A one-finger drag pans only once zoomed. At 1x the card has nothing to
+    /// pan, and swallowing the drag there would take it from the scrub bar.
+    private func panGesture(in size: CGSize) -> some Gesture {
+        DragGesture()
+            .onChanged { value in zoom.pan(to: value.translation, in: size) }
+            .onEnded { _ in zoom.settle() }
     }
 
     private var chips: some View {
@@ -118,6 +167,94 @@ struct ShuttlVideoCard<Overlay: View, ErrorContent: View>: View {
         }
     }
 
+}
+
+/// Pinch-to-zoom, pan and double-tap state for the card.
+///
+/// Port of the three `remember`ed values and the `clamped` helper in
+/// androidApp's `VideoCard.kt`, with the same limits, so a coach who zooms on a
+/// phone and on an iPad-sized simulator gets the same frame either way. Holding
+/// it in one type rather than in three `@State` properties is what lets the
+/// clamping stay next to the numbers it clamps: an offset is only meaningful
+/// against the scale it was computed at, and the two are changed together on
+/// every gesture.
+@Observable
+final class VideoZoom {
+    private(set) var scale: CGFloat = 1
+    private(set) var offset: CGSize = .zero
+
+    /// The scale a gesture started from, so a magnification that reports its
+    /// change relative to the gesture's own start does not compound.
+    private var gestureStart: CGFloat = 1
+    private var offsetStart: CGSize = .zero
+
+    var isZoomed: Bool { scale > 1 }
+
+    func magnify(by magnification: CGFloat, in size: CGSize) {
+        let next = min(max(gestureStart * magnification, 1), Self.maxZoom)
+        // The offset scales with the zoom for the same reason Android's does:
+        // the point under the fingers should stay under them, and an offset
+        // computed at one scale points somewhere else at another.
+        offset = Self.clamped(offsetStart.scaled(by: next / gestureStart), at: next, in: size)
+        scale = next
+    }
+
+    func pan(to translation: CGSize, in size: CGSize) {
+        // At 1x there is nothing to pan, and swallowing the drag here would
+        // take it from the scrub bar underneath.
+        guard isZoomed else { return }
+        let candidate = CGSize(
+            width: offsetStart.width + translation.width,
+            height: offsetStart.height + translation.height
+        )
+        offset = Self.clamped(candidate, at: scale, in: size)
+    }
+
+    /// A double tap zooms in, or back out if already zoomed. Deliberately not
+    /// zooming on the tapped point: SwiftUI's tap gesture reports no location,
+    /// and Android's own double tap centres too once it clamps.
+    func toggle(in size: CGSize) {
+        if isZoomed {
+            reset()
+        } else {
+            scale = Self.doubleTapZoom
+            offset = .zero
+            settle()
+        }
+    }
+
+    func reset() {
+        scale = 1
+        offset = .zero
+        settle()
+    }
+
+    /// Anchors the next gesture to where this one left off.
+    func settle() {
+        gestureStart = scale
+        offsetStart = offset
+    }
+
+    /// How far the frame may be pushed before its own edge would come inside
+    /// the card, which is what stops a pan from revealing the black behind it.
+    private static func clamped(_ candidate: CGSize, at scale: CGFloat, in size: CGSize) -> CGSize {
+        let maxX = size.width * (scale - 1) / 2
+        let maxY = size.height * (scale - 1) / 2
+        return CGSize(
+            width: min(max(candidate.width, -maxX), maxX),
+            height: min(max(candidate.height, -maxY), maxY)
+        )
+    }
+
+    /// Both numbers are androidApp's, from `VideoCard.kt`.
+    private static let maxZoom: CGFloat = 5
+    private static let doubleTapZoom: CGFloat = 2.5
+}
+
+private extension CGSize {
+    func scaled(by factor: CGFloat) -> CGSize {
+        CGSize(width: width * factor, height: height * factor)
+    }
 }
 
 /// Mirrors the mock's own numbers. File-scope rather than nested in the card:
