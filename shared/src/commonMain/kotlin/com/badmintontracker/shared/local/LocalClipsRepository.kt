@@ -72,9 +72,24 @@ interface LocalClipsSource {
  * like a match rather than like a second kind of thing.
  *
  * [source] is the one platform seam - the clip sidecar is read with `File` on
- * Android and `URL` on iOS, neither of which exists here. It is called off the
- * main thread by its implementations and its result is cached per entry; the set
- * only changes when a run finishes, which is what [invalidate] is for.
+ * Android and `URL` on iOS, neither of which exists here.
+ *
+ * It is real disk work, not a lookup: a sidecar read plus a stat per rally for
+ * every analysed entry, and for a run cut before the sidecar existed - which has
+ * no bounds to reuse - one duration probe per clip, so a forty-rally match is
+ * forty file opens. Where that runs therefore matters, and the two paths differ
+ * on purpose:
+ *
+ *  - The first sweep runs on [scope], never on the thread that constructed this.
+ *    Both apps build their graph on the main thread before the first frame, and
+ *    doing those probes inline put Android in ANR range and iOS in launch
+ *    watchdog range on exactly the phones this ships to.
+ *  - [invalidate] calls it inline, on the caller's thread. That caller is a
+ *    finished analysis run, already off the main thread, and its read has to
+ *    have landed before the run reports itself done.
+ *
+ * The result is cached per entry; the set only changes when a run finishes,
+ * which is what [invalidate] is for.
  */
 class LocalClipsRepository(
     private val source: (entryId: String) -> List<LocalClipFile>,
@@ -84,7 +99,23 @@ class LocalClipsRepository(
     scope: CoroutineScope,
 ) : LocalClipsSource {
     private val files = MutableStateFlow<Map<String, List<LocalClipFile>>>(emptyMap())
-    private val loaded = mutableSetOf<String>()
+
+    /**
+     * The read in force for each entry, as a counter rather than a "has been
+     * read" flag.
+     *
+     * The first sweep runs on [scope] now, so it can overlap an [invalidate] of
+     * the same entry, and the two reads can finish in either order. Each read
+     * takes the next token before it starts and checks it again before it
+     * publishes: a read whose token is no longer current lost the race and drops
+     * its result, so what stands is the newest read rather than whichever read
+     * happened to return last. Without it a slow sweep could overwrite the fresh
+     * clips of a run that had already finished with the empty list it found
+     * before the cut.
+     *
+     * Every access is under [lock].
+     */
+    private val reads = mutableMapOf<String, Int>()
     private val lock = SyncLock()
 
     private val derived = MutableStateFlow<List<RallyClip>>(emptyList())
@@ -115,30 +146,64 @@ class LocalClipsRepository(
             ) { entries, counts, renames, byEntry -> recompute(entries, counts, renames, byEntry) }
                 .collect { derived.value = it }
         }
-        // Not inside the collector: loading reads a directory per entry and
-        // writes back through applyMoves, and a load driven by the flow it
+        // On [scope], not on the thread that constructs this: see the class KDoc.
+        // Both apps build their graph on the main thread before the first frame,
+        // and this is a directory read and a duration probe per clip.
+        //
+        // Not inside the collector either: loading reads a directory per entry
+        // and writes back through applyMoves, and a load driven by the flow it
         // feeds would provoke the emission that provokes the load.
-        localVideos.entries.value.forEach { load(it.id) }
+        scope.launch { localVideos.entries.value.forEach { read(it.id, force = false) } }
     }
 
     /**
      * Re-read one entry's clips from disk.
      *
-     * Called when a run finishes cutting, and when an entry this process has not
-     * seen appears. Not a flow: nothing on the phone can tell this class that a
-     * directory changed, and stat-ing one per redraw is what the cache avoids.
+     * Called when a run finishes cutting. Not a flow: nothing on the phone can
+     * tell this class that a directory changed, and stat-ing one per redraw is
+     * what the cache avoids.
+     *
+     * Synchronous on the caller's thread, and that is load-bearing rather than
+     * an oversight: a screen watching a run for Done reads the clip list the
+     * moment it sees it, so this has to have landed before the runner moves that
+     * state. Its callers are already off the main thread.
      */
-    fun invalidate(entryId: String) {
-        lock.withLock { loaded -= entryId }
-        load(entryId)
-    }
+    fun invalidate(entryId: String) = read(entryId, force = true)
 
-    private fun load(entryId: String) {
-        val alreadyLoaded = lock.withLock { !loaded.add(entryId) }
-        if (alreadyLoaded) return
+    /**
+     * Read one entry's clips and publish them, unless a newer read overtakes us.
+     *
+     * @param force re-read even when this entry has been read before. The first
+     *   sweep passes false, so an entry a finished run already refreshed is not
+     *   read a second time and cannot be reverted to what the sweep found;
+     *   [invalidate] passes true, because a re-read is the whole point of it.
+     */
+    private fun read(entryId: String, force: Boolean) {
+        var token = 0
+        val skip = lock.withLock {
+            val current = reads[entryId]
+            if (current != null && !force) {
+                true
+            } else {
+                token = (current ?: 0) + 1
+                reads[entryId] = token
+                false
+            }
+        }
+        if (skip) return
         val clips = source(entryId)
-        lock.withLock { files.value = files.value + (entryId to clips) }
-        partition(entryId, clips)
+        val superseded = lock.withLock {
+            if (reads[entryId] != token) {
+                true
+            } else {
+                files.value = files.value + (entryId to clips)
+                false
+            }
+        }
+        // Outside the lock: partition writes back through localAnnotations,
+        // which takes a lock of its own. Skipped when superseded - the read that
+        // overtook this one partitions against what it found instead.
+        if (!superseded) partition(entryId, clips)
     }
 
     /**

@@ -152,6 +152,58 @@ class LocalClipsRepositoryTest {
     }
 
     @Test
+    fun the_first_read_of_the_disk_does_not_happen_on_the_constructing_thread() = runTest {
+        val settings = MapSettings()
+        val videos = LocalVideoRepository(settings) {}
+        videos.add(entry("e1"))
+        var reads = 0
+        val repo = LocalClipsRepository(
+            source = { reads++; listOf(file(1, 10.0, 20.0)) },
+            localVideos = videos,
+            localAnnotations = LocalAnnotationsRepository(settings),
+            titles = LocalClipTitles(settings),
+            scope = backgroundScope,
+        )
+
+        // Nothing yet: both apps construct this on the main thread before the
+        // first frame, and the sweep is a directory read plus a duration probe
+        // per clip. Doing it inline was an ANR on Android and a launch watchdog
+        // kill on iOS. `backgroundScope` has not been run, so neither has it.
+        reads shouldBe 0
+        repo.clips.value shouldBe emptyList()
+
+        runCurrent()
+
+        reads shouldBe 1
+        repo.clips.value.single().id shouldBe "local:e1:1"
+    }
+
+    @Test
+    fun an_invalidate_that_beats_the_first_sweep_is_neither_lost_nor_repeated() = runTest {
+        val settings = MapSettings()
+        val videos = LocalVideoRepository(settings) {}
+        videos.add(entry("e1"))
+        var reads = 0
+        val repo = LocalClipsRepository(
+            source = { reads++; listOf(file(1, 10.0, 20.0)) },
+            localVideos = videos,
+            localAnnotations = LocalAnnotationsRepository(settings),
+            titles = LocalClipTitles(settings),
+            scope = backgroundScope,
+        )
+
+        // A run that finishes before the queued sweep has reached this entry.
+        repo.invalidate("e1")
+        runCurrent()
+
+        // Once, not twice: the sweep finds the entry already read and leaves it,
+        // so a finished run's clips can never be reverted to what the sweep saw
+        // before the cut.
+        reads shouldBe 1
+        repo.clips.value.single().id shouldBe "local:e1:1"
+    }
+
+    @Test
     fun removing_an_entry_drops_its_clips() = runTest {
         val (repo, _, videos) = fixture(
             entries = listOf(entry("e1")),
