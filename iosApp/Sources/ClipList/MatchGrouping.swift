@@ -155,8 +155,14 @@ func mergeMatchRows(
     let videoById = Dictionary(videoMatches.map { ($0.videoId, $0) }, uniquingKeysWith: { _, last in last })
     let logIds = Set(scoreMatches.map(\.scoreLogId))
     var claimed = Set(scoreMatches.compactMap(\.videoId))
-    for match in videoMatches where logIds.contains(scoreLogIdByVideoId[match.videoId] ?? "") {
-        claimed.insert(match.videoId)
+    // `if let` rather than `?? ""`: an empty-string fallback would let a score
+    // card whose id happened to be "" claim every unbound video. Kotlin's `in
+    // logIds` cannot make that mistake because null is never a Set member, and
+    // this is a port pair whose doc says the two must agree exactly.
+    for match in videoMatches {
+        if let bound = scoreLogIdByVideoId[match.videoId], logIds.contains(bound) {
+            claimed.insert(match.videoId)
+        }
     }
     let scoreRows = scoreMatches.map { card in
         MatchRow.score(ScoreRowContent(
@@ -222,4 +228,18 @@ func matchRowSecondary(_ match: MatchSummary) -> String {
 func topRallyName(clipId: String, rallyIndex: Int32, clips: [ClipInfo], matchTitle: String?) -> String {
     guard let clip = clips.first(where: { $0.id == clipId }) else { return "Rally #\(rallyIndex)" }
     return clipRowTitle(clip, matchTitle: matchTitle)
+}
+
+/// Which local entry (if any) a "My matches" video row's delete swipe should
+/// route removal to, because the row's video has no server row for
+/// `deleteMatchOrMessage` to act against - that call always fails ("Couldn't
+/// delete the match"). `nil` means the ordinary server-backed delete
+/// confirmation applies. Port of Android's `localRemovalTarget`.
+///
+/// Only called for `.video` rows: a `.score` row's bound video is removed by
+/// `deleteScoreMatch`/its bound-match path on its own, regardless of whether
+/// that video is local, so this deliberately has no case for it.
+func localRemovalTarget(for match: MatchSummary, localEntries: [LocalVideoEntry]) -> LocalVideoEntry? {
+    guard LocalClipsKt.isLocalClipId(id: match.coverClipId) else { return nil }
+    return localEntries.first { $0.id == match.videoId }
 }

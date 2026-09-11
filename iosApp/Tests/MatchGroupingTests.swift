@@ -339,6 +339,15 @@ final class MatchGroupingTests: XCTestCase {
             scoreLogIdByVideoId: ["e1": "log-2"]
         )
         XCTAssertEqual(rows.count, 2)
+        // Not just the count: a fallback that ignored WHICH log id names a
+        // video would also yield two rows, with the score row wrongly
+        // adopting e1 instead of leaving it unclaimed.
+        guard let scoreRow = rows.first(where: {
+            if case .score = $0 { return true } else { return false }
+        }), case .score(let content) = scoreRow else {
+            return XCTFail("expected a score row")
+        }
+        XCTAssertNil(content.video)
     }
 
     // MARK: - Ownership (mirrors Android MatchOwnershipTest). A clip on this
@@ -407,5 +416,39 @@ final class MatchGroupingTests: XCTestCase {
         XCTAssertEqual(rows.count, 1)
         guard case .score(let content) = rows[0] else { return XCTFail("expected a score row") }
         XCTAssertEqual(content.video?.videoId, "e1")
+    }
+
+    // MARK: - Local removal target (mirrors Android LocalRemovalTargetTest).
+    // No Swift counterpart to LocalRemovalTargetTest's third case
+    // (a_score_row_is_never_routed_here_even_when_its_video_is_local):
+    // `localRemovalTarget(for:localEntries:)` takes a `MatchSummary`, not a
+    // `MatchRow`, and is only ever called from `ClipListView.swift`'s `.video`
+    // switch case, so a score row cannot reach it at all - a stronger,
+    // compile-time version of the guarantee Android's runtime check gives.
+
+    private func localEntry(id: String) -> LocalVideoEntry {
+        LocalVideoEntry(
+            id: id, uri: "LocalVideos/\(id).mp4", displayName: "\(id).mp4",
+            durationMs: 60_000, sizeBytes: 1_000_000, addedAtEpochMs: 0,
+            title: nil, description: nil, keypoints: nil, stage: .local,
+            failedStep: nil, failureMessage: nil, resultSeen: false, scoreLogId: nil
+        )
+    }
+
+    func testALocalVideoRowRoutesToItsMatchingLocalEntry() {
+        let result = MatchGrouping.matches(
+            from: [localClip()], currentUserId: "real-user-uuid", sharerByVideoId: [:], metadataByVideoId: [:]
+        )
+        let target = localRemovalTarget(for: result.owned[0], localEntries: [localEntry(id: "e1")])
+        XCTAssertEqual(target?.id, "e1")
+    }
+
+    func testACloudVideoRowHasNoLocalRemovalTarget() {
+        let cloudClip = clip(id: "6f1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9", videoId: "v1", owner: "user-self", rallyIndex: 1, createdAt: 0)
+        let result = MatchGrouping.matches(
+            from: [cloudClip], currentUserId: "user-self", sharerByVideoId: [:], metadataByVideoId: [:]
+        )
+        let target = localRemovalTarget(for: result.owned[0], localEntries: [localEntry(id: "v1")])
+        XCTAssertNil(target)
     }
 }

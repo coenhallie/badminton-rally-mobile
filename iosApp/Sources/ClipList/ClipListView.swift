@@ -210,13 +210,28 @@ struct MatchesList: View {
                     ForEach(model.ownedRows) { listRow in
                         switch listRow {
                         case .video(let match):
+                            // A video with no server row (Task 8's ownership fix moved
+                            // these here from "Shared with me") has nothing for
+                            // deleteMatchOrMessage to delete against - it would always
+                            // fail with "Couldn't delete the match". Routed to the same
+                            // local-removal path "On this phone" already uses (via
+                            // `intake.remove`, no separate confirmation, matching that
+                            // section's own swipe) instead of leaving a swipe labelled
+                            // "Delete" that can only lie. Task 9 restores an explicit
+                            // "Remove from app" item on the match page itself; this is
+                            // the only gesture this row has until then.
+                            let localTarget = localRemovalTarget(for: match, localEntries: model.localEntries)
                             row(match, model: model)
                                 .drawerListRow()
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                     Button {
-                                        confirmTarget = PendingMatchAction(match: match, kind: .deleteMatch)
+                                        if let entry = localTarget {
+                                            intake.remove(entry: entry)
+                                        } else {
+                                            confirmTarget = PendingMatchAction(match: match, kind: .deleteMatch)
+                                        }
                                     } label: {
-                                        Label("Delete", systemImage: "trash")
+                                        Label(localTarget != nil ? "Remove" : "Delete", systemImage: "trash")
                                     }
                                     // Swipe labels render white on the tint, and white on
                                     // Shuttl.error is 3.76:1. onError is the pairing that

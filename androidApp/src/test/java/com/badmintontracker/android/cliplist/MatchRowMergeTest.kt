@@ -158,6 +158,10 @@ class MatchRowMergeTest {
             scoreLogIdByVideoId = mapOf("e1" to "log-2"),
         )
         rows.size shouldBe 2
+        // Not just the count: a fallback that ignored WHICH log id names a
+        // video would also yield two rows, with the score row wrongly
+        // adopting e1 instead of leaving it unclaimed.
+        (rows.single { it is MatchRow.Score } as MatchRow.Score).video.shouldBeNull()
     }
 
     @Test

@@ -224,15 +224,25 @@ fun ClipListScreen(
                     if (state.ownedRows.isNotEmpty()) {
                         item(key = "header-owned") { DrawerSectionLabel("My matches") }
                         items(state.ownedRows, key = { it.key }) { row ->
+                            val localEntryToRemove = localRemovalTarget(row, localRows)
                             MatchRowContainer(
-                                label = "Delete",
+                                label = if (localEntryToRemove != null) "Remove" else "Delete",
                                 onSwiped = {
                                     when (row) {
-                                        is MatchRow.Video -> deleteTarget = row.match
+                                        is MatchRow.Video ->
+                                            if (localEntryToRemove != null) {
+                                                localRemoveTarget = localEntryToRemove
+                                            } else {
+                                                deleteTarget = row.match
+                                            }
                                         is MatchRow.Score ->
                                             // A row with clips deletes two things, not one:
                                             // the video and the score log. That case gets its
                                             // own confirmation so the wording can say so.
+                                            // (The bound-video case is never local-only here:
+                                            // deleteScoreLog already removes the bound local
+                                            // entry on its own path, so there is nothing extra
+                                            // for this swipe to route around.)
                                             if (row.video != null) deleteBoundMatchTarget = row
                                             else deleteScoreTarget = row.card
                                     }
@@ -479,6 +489,22 @@ private val MONTHS = listOf(
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 )
+
+/**
+ * Which local entry (if any) a "My matches" row's delete swipe should route
+ * removal to, because the row's video has no server row for `vm.deleteMatch`
+ * to act against - that call would always fail with "Couldn't delete the
+ * match". Null means the ordinary server-backed delete confirmation applies.
+ *
+ * Only [MatchRow.Video] is ever local-only here: a [MatchRow.Score]'s bound
+ * video is removed by `deleteScoreLog`/`deleteBoundMatch` on its own path
+ * regardless of whether that video is local, so this deliberately does not
+ * touch that branch.
+ */
+internal fun localRemovalTarget(row: MatchRow, localRows: List<LocalVideoRow>): LocalVideoEntry? =
+    (row as? MatchRow.Video)
+        ?.takeIf { isLocalClipId(it.match.coverClip.id) }
+        ?.let { r -> localRows.firstOrNull { it.entry.id == r.match.videoId }?.entry }
 
 /**
  * Headline for a match row. A named match leads with its name; an unnamed one
