@@ -200,10 +200,16 @@ final class ClipListModel {
         )
         owned = result.owned
         shared = result.shared
+        // Entries carry the binding the score log cannot hold yet. See mergeMatchRows.
+        let bindings = Dictionary(
+            localEntries.compactMap { entry in entry.scoreLogId.map { (entry.id, $0) } },
+            uniquingKeysWith: { _, last in last }
+        )
         ownedRows = mergeMatchRows(
             videoMatches: owned,
             scoreMatches: scoreCards,
-            attachByScoreLogId: attachMap()
+            attachByScoreLogId: attachMap(),
+            scoreLogIdByVideoId: bindings
         )
     }
 }

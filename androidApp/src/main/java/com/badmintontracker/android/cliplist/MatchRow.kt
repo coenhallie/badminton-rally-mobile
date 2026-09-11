@@ -61,13 +61,26 @@ internal fun mergeMatchRows(
     videoMatches: List<MatchSummary>,
     scoreMatches: List<ScoreMatchCard>,
     attachByScoreLogId: Map<String, AttachStatus> = emptyMap(),
+    /**
+     * Which match each local entry was filmed for, keyed by video id.
+     *
+     * The second way a score match claims a video, and the only one that works
+     * before the cloud pipeline has run: `score_logs.video_id` has a foreign key
+     * to `videos(id)` and stays null until CREATE_ROW, which a device run never
+     * reaches, so the binding lives on `LocalVideoEntry.scoreLogId` instead.
+     * Without this a device-analysed video filmed for a scored match is two rows.
+     */
+    scoreLogIdByVideoId: Map<String, String> = emptyMap(),
 ): List<MatchRow> {
     val videoById = videoMatches.associateBy { it.videoId }
-    val claimed = scoreMatches.mapNotNull { it.videoId }.toSet()
+    val logIds = scoreMatches.mapTo(mutableSetOf()) { it.scoreLogId }
+    val claimed = scoreMatches.mapNotNullTo(mutableSetOf()) { it.videoId }
+        .apply { addAll(videoMatches.map { it.videoId }.filter { scoreLogIdByVideoId[it] in logIds }) }
     val scoreRows = scoreMatches.map { card ->
         MatchRow.Score(
             card = card,
-            video = card.videoId?.let(videoById::get),
+            video = card.videoId?.let(videoById::get)
+                ?: videoMatches.firstOrNull { scoreLogIdByVideoId[it.videoId] == card.scoreLogId },
             attach = attachByScoreLogId[card.scoreLogId],
         )
     }

@@ -302,4 +302,42 @@ final class MatchGroupingTests: XCTestCase {
         XCTAssertNil(content.video)
         XCTAssertEqual(content.attach?.text, "Clipping…")
     }
+
+    // MARK: - Device-analysed video attach (mirrors Android's two new
+    // MatchRowMergeTest cases). Named testADeviceAnalysedVideoFoldsIntoItsScoredMatch
+    // / testABindingToAnotherMatchDoesNotClaimTheVideo rather than the task's
+    // literal snake_case: XCTest only discovers methods whose selector begins
+    // with `test`, and the file's own convention already maps Android's
+    // snake_case names to camelCase `test...` ones (see e.g.
+    // testABoundMatchIsOneRowAndNotTwo above).
+
+    func testADeviceAnalysedVideoFoldsIntoItsScoredMatch() {
+        // score_logs.video_id has a foreign key to videos(id) and is null until
+        // the cloud pipeline's CREATE_ROW step, which a device run never reaches.
+        // The binding lives on the entry instead. Without the second claim
+        // source this emits two rows for one match: a video row of its own, and
+        // a score row still offering "Add video". Measured on a real device, ten
+        // of eleven videos were match-attached, so this is the common case.
+        let rows = mergeMatchRows(
+            videoMatches: [videoMatch("e1", 100)],
+            scoreMatches: [scoreMatch("log-1", 200)],
+            attachByScoreLogId: [:],
+            scoreLogIdByVideoId: ["e1": "log-1"]
+        )
+
+        XCTAssertEqual(rows.count, 1)
+        guard case .score(let content) = rows[0] else { return XCTFail("expected a score row") }
+        XCTAssertEqual(content.card.scoreLogId, "log-1")
+        XCTAssertEqual(content.video?.videoId, "e1")
+    }
+
+    func testABindingToAnotherMatchDoesNotClaimTheVideo() {
+        let rows = mergeMatchRows(
+            videoMatches: [videoMatch("e1", 100)],
+            scoreMatches: [scoreMatch("log-1", 200)],
+            attachByScoreLogId: [:],
+            scoreLogIdByVideoId: ["e1": "log-2"]
+        )
+        XCTAssertEqual(rows.count, 2)
+    }
 }

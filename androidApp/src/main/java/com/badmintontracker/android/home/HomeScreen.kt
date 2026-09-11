@@ -94,6 +94,8 @@ fun HomeScreen(
     onOpenLocalClips: ((LocalVideoEntry) -> Unit)? = null,
     localClipCount: (LocalVideoEntry) -> Int = { 0 },
     localRows: List<LocalVideoRow> = emptyList(),
+    /** See ClipListScreen's own doc on this parameter. */
+    localClipEntryIds: Set<String> = emptySet(),
     intakeError: String? = null,
     onIntakeErrorShown: () -> Unit = {},
     onLocalClick: (LocalVideoEntry) -> Unit = {},
@@ -229,6 +231,7 @@ fun HomeScreen(
                         onOpenLocalClips = onOpenLocalClips,
                         localClipCount = localClipCount,
                         localRows = localRows,
+                        localClipEntryIds = localClipEntryIds,
                         onLocalClick = onLocalClick,
                         onLocalAnalyze = onLocalAnalyze,
                         onLocalRemove = onLocalRemove,

@@ -223,6 +223,19 @@ fun AuthGate(
                     val homeSettledIds = homeStates
                         .filterValues { it is LocalAnalysisState.Done || it is LocalAnalysisState.Failed }
                         .keys
+                    // Collected so this recomposes whenever a run's cut
+                    // rallies land on disk (the same `files` update
+                    // `entryIdsWithClips` below reads) - without it the set
+                    // below could go stale for the life of the composition.
+                    // Keyed off `rally.localClips`, not `homeResults.clipCounts`
+                    // (which reads `localAnalysis.storedClips`, a different
+                    // source): a device-analysed video's own match row comes
+                    // from `CompositeClipsRepository` merging this same
+                    // `rally.localClips.clips`, so the "On this phone" filter
+                    // has to key off the source that produced that row, or the
+                    // two halves of the de-dup can disagree.
+                    val localClips by rally.localClips.clips.collectAsStateWithLifecycle()
+                    val localClipEntryIds = remember(localClips) { rally.localClips.entryIdsWithClips }
                     val homeResults by produceState(LocalRunResults(), homeEntryIds, homeSettledIds) {
                         value = withContext(Dispatchers.IO) {
                             LocalRunResults(
@@ -248,6 +261,7 @@ fun AuthGate(
                         onOpenLocalClips = { nav.navigate(Route.LocalClips(it.id)) },
                         localClipCount = { homeResults.clipCounts[it.id] ?: 0 },
                         localRows = localRows,
+                        localClipEntryIds = localClipEntryIds,
                         intakeError = intakeError,
                         onIntakeErrorShown = { intakeError = null },
                         onLocalClick = { nav.navigate(Route.LocalPlayer(it.id)) },

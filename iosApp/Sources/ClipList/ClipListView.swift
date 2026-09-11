@@ -139,9 +139,13 @@ struct MatchesList: View {
     @ViewBuilder
     private func content(_ model: ClipListModel) -> some View {
         // A video picked for a match is represented by that match's row
-        // (MatchRow.score's `video`). Listing it again here under "On this
-        // phone" would be the same match twice.
-        let standalone = model.localEntries.filter { $0.scoreLogId == nil }
+        // (MatchRow.score's `video`). A video whose rallies this phone cut is
+        // represented by its own match row (MatchRow.video). Listing either
+        // again here under "On this phone" would be the same match twice.
+        let localClipEntryIds = rally.localClips.entryIdsWithClips
+        let standalone = model.localEntries.filter {
+            $0.scoreLogId == nil && !localClipEntryIds.contains($0.id)
+        }
         return List {
             // The labels are rows INSIDE their section, not `Section(header:)`.
             // A plain list pins a header to the top and scrolls the rows under

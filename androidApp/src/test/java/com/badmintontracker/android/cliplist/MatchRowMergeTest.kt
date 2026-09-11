@@ -127,4 +127,34 @@ class MatchRowMergeTest {
         row.video.shouldBeNull()
         row.attach?.text shouldBe "Clipping…"
     }
+
+    @Test
+    fun a_device_analysed_video_folds_into_its_scored_match() {
+        // score_logs.video_id has a foreign key to videos(id) and is null until
+        // the cloud pipeline's CREATE_ROW step, which a device run never reaches.
+        // The binding lives on the entry instead. Without the second claim
+        // source this emits two rows for one match: a video row of its own, and
+        // a score row still offering "Add video". Measured on a real device, ten
+        // of eleven videos were match-attached, so this is the common case.
+        val rows = mergeMatchRows(
+            videoMatches = listOf(videoMatch("e1", 100)),
+            scoreMatches = listOf(scoreMatch("log-1", 200)),
+            scoreLogIdByVideoId = mapOf("e1" to "log-1"),
+        )
+
+        rows.size shouldBe 1
+        val row = rows.single() as MatchRow.Score
+        row.card.scoreLogId shouldBe "log-1"
+        row.video?.videoId shouldBe "e1"
+    }
+
+    @Test
+    fun a_binding_to_another_match_does_not_claim_the_video() {
+        val rows = mergeMatchRows(
+            videoMatches = listOf(videoMatch("e1", 100)),
+            scoreMatches = listOf(scoreMatch("log-1", 200)),
+            scoreLogIdByVideoId = mapOf("e1" to "log-2"),
+        )
+        rows.size shouldBe 2
+    }
 }

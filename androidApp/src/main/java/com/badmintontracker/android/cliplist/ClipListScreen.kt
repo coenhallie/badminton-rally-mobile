@@ -86,6 +86,13 @@ fun ClipListScreen(
     onLocalRemove: (LocalVideoEntry) -> Unit = {},
     onLocalResultSeen: (LocalVideoEntry) -> Unit = {},
     onLocalDetailsSaved: (id: String, title: String, description: String) -> Unit = { _, _, _ -> },
+    /**
+     * Entries with at least one cut rally. Backed by `rally.localClips.entryIdsWithClips`
+     * (Task 5/7): once an entry has clips it renders as its own match row
+     * (MatchRow.Video) or folded into a bound one (MatchRow.Score.video), and
+     * listing it again under "On this phone" would be the same match twice.
+     */
+    localClipEntryIds: Set<String> = emptySet(),
     /** Entry just imported or recorded: its details sheet opens once, unprompted. */
     autoDetailsEntryId: String? = null,
     onAutoDetailsShown: () -> Unit = {},
@@ -113,8 +120,11 @@ fun ClipListScreen(
     var detailsTarget by remember { mutableStateOf<DetailsTarget?>(null) }
 
     // A video picked for a match is represented by that match's row (MatchRow.Score.video).
-    // Listing it again here under "On this phone" would be the same match twice.
-    val standaloneRows = localRows.filter { it.entry.scoreLogId == null }
+    // A video whose rallies this phone cut is represented by its own match row.
+    // Listing either again here under "On this phone" would be the same match twice.
+    val standaloneRows = localRows.filter {
+        it.entry.scoreLogId == null && it.entry.id !in localClipEntryIds
+    }
 
     // The entry is persisted before this runs, so a dismissed sheet, a
     // backgrounded app or a crash never costs the user the video they just took.

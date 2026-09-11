@@ -131,17 +131,30 @@ enum MatchRow: Identifiable {
 func mergeMatchRows(
     videoMatches: [MatchSummary],
     scoreMatches: [ScoreMatchCard],
-    attachByScoreLogId: [String: AttachStatus]
+    attachByScoreLogId: [String: AttachStatus],
+    /// Which match each local entry was filmed for, keyed by video id.
+    ///
+    /// The second way a score match claims a video, and the only one that works
+    /// before the cloud pipeline has run: `score_logs.video_id` has a foreign key
+    /// to `videos(id)` and stays null until CREATE_ROW, which a device run never
+    /// reaches, so the binding lives on `LocalVideoEntry.scoreLogId` instead.
+    /// Without this a device-analysed video filmed for a scored match is two rows.
+    scoreLogIdByVideoId: [String: String] = [:]
 ) -> [MatchRow] {
     // uniquingKeysWith rather than uniqueKeysWithValues: a duplicate videoId is
     // unreachable today, but Kotlin's associateBy silently last-wins on one, and
     // this must not trap where Android would not.
     let videoById = Dictionary(videoMatches.map { ($0.videoId, $0) }, uniquingKeysWith: { _, last in last })
-    let claimed = Set(scoreMatches.compactMap(\.videoId))
+    let logIds = Set(scoreMatches.map(\.scoreLogId))
+    var claimed = Set(scoreMatches.compactMap(\.videoId))
+    for match in videoMatches where logIds.contains(scoreLogIdByVideoId[match.videoId] ?? "") {
+        claimed.insert(match.videoId)
+    }
     let scoreRows = scoreMatches.map { card in
         MatchRow.score(ScoreRowContent(
             card: card,
-            video: card.videoId.flatMap { videoById[$0] },
+            video: card.videoId.flatMap { videoById[$0] }
+                ?? videoMatches.first { scoreLogIdByVideoId[$0.videoId] == card.scoreLogId },
             attach: attachByScoreLogId[card.scoreLogId]
         ))
     }

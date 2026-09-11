@@ -117,6 +117,11 @@ class ClipListViewModel(
 
     private val scoreCards = scoreLogs.logs.map { logs -> logs.map(::buildScoreMatchCard) }
 
+    // Entries carry the binding the score log cannot hold yet. See mergeMatchRows.
+    private val scoreLogIdByVideoId = localVideos.entries.map { entries ->
+        entries.mapNotNull { e -> e.scoreLogId?.let { e.id to it } }.toMap()
+    }
+
     /**
      * What each scored match's video is doing, keyed by score log id. Built here
      * because it needs four sources at once: the score logs themselves, each
@@ -156,8 +161,9 @@ class ClipListViewModel(
             error = e,
         )
     }.combine(scoreCards) { base, cards -> base to cards }
-        .combine(attachStatuses) { (base, cards), attach ->
-            base.copy(ownedRows = mergeMatchRows(base.ownedMatches, cards, attach))
+        .combine(attachStatuses) { (base, cards), attach -> Triple(base, cards, attach) }
+        .combine(scoreLogIdByVideoId) { (base, cards, attach), bindings ->
+            base.copy(ownedRows = mergeMatchRows(base.ownedMatches, cards, attach, bindings))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ClipListState())
 
