@@ -59,6 +59,11 @@ class LocalClipTitles(private val settings: Settings) {
     private companion object { const val KEY = "local_clip_titles" }
 }
 
+/** What a composite needs from the local half: the current clips, as a flow. */
+interface LocalClipsSource {
+    val clips: StateFlow<List<RallyClip>>
+}
+
 /**
  * The rallies an on-device run cut, as the same [RallyClip] the cloud produces.
  *
@@ -77,7 +82,7 @@ class LocalClipsRepository(
     private val localAnnotations: LocalAnnotationsRepository,
     private val titles: LocalClipTitles,
     scope: CoroutineScope,
-) {
+) : LocalClipsSource {
     private val files = MutableStateFlow<Map<String, List<LocalClipFile>>>(emptyMap())
     private val loaded = mutableSetOf<String>()
     private val lock = SyncLock()
@@ -92,7 +97,7 @@ class LocalClipsRepository(
      * change while a coach is working, and a value captured once would leave a
      * rally row showing "0 notes" under a note they just wrote.
      */
-    val clips: StateFlow<List<RallyClip>> = derived.asStateFlow()
+    override val clips: StateFlow<List<RallyClip>> = derived.asStateFlow()
 
     /** Entries that have at least one cut rally - what the drawer's filter asks. */
     val entryIdsWithClips: Set<String>
