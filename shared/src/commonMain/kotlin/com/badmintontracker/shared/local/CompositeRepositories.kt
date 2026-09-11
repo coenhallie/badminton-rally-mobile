@@ -112,9 +112,22 @@ class CompositeAnnotationsRepository(
             // The anchor is what survives a re-analysis. Computed from the clip's
             // own start rather than stored by the caller, so every writer of a
             // local note gets it right by construction.
-            val start = localClips.clips.value.firstOrNull { it.id == clipId }?.startTimestamp ?: 0f
+            //
+            // Null when the clip's place in the video is not known - a run
+            // recovered by `PlayerTrackStore.scanClips` has start == end == 0, and
+            // so does a clip that has left the list entirely. There is no anchor
+            // to compute there, and the clip-relative time is NOT one: writing it
+            // under video time's name sits harmless until a re-run gives the
+            // partition real windows, and then files a note made 3s into rally 7
+            // at 00:00:03, onto rally 1. The design's §5.1 forbids exactly that,
+            // and `LocalAnnotationsRepository.anchoredNotesFor` already omits an
+            // anchorless note rather than guessing at one.
+            val anchor = localClips.clips.value
+                .firstOrNull { it.id == clipId }
+                ?.takeIf { it.endTimestamp > it.startTimestamp }
+                ?.let { it.startTimestamp + timestampSeconds }
             localAnnotations
-                .add(clipId, timestampSeconds, body, label, videoTimestampSeconds = start + timestampSeconds)
+                .add(clipId, timestampSeconds, body, label, videoTimestampSeconds = anchor)
                 .toRallyAnnotation(clipId)
         }
     }

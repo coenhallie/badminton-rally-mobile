@@ -47,4 +47,52 @@ final class LocalPlayerModelTests: XCTestCase {
         XCTAssertEqual(rally.localAnnotations.byVideoId.value[clipKey]?.count, 1)
         XCTAssertNil(rally.localAnnotations.byVideoId.value[id])
     }
+
+    func testAddAnnotationSaysWhichRallyAMovedNoteWentTo() {
+        // The move above is also a disappearance: this screen's list reads the
+        // entry key alone, so the note the coach just wrote leaves the list they
+        // are looking at. Silence there is indistinguishable from a failed add,
+        // and the obvious response is to write it again.
+        let (rally, entry) = analysedEntry()
+        let model = LocalPlayerModel(rally: rally, entry: entry)
+
+        model.add(label: nil, body: "made while watching the whole video", atSeconds: 13)
+
+        // 1-based, like every other rally number here.
+        XCTAssertEqual(model.actionNotice, "Added to Rally #1")
+    }
+
+    func testAddAnnotationInDeadAirSaysNothing() {
+        // The note is still in the list in front of the coach, so there is
+        // nothing to account for.
+        let (rally, entry) = analysedEntry()
+        let model = LocalPlayerModel(rally: rally, entry: entry)
+
+        model.add(label: nil, body: "between rallies", atSeconds: 25)
+
+        XCTAssertNil(model.actionNotice)
+    }
+
+    /// One analysed entry whose single rally spans 10s-20s, with its clips
+    /// already read - the same fixture the repartition test builds inline.
+    private func analysedEntry() -> (RallyApp, LocalVideoEntry) {
+        let id = "wiring-\(UUID().uuidString)"
+        let clip = LocalClipFile(index: 1, startSeconds: 10, endSeconds: 20, durationSeconds: 10, url: "file:///c/1.mp4")
+        let rally = RallyAppIosKt.createRallyApp(
+            url: "https://test.supabase.co",
+            anonKey: "test-anon-key",
+            deleteLocalVideoFile: { _ in },
+            deleteLocalAnalysis: { _ in },
+            localClipFiles: { entryId in entryId == id ? [clip] : [] }
+        )
+        let entry = LocalVideoEntry(
+            id: id, uri: "file:///v/\(id).mp4", displayName: "\(id).mp4",
+            durationMs: 60_000, sizeBytes: 1, addedAtEpochMs: 0,
+            title: nil, description: nil, keypoints: nil, stage: .local,
+            failedStep: nil, failureMessage: nil, resultSeen: false, scoreLogId: nil
+        )
+        rally.localVideos.add(entry: entry)
+        rally.localClips.invalidate(entryId: id)
+        return (rally, entry)
+    }
 }

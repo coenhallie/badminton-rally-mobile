@@ -82,6 +82,7 @@ fun LocalPlayerScreen(
     val annotations by vm.state.collectAsStateWithLifecycle()
     val labelOptions by vm.labelOptions.collectAsStateWithLifecycle()
     val labelErrorMessage by vm.errorMessage.collectAsStateWithLifecycle()
+    val noteNotice by vm.notice.collectAsStateWithLifecycle()
     val player = remember {
         ExoPlayer.Builder(ctx).build().apply { setSeekParameters(SeekParameters.EXACT) }
     }
@@ -100,6 +101,18 @@ fun LocalPlayerScreen(
         val msg = labelErrorMessage ?: return@LaunchedEffect
         snackbar.showSnackbar(msg)
         vm.errorShown()
+    }
+
+    // A note that fell inside a rally's window is re-filed against that rally and
+    // therefore leaves this list, which reads the whole-video key alone. Saying
+    // where it went is the difference between a successful add and what otherwise
+    // looks exactly like a failed one. Held over fullscreen for the same reason
+    // the error above is.
+    LaunchedEffect(noteNotice, isFullscreen) {
+        if (isFullscreen) return@LaunchedEffect
+        val msg = noteNotice ?: return@LaunchedEffect
+        snackbar.showSnackbar(msg)
+        vm.noticeShown()
     }
 
     BackHandler(enabled = isFullscreen) { isFullscreen = false }

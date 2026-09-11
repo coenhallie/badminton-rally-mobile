@@ -11,6 +11,10 @@ final class LocalPlayerModel {
     var labels: [AnnotationLabel] = []
     var playbackError: String? = nil
     var actionError: String? = nil
+    /// Where a note the coach just wrote went, when it did not stay on this
+    /// screen. Separate from `actionError` because it is not one: the add
+    /// succeeded. See `add(label:body:atSeconds:)`.
+    var actionNotice: String? = nil
     private var fps: Float = 0
     private var statusObservation: NSKeyValueObservation?
 
@@ -56,10 +60,18 @@ final class LocalPlayerModel {
         return max(0, Float(CMTimeGetSeconds(time)))
     }
 
+    /// Writes a note against the whole video, and says where it ended up.
+    ///
+    /// The re-filing below is also a disappearance: `annotations` reads the entry
+    /// key alone, so a note that falls inside a rally's window leaves this
+    /// screen's list the instant it is written. With nothing said, a successful
+    /// add that vanishes looks exactly like a failed one, and the obvious
+    /// response is to write it again - and again. `noteMovedNotice` is the
+    /// confirmation, shared so both platforms word it the same way.
     func add(label: AnnotationLabel?, body: String, atSeconds: Float) {
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty && label == nil { return }
-        _ = rally.localAnnotations.add(
+        let added = rally.localAnnotations.add(
             videoId: entry.id,
             timestampSeconds: max(0, atSeconds),
             body: trimmed,
@@ -75,13 +87,21 @@ final class LocalPlayerModel {
         // without this it stays filed under the whole video until the next
         // cold start re-partitions everything. See
         // `LocalClipsRepository.repartition` and the 2026-09-11 design, §5.1/§5.3.
-        rally.localClips.repartition(entryId: entry.id)
+        let moved = rally.localClips.repartition(entryId: entry.id)
+            .first { $0.noteId == added.id }
+        actionNotice = moved.flatMap { NotePartitionKt.noteMovedNotice(move: $0) }
         actionError = nil
     }
 
     func delete(annotationId: String) {
         rally.localAnnotations.delete(videoId: entry.id, annotationId: annotationId)
         actionError = nil
+        // Cleared alongside the error for the same reason: it described the last
+        // thing that happened to this list, and this is a new one. Left set, a
+        // green "Added to Rally #1" would sit over a delete and claim it added
+        // something. Android cannot reach this - its snackbar dismisses itself
+        // and calls noticeShown() - so the banner has to say so here.
+        actionNotice = nil
     }
 
     func seek(toSeconds seconds: Float) {

@@ -73,7 +73,13 @@ class RallyApp(
      * and a build without the on-device pipeline both want.
      */
     localClipFiles: (entryId: String) -> List<LocalClipFile> = { _ -> emptyList() },
-    /** Scope for the local clip list's recomputation. App-scoped by both callers. */
+    /**
+     * Scope for the local clip list's recomputation.
+     *
+     * Android passes its own app-scoped one; iOS passes none and takes the
+     * default built here, which is app-scoped by construction because the
+     * `RallyApp` that owns it lives for the process.
+     */
     appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     val client: SupabaseClient = buildSupabaseClient(config, settings, sessionSettings, httpEngine)

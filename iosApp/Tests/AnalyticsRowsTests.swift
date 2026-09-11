@@ -79,14 +79,47 @@ final class AnalyticsRowsTests: XCTestCase {
         localEntries: [LocalVideoEntry] = [],
         ownedRows: [MatchRow] = [],
         sharedMatches: [MatchSummary] = [],
-        progress: [String: AnalyzeProgress] = [:]
+        progress: [String: AnalyzeProgress] = [:],
+        withClips: Set<String> = []
     ) -> [AnalyticsRow] {
         buildAnalyticsRows(
             localEntries: localEntries,
             ownedRows: ownedRows,
             sharedMatches: sharedMatches,
-            progressByEntryId: progress
+            progressByEntryId: progress,
+            entryIdsWithClips: withClips
         )
+    }
+
+    // MARK: - The two sections' de-duplication
+    // Mirrors Android's AnalyticsRowsTest three de-duplication cases.
+
+    func testAnEntryWhoseRalliesThisPhoneCutIsListedUnderMyMatches() {
+        // A device run produces a MatchRow.video now, so this entry was
+        // composing a row in BOTH sections. The de-dup at the end of
+        // buildAnalyticsRows collapses them - it keeps the local row on purpose,
+        // for a video-first cloud import - so what actually shipped is one row
+        // filed under "On this phone" while the drawer files the same match
+        // under "My matches". This screen's whole premise is that the two agree;
+        // the design's §6.1 states the rule.
+        let built = rows(
+            localEntries: [entry(id: "e1")],
+            ownedRows: [.video(videoMatch("e1"))],
+            withClips: ["e1"]
+        )
+
+        XCTAssertEqual(built.filter { $0.entryId == "e1" }.count, 1)
+        XCTAssertEqual(built.first { $0.entryId == "e1" }?.group, .ownedMatches)
+    }
+
+    func testAnEntryWithNoCutRalliesStillListsUnderOnThisPhone() {
+        let built = rows(localEntries: [entry(id: "e1")])
+        XCTAssertEqual(built.map(\.group), [.localVideos])
+    }
+
+    func testAnEntryAttachedToAScoredMatchIsNotALocalVideoRow() {
+        let built = rows(localEntries: [entry(id: "e1", scoreLogId: "log1")])
+        XCTAssertTrue(built.isEmpty)
     }
 
     /// Rows built by hand, for the one state `buildAnalyticsRows` cannot produce

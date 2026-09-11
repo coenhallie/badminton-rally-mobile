@@ -12,6 +12,7 @@ import com.badmintontracker.shared.localvideo.AnalyzeStage
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
 import com.badmintontracker.shared.model.RallyClip
 import com.badmintontracker.shared.scoring.ScoreMatchCard
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import kotlinx.datetime.Instant
 import org.junit.Test
@@ -84,22 +85,67 @@ class AnalyticsRowsTest {
     )
 
     private fun rows(
-        standalone: List<LocalVideoRow> = emptyList(),
+        local: List<LocalVideoRow> = emptyList(),
         owned: List<MatchRow> = emptyList(),
         shared: List<MatchSummary> = emptyList(),
         entries: List<LocalVideoEntry> = emptyList(),
         live: Map<String, LocalAnalysisState> = emptyMap(),
         progress: Map<String, AnalyzeProgress> = emptyMap(),
         tracks: Set<String> = emptySet(),
+        withClips: Set<String> = emptySet(),
     ) = buildAnalyticsRows(
-        standaloneLocalRows = standalone,
+        localRows = local,
         ownedRows = owned,
         sharedMatches = shared,
         localEntries = entries,
         liveAnalysisStates = live,
         progressByEntryId = progress,
         storedTrackIds = tracks,
+        entryIdsWithClips = withClips,
     )
+
+    // --- the two sections' de-duplication ---
+
+    @Test
+    fun an_entry_whose_rallies_this_phone_cut_is_listed_under_my_matches() {
+        // A device run produces a MatchRow.Video now, so this entry was
+        // composing a row in BOTH sections. The `distinctBy` at the end of
+        // buildAnalyticsRows collapses them - it keeps the local row on purpose,
+        // for a video-first cloud import - so what actually shipped is one row
+        // filed under "On this phone" while the drawer files the same match
+        // under "My matches". This screen's whole premise is that the two agree
+        // ("so the same match shows up in the same place on both screens"), and
+        // the design's §6.1 states the rule: an entry with local clips is
+        // excluded from the standalone section.
+        val e = entry(id = "e1")
+        val built = rows(
+            local = listOf(localRow(e)),
+            owned = listOf(MatchRow.Video(videoMatch("e1"))),
+            entries = listOf(e),
+            withClips = setOf("e1"),
+        )
+
+        built.count { it.entryId == "e1" } shouldBe 1
+        built.single { it.entryId == "e1" }.group shouldBe AnalyticsGroup.OWNED_MATCHES
+    }
+
+    @Test
+    fun an_entry_with_no_cut_rallies_still_lists_under_on_this_phone() {
+        val e = entry(id = "e1")
+        val built = rows(local = listOf(localRow(e)), entries = listOf(e))
+
+        built.map { it.group } shouldBe listOf(AnalyticsGroup.LOCAL_VIDEOS)
+    }
+
+    @Test
+    fun an_entry_attached_to_a_scored_match_is_not_a_local_video_row() {
+        // The filter this used to apply at the call site, now applied here so
+        // both platforms spell it in one place.
+        val e = entry(id = "e1", scoreLogId = "log1")
+        val built = rows(local = listOf(localRow(e)), entries = listOf(e))
+
+        built.shouldBeEmpty()
+    }
 
     // --- affordanceFor: the on-device pipeline's four non-idle states ---
 
@@ -180,7 +226,7 @@ class AnalyticsRowsTest {
     fun a_cloud_runs_progress_reaches_the_row_it_belongs_to() {
         val e = entry(id = "e1", stage = AnalyzeStage.UPLOADING)
         val row = rows(
-            standalone = listOf(localRow(e)),
+            local = listOf(localRow(e)),
             entries = listOf(e),
             progress = mapOf("e1" to AnalyzeProgress(entryId = "e1", uploadProgress = 0.25f)),
         ).single()
@@ -283,7 +329,7 @@ class AnalyticsRowsTest {
         // at any of these three call sites is a regression rather than a choice.
         val e = entry(id = "e1")
         val out = rows(
-            standalone = listOf(localRow(e)),
+            local = listOf(localRow(e)),
             entries = listOf(e),
             owned = listOf(MatchRow.Video(match = videoMatch("v1"))),
             shared = listOf(videoMatch("v2")),
@@ -317,7 +363,7 @@ class AnalyticsRowsTest {
     fun the_three_groups_come_out_in_display_order() {
         val e = entry(id = "e1")
         val out = rows(
-            standalone = listOf(localRow(e)),
+            local = listOf(localRow(e)),
             owned = listOf(MatchRow.Video(videoMatch("v1"))),
             shared = listOf(videoMatch("v2")),
             entries = listOf(e),
@@ -335,7 +381,7 @@ class AnalyticsRowsTest {
         // video is a list bug, not a second thing the coach can do.
         val e = entry(id = "v1")
         val out = rows(
-            standalone = listOf(localRow(e)),
+            local = listOf(localRow(e)),
             owned = listOf(MatchRow.Video(videoMatch("v1"))),
             entries = listOf(e),
         )
@@ -358,7 +404,7 @@ class AnalyticsRowsTest {
         // the affordance that works rather than swapping it for a spinner.
         val e = entry(id = "e1")
         val row = rows(
-            standalone = listOf(localRow(e)),
+            local = listOf(localRow(e)),
             entries = listOf(e),
             live = mapOf("e1" to LocalAnalysisState.Analysing(0.5f)),
             tracks = setOf("e1"),

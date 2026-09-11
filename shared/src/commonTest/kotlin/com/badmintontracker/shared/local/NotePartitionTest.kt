@@ -133,4 +133,30 @@ class NotePartitionTest {
         containingClip(clips, 10.0)?.index shouldBe 1
         containingClip(clips, 20.0)?.index shouldBe 1
     }
+
+    // --- what the player tells the coach after a note moves ---
+
+    @Test
+    fun the_notice_names_the_rally_a_note_was_filed_against() {
+        // 1-based, as localClipId writes it: the rally number is used as it
+        // stands, with no +1 anywhere between here and the screen.
+        noteMovedNotice(
+            NoteMove(
+                noteId = "n1", fromKey = "e1", toKey = localClipId("e1", 7),
+                timestampSeconds = 3.0, videoTimestampSeconds = 247.0,
+            ),
+        ) shouldBe "Added to Rally #7"
+    }
+
+    @Test
+    fun a_note_moved_back_to_the_whole_video_has_no_notice() {
+        // It is still in the list the coach is looking at, so there is nothing
+        // to reassure them about.
+        noteMovedNotice(
+            NoteMove(
+                noteId = "n1", fromKey = localClipId("e1", 7), toKey = "e1",
+                timestampSeconds = 247.0, videoTimestampSeconds = 247.0,
+            ),
+        ) shouldBe null
+    }
 }

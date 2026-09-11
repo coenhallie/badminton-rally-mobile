@@ -4,6 +4,7 @@ import com.badmintontracker.shared.localvideo.LocalAnnotationsRepository
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
 import com.badmintontracker.shared.localvideo.LocalVideoRepository
 import com.russhwolf.settings.MapSettings
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.TestScope
@@ -119,6 +120,52 @@ class LocalClipsRepositoryTest {
         runCurrent()
         repo.clips.value.map { it.title } shouldContainExactly
             listOf("Tuesday league", "The long one")
+    }
+
+    @Test
+    fun repartition_reports_the_notes_it_moved() = runTest {
+        // The player that calls this reads only the entry key, so a note the
+        // partition pulls off that key vanishes from the list the coach is
+        // looking at. Reporting the move is what lets that player say where it
+        // went instead of going silent.
+        val settings = MapSettings()
+        val videos = LocalVideoRepository(settings) {}
+        videos.add(entry("e1"))
+        val notes = LocalAnnotationsRepository(settings)
+        val repo = LocalClipsRepository(
+            source = { listOf(file(1, 10.0, 20.0)) },
+            localVideos = videos,
+            localAnnotations = notes,
+            titles = LocalClipTitles(settings),
+            scope = backgroundScope,
+        )
+        runCurrent()
+
+        val inside = notes.add("e1", timestampSeconds = 13f, body = "on the rally", label = null)
+        val moves = repo.repartition("e1")
+
+        moves.map { it.noteId } shouldContainExactly listOf(inside.id)
+        moves.single().toKey shouldBe "local:e1:1"
+    }
+
+    @Test
+    fun repartition_reports_nothing_for_a_note_in_dead_air() = runTest {
+        val settings = MapSettings()
+        val videos = LocalVideoRepository(settings) {}
+        videos.add(entry("e1"))
+        val notes = LocalAnnotationsRepository(settings)
+        val repo = LocalClipsRepository(
+            source = { listOf(file(1, 10.0, 20.0)) },
+            localVideos = videos,
+            localAnnotations = notes,
+            titles = LocalClipTitles(settings),
+            scope = backgroundScope,
+        )
+        runCurrent()
+
+        notes.add("e1", timestampSeconds = 25f, body = "between rallies", label = null)
+
+        repo.repartition("e1").shouldBeEmpty()
     }
 
     @Test

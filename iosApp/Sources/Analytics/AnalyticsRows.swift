@@ -225,7 +225,14 @@ func buildAnalyticsRows(
     /// matches would ask forty times on every redraw.
     storedTrackIds: Set<String> = [],
     /// What the on-device runner is doing, per entry. Absent means idle.
-    deviceStates: [String: LocalAnalysisState] = [:]
+    deviceStates: [String: LocalAnalysisState] = [:],
+    /// Entries with at least one cut rally, from `LocalClipsRepository`. Each one
+    /// is already a `MatchRow.video` in `ownedRows`, so composing a local-video
+    /// row for it too files the match under "On this phone" while the drawer
+    /// files it under "My matches" - this screen's whole premise is that the two
+    /// agree. The drawer applies the same exclusion; the design's §6.1 states
+    /// the rule.
+    entryIdsWithClips: Set<String> = []
 ) -> [AnalyticsRow] {
     func rowFor(
         key: String, entryId: String?, group: AnalyticsGroup, title: String, subtitle: String
@@ -263,9 +270,13 @@ func buildAnalyticsRows(
         )
     }
 
-    // A video picked for a match is that match's row, not a standalone one -
-    // the same filter `MatchesList`'s own "On this phone" section applies.
-    let localVideoRows = localEntries.filter { $0.scoreLogId == nil }.map { entry -> AnalyticsRow in
+    // A video picked for a match is that match's row, and a video whose rallies
+    // this phone cut is its own match row - the same two rules `MatchesList`'s
+    // own "On this phone" section applies, so the two screens can never disagree
+    // about which section a video belongs to.
+    let localVideoRows = localEntries
+        .filter { $0.scoreLogId == nil && !entryIdsWithClips.contains($0.id) }
+        .map { entry -> AnalyticsRow in
         return rowFor(
             key: "local-\(entry.id)",
             entryId: entry.id,

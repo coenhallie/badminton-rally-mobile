@@ -49,7 +49,8 @@ struct AnalyticsListView: View {
             sharedMatches: model.shared,
             progressByEntryId: progressById,
             storedTrackIds: storedTrackIds,
-            deviceStates: localAnalysis?.states ?? [:]
+            deviceStates: localAnalysis?.states ?? [:],
+            entryIdsWithClips: rally.localClips.entryIdsWithClips
         )
         let legend = analyticsLegend(for: rows)
 

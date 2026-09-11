@@ -133,7 +133,10 @@ class CompositeRepositoriesTest {
     }
 
     @Test
-    fun add_on_a_local_clip_id_missing_from_the_source_falls_back_to_a_zero_start() = runTest {
+    fun add_on_a_local_clip_id_missing_from_the_source_writes_no_anchor() = runTest {
+        // No clip, no bounds, no anchor. Writing the clip-relative time under
+        // video time's name is the one thing this must not do - the design's
+        // §5.1 calls inventing an anchor relocating a coach's note.
         val cloud = FakeAnnotationsRepository()
         val localAnnotations = LocalAnnotationsRepository(MapSettings())
         val clipId = localClipId("e1", 1)
@@ -142,7 +145,48 @@ class CompositeRepositoriesTest {
         val result = composite.add(clipId, timestampSeconds = 5f, body = "note", label = null)
 
         result.isSuccess shouldBe true
-        localAnnotations.annotationsFor(clipId).single().videoTimestampSeconds shouldBe 5f
+        localAnnotations.annotationsFor(clipId).single().videoTimestampSeconds shouldBe null
+    }
+
+    @Test
+    fun add_on_a_clip_with_unknown_bounds_writes_no_anchor() = runTest {
+        // A run recovered by PlayerTrackStore.scanClips has real files and
+        // start == end == 0. That is every run cut before the sidecar existed.
+        val cloud = FakeAnnotationsRepository()
+        val localAnnotations = LocalAnnotationsRepository(MapSettings())
+        val clip = boundlessLocalClip("e1", 1)
+        val composite = annotationsCompositeFor(cloud, localAnnotations, listOf(clip))
+
+        composite.add(clip.id, timestampSeconds = 3f, body = "note", label = null).isSuccess shouldBe true
+
+        localAnnotations.annotationsFor(clip.id).single().videoTimestampSeconds shouldBe null
+    }
+
+    @Test
+    fun a_note_on_a_boundless_clip_does_not_move_when_a_re_run_produces_real_windows() = runTest {
+        // The whole point of the null: the coach writes a note 3s into rally 7
+        // of a recovered run, then uses the match page's Analyze. The re-run
+        // writes real bounds, so the partition finally has windows to file
+        // against - and a fabricated 3f anchor would file this note at 00:00:03,
+        // onto rally 1. With no anchor, anchoredNotesFor omits it and it stays
+        // on the rally the coach put it on.
+        val cloud = FakeAnnotationsRepository()
+        val localAnnotations = LocalAnnotationsRepository(MapSettings())
+        val clip = boundlessLocalClip("e1", 7)
+        val composite = annotationsCompositeFor(cloud, localAnnotations, listOf(clip))
+        composite.add(clip.id, timestampSeconds = 3f, body = "note", label = null)
+
+        val moves = planNotePartition(
+            entryId = "e1",
+            notes = localAnnotations.anchoredNotesFor("e1"),
+            clips = listOf(
+                LocalClipFile(index = 1, startSeconds = 0.0, endSeconds = 20.0, durationSeconds = 20.0, url = "file:///c/e1/rally-1.mp4"),
+                LocalClipFile(index = 7, startSeconds = 247.0, endSeconds = 262.0, durationSeconds = 15.0, url = "file:///c/e1/rally-7.mp4"),
+            ),
+        )
+
+        moves.shouldBeEmpty()
+        localAnnotations.annotationsFor(clip.id).single().timestampSeconds shouldBe 3f
     }
 
     @Test
@@ -233,6 +277,14 @@ class CompositeRepositoriesTest {
         thumbnailStoragePath = "file:///c/$entryId/rally-$index.mp4",
         annotationCount = 0, createdAt = Instant.fromEpochMilliseconds(1_700_000_000_000),
     )
+
+    /**
+     * A clip whose place in the source video is unknown: start == end == 0, which
+     * is what `PlayerTrackStore.scanClips` produces for a run cut before the
+     * sidecar existed.
+     */
+    private fun boundlessLocalClip(entryId: String, index: Int) =
+        localClip(entryId, index).copy(startTimestamp = 0f, endTimestamp = 0f)
 
     /**
      * A composite over a stub local half. The real [LocalClipsRepository] needs a

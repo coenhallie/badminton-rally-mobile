@@ -215,27 +215,33 @@ fun ClipListScreen(
                     if (state.ownedRows.isNotEmpty()) {
                         item(key = "header-owned") { DrawerSectionLabel("My matches") }
                         items(state.ownedRows, key = { it.key }) { row ->
-                            val localEntryToRemove = localRemovalTarget(row, localRows)
+                            val swipe = matchRowSwipe(row, localRows)
                             MatchRowContainer(
-                                label = if (localEntryToRemove != null) "Remove" else "Delete",
+                                // Null withdraws the gesture entirely (see
+                                // DrawerRowContainer): a swipe that animates open
+                                // and can only fail is worse than none.
+                                label = when (swipe) {
+                                    is MatchRowSwipe.RemoveLocal -> "Remove"
+                                    MatchRowSwipe.Delete -> "Delete"
+                                    MatchRowSwipe.None -> null
+                                },
                                 onSwiped = {
-                                    when (row) {
-                                        is MatchRow.Video ->
-                                            if (localEntryToRemove != null) {
-                                                localRemoveTarget = localEntryToRemove
-                                            } else {
-                                                deleteTarget = row.match
-                                            }
-                                        is MatchRow.Score ->
-                                            // A row with clips deletes two things, not one:
-                                            // the video and the score log. That case gets its
-                                            // own confirmation so the wording can say so.
-                                            // (The bound-video case is never local-only here:
-                                            // deleteScoreLog already removes the bound local
-                                            // entry on its own path, so there is nothing extra
-                                            // for this swipe to route around.)
-                                            if (row.video != null) deleteBoundMatchTarget = row
-                                            else deleteScoreTarget = row.card
+                                    when (swipe) {
+                                        is MatchRowSwipe.RemoveLocal -> localRemoveTarget = swipe.entry
+                                        MatchRowSwipe.None -> Unit
+                                        MatchRowSwipe.Delete -> when (row) {
+                                            is MatchRow.Video -> deleteTarget = row.match
+                                            is MatchRow.Score ->
+                                                // A row with clips deletes two things, not one:
+                                                // the video and the score log. That case gets its
+                                                // own confirmation so the wording can say so.
+                                                // (The bound-video case is never local-only here:
+                                                // deleteScoreLog already removes the bound local
+                                                // entry on its own path, so there is nothing extra
+                                                // for this swipe to route around.)
+                                                if (row.video != null) deleteBoundMatchTarget = row
+                                                else deleteScoreTarget = row.card
+                                        }
                                     }
                                     false
                                 },
@@ -398,7 +404,8 @@ private data class DetailsTarget(val entry: LocalVideoEntry, val autoOpened: Boo
  */
 @Composable
 private fun MatchRowContainer(
-    label: String,
+    /** Null renders the row with no swipe gesture at all. */
+    label: String?,
     onSwiped: () -> Boolean,
     content: @Composable () -> Unit,
 ) {
@@ -481,21 +488,52 @@ private val MONTHS = listOf(
     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 )
 
+/** What a "My matches" row's trailing swipe should do. */
+internal sealed interface MatchRowSwipe {
+    /** The ordinary server-backed delete, with whichever confirmation the row's kind wants. */
+    data object Delete : MatchRowSwipe
+
+    /** Local removal of [entry]: this row's video has no server row to delete. */
+    data class RemoveLocal(val entry: LocalVideoEntry) : MatchRowSwipe
+
+    /** No gesture at all - see [matchRowSwipe] for why this is not [Delete]. */
+    data object None : MatchRowSwipe
+}
+
 /**
- * Which local entry (if any) a "My matches" row's delete swipe should route
- * removal to, because the row's video has no server row for `vm.deleteMatch`
- * to act against - that call would always fail with "Couldn't delete the
- * match". Null means the ordinary server-backed delete confirmation applies.
+ * What a "My matches" row's delete swipe should do.
+ *
+ * A row whose video has no server row has nothing for `vm.deleteMatch` to act
+ * against - that call would always fail with "Couldn't delete the match" - so
+ * it routes to the local-removal path instead.
+ *
+ * [MatchRowSwipe.None] is the third answer and not a redundant one. A promoted
+ * local match keeps its "My matches" row for the whole of a re-run started from
+ * the match page's own Analyze: a device run never moves `entry.stage`, and
+ * `invalidate` only fires once the run finishes cutting, so the previous run's
+ * clips - and therefore this row - persist throughout. Removing then deletes the
+ * clips directory out from under a live encoder, and falling through to the
+ * server delete only produces the error message above. Neither is an outcome
+ * worth offering, so the gesture is withdrawn, exactly as it is on the "On this
+ * phone" row, in both row menus and on the match page's own Remove item. The
+ * predicate is the row's own [LocalVideoRow.canRemove], which is
+ * `canRemoveLocalVideo(stage) && !deviceRunning` - asked of the row rather than
+ * recomputed here so there is one definition of it per platform.
  *
  * Only [MatchRow.Video] is ever local-only here: a [MatchRow.Score]'s bound
  * video is removed by `deleteScoreLog`/`deleteBoundMatch` on its own path
  * regardless of whether that video is local, so this deliberately does not
  * touch that branch.
  */
-internal fun localRemovalTarget(row: MatchRow, localRows: List<LocalVideoRow>): LocalVideoEntry? =
-    (row as? MatchRow.Video)
-        ?.takeIf { isLocalClipId(it.match.coverClip.id) }
-        ?.let { r -> localRows.firstOrNull { it.entry.id == r.match.videoId }?.entry }
+internal fun matchRowSwipe(row: MatchRow, localRows: List<LocalVideoRow>): MatchRowSwipe {
+    val match = (row as? MatchRow.Video)?.match?.takeIf { isLocalClipId(it.coverClip.id) }
+        ?: return MatchRowSwipe.Delete
+    // No row left for a video that still has clips is not reachable today - the
+    // clips are derived from the entry - but the server delete has nothing to
+    // act on either way, so it withdraws rather than offering a failing gesture.
+    val local = localRows.firstOrNull { it.entry.id == match.videoId } ?: return MatchRowSwipe.None
+    return if (local.canRemove) MatchRowSwipe.RemoveLocal(local.entry) else MatchRowSwipe.None
+}
 
 /**
  * Headline for a match row. A named match leads with its name; an unnamed one

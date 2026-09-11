@@ -107,3 +107,21 @@ fun planNotePartition(
         )
     }
 }
+
+/**
+ * What to tell the coach when a note they just made on the whole video was
+ * filed against a rally instead, or null when there is nothing to say.
+ *
+ * The whole-video player's note list reads the entry key alone, so a note the
+ * partition moves onto a rally leaves that list the instant it is written. With
+ * both platforms' banners error-only, a successful add that vanishes looked
+ * exactly like a failed one, and the obvious response is to write it again. The
+ * design's §6.2 keeps that player precisely so notes in no rally stay reachable,
+ * so this is the ordinary case rather than a corner.
+ *
+ * Null for a move back to the whole video: that note is still in the list in
+ * front of the coach, so there is nothing to account for. Shared rather than
+ * spelled on each platform so the two cannot word it differently.
+ */
+fun noteMovedNotice(move: NoteMove): String? =
+    localRallyIndexOf(move.toKey)?.let { "Added to Rally #$it" }

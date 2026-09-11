@@ -196,25 +196,43 @@ struct MatchesList: View {
                             // "Delete" that can only lie. Task 9 restores an explicit
                             // "Remove from app" item on the match page itself; this is
                             // the only gesture this row has until then.
-                            let localTarget = localRemovalTarget(for: match, localEntries: model.localEntries)
+                            let swipe = matchRowSwipe(
+                                for: match,
+                                localEntries: model.localEntries,
+                                deviceStates: localAnalysis?.states ?? [:]
+                            )
                             row(match, model: model)
                                 .drawerListRow()
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button {
-                                        if let entry = localTarget {
+                                    switch swipe {
+                                    // Nothing at all: the local removal this row
+                                    // needs is unsafe right now and the server
+                                    // delete has no row to act on. Same shape as
+                                    // the "On this phone" swipe's own gate above.
+                                    case .none:
+                                        EmptyView()
+                                    case .removeLocal(let entry):
+                                        Button {
                                             intake.remove(entry: entry)
-                                        } else {
-                                            confirmTarget = PendingMatchAction(match: match, kind: .deleteMatch)
+                                            thumbnails.evict(id: entry.id)
+                                        } label: {
+                                            Label("Remove", systemImage: "trash")
                                         }
-                                    } label: {
-                                        Label(localTarget != nil ? "Remove" : "Delete", systemImage: "trash")
+                                        // Swipe labels render white on the tint, and white on
+                                        // Shuttl.error is 3.76:1. onError is the pairing that
+                                        // exists for exactly this and gives 5.08:1, so it is
+                                        // stated rather than left to the system default.
+                                        .foregroundStyle(Shuttl.onError)
+                                        .tint(Shuttl.error)
+                                    case .delete:
+                                        Button {
+                                            confirmTarget = PendingMatchAction(match: match, kind: .deleteMatch)
+                                        } label: {
+                                            Label("Delete", systemImage: "trash")
+                                        }
+                                        .foregroundStyle(Shuttl.onError)
+                                        .tint(Shuttl.error)
                                     }
-                                    // Swipe labels render white on the tint, and white on
-                                    // Shuttl.error is 3.76:1. onError is the pairing that
-                                    // exists for exactly this and gives 5.08:1, so it is
-                                    // stated rather than left to the system default.
-                                    .foregroundStyle(Shuttl.onError)
-                                    .tint(Shuttl.error)
                                 }
                         case .score(let content):
                             scoreRow(content, model: model)

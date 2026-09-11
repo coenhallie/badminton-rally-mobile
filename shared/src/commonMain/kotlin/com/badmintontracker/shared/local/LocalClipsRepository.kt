@@ -213,24 +213,32 @@ class LocalClipsRepository(
      * For the full-video player: a note added there on an analysed entry belongs
      * to whichever rally contains it, and without this it sits in that player's
      * list and nowhere else until the next cold start.
+     *
+     * Returns what it moved, which that player needs: its note list reads the
+     * entry key alone, so a note this pulls onto a rally disappears from the
+     * list the coach is looking at the moment they write it. See
+     * [noteMovedNotice].
      */
-    fun repartition(entryId: String) = partition(entryId, files.value[entryId].orEmpty())
+    fun repartition(entryId: String): List<NoteMove> =
+        partition(entryId, files.value[entryId].orEmpty())
 
     /**
-     * Re-file this entry's notes against the rallies that exist now.
+     * Re-file this entry's notes against the rallies that exist now, and report
+     * what moved.
      *
      * One of the design's two triggers (§5.3), the other being a finished run.
      * Idempotent by construction, which is what makes it safe to run on every
-     * cold start for the life of the entry.
+     * cold start for the life of the entry - and why an empty result is the
+     * settled state rather than a failure.
      */
-    private fun partition(entryId: String, clips: List<LocalClipFile>) {
-        localAnnotations.applyMoves(
-            planNotePartition(
-                entryId = entryId,
-                notes = localAnnotations.anchoredNotesFor(entryId),
-                clips = clips,
-            ),
+    private fun partition(entryId: String, clips: List<LocalClipFile>): List<NoteMove> {
+        val moves = planNotePartition(
+            entryId = entryId,
+            notes = localAnnotations.anchoredNotesFor(entryId),
+            clips = clips,
         )
+        localAnnotations.applyMoves(moves)
+        return moves
     }
 
     private fun recompute(

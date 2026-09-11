@@ -3,6 +3,7 @@ package com.badmintontracker.android.localvideo
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.badmintontracker.shared.local.LocalClipsRepository
+import com.badmintontracker.shared.local.noteMovedNotice
 import com.badmintontracker.shared.localvideo.LocalAnnotation
 import com.badmintontracker.shared.localvideo.LocalAnnotationsRepository
 import com.badmintontracker.shared.model.AnnotationLabel
@@ -44,6 +45,17 @@ class LocalPlayerViewModel(
 
     fun errorShown() { _errorMessage.value = null }
 
+    /**
+     * Where a note the coach just wrote went, when it did not stay here.
+     *
+     * Separate from [errorMessage] because it is not one: the add succeeded. See
+     * [addAnnotation] for why the screen cannot stay silent about it.
+     */
+    private val _notice = MutableStateFlow<String?>(null)
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+
+    fun noticeShown() { _notice.value = null }
+
     private val _seekTo = MutableSharedFlow<Long>(extraBufferCapacity = 1)
     val seekTo: SharedFlow<Long> = _seekTo
 
@@ -59,14 +71,25 @@ class LocalPlayerViewModel(
         _seekTo.tryEmit((a.timestampSeconds * 1000).toLong())
     }
 
+    /**
+     * Writes a note against the whole video, and says where it ended up.
+     *
+     * The re-filing below is also a disappearance: [state] reads the entry key
+     * alone, so a note that falls inside a rally's window leaves this screen's
+     * list the instant it is written. With nothing said, a successful add that
+     * vanishes looks exactly like a failed one, and the obvious response is to
+     * write it again - and again. [noteMovedNotice] is the confirmation, shared
+     * so both platforms word it the same way.
+     */
     fun addAnnotation(timestampSeconds: Float, body: String, label: AnnotationLabel?) {
         val trimmed = body.trim()
         if (trimmed.isEmpty() && label == null) return
-        annotations.add(videoId, timestampSeconds.coerceAtLeast(0f), trimmed, label)
+        val added = annotations.add(videoId, timestampSeconds.coerceAtLeast(0f), trimmed, label)
         // On an analysed entry the new note may fall inside a rally's window;
         // without this it stays filed under the whole video until the next
         // cold start re-partitions everything.
-        localClips.repartition(videoId)
+        val moved = localClips.repartition(videoId).firstOrNull { it.noteId == added.id }
+        _notice.value = moved?.let { noteMovedNotice(it) }
     }
 
     fun deleteAnnotation(id: String) = annotations.delete(videoId, id)

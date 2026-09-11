@@ -418,19 +418,19 @@ final class MatchGroupingTests: XCTestCase {
         XCTAssertEqual(content.video?.videoId, "e1")
     }
 
-    // MARK: - Local removal target (mirrors Android LocalRemovalTargetTest).
-    // No Swift counterpart to LocalRemovalTargetTest's third case
+    // MARK: - Match row swipe (mirrors Android MatchRowSwipeTest).
+    // No Swift counterpart to MatchRowSwipeTest's third case
     // (a_score_row_is_never_routed_here_even_when_its_video_is_local):
-    // `localRemovalTarget(for:localEntries:)` takes a `MatchSummary`, not a
-    // `MatchRow`, and is only ever called from `ClipListView.swift`'s `.video`
-    // switch case, so a score row cannot reach it at all - a stronger,
+    // `matchRowSwipe(for:localEntries:deviceStates:)` takes a `MatchSummary`,
+    // not a `MatchRow`, and is only ever called from `ClipListView.swift`'s
+    // `.video` switch case, so a score row cannot reach it at all - a stronger,
     // compile-time version of the guarantee Android's runtime check gives.
 
-    private func localEntry(id: String) -> LocalVideoEntry {
+    private func localEntry(id: String, stage: AnalyzeStage = .local) -> LocalVideoEntry {
         LocalVideoEntry(
             id: id, uri: "LocalVideos/\(id).mp4", displayName: "\(id).mp4",
             durationMs: 60_000, sizeBytes: 1_000_000, addedAtEpochMs: 0,
-            title: nil, description: nil, keypoints: nil, stage: .local,
+            title: nil, description: nil, keypoints: nil, stage: stage,
             failedStep: nil, failureMessage: nil, resultSeen: false, scoreLogId: nil
         )
     }
@@ -439,8 +439,10 @@ final class MatchGroupingTests: XCTestCase {
         let result = MatchGrouping.matches(
             from: [localClip()], currentUserId: "real-user-uuid", sharerByVideoId: [:], metadataByVideoId: [:]
         )
-        let target = localRemovalTarget(for: result.owned[0], localEntries: [localEntry(id: "e1")])
-        XCTAssertEqual(target?.id, "e1")
+        let swipe = matchRowSwipe(
+            for: result.owned[0], localEntries: [localEntry(id: "e1")], deviceStates: [:]
+        )
+        XCTAssertEqual(swipe.removalTarget?.id, "e1")
     }
 
     func testACloudVideoRowHasNoLocalRemovalTarget() {
@@ -448,7 +450,56 @@ final class MatchGroupingTests: XCTestCase {
         let result = MatchGrouping.matches(
             from: [cloudClip], currentUserId: "user-self", sharerByVideoId: [:], metadataByVideoId: [:]
         )
-        let target = localRemovalTarget(for: result.owned[0], localEntries: [localEntry(id: "v1")])
-        XCTAssertNil(target)
+        let swipe = matchRowSwipe(
+            for: result.owned[0], localEntries: [localEntry(id: "v1")], deviceStates: [:]
+        )
+        XCTAssertNil(swipe.removalTarget)
+        XCTAssertTrue(swipe.isServerDelete)
+    }
+
+    func testAPromotedRowWhoseVideoIsBusyOffersNoSwipeAtAll() {
+        // Falling through to the server delete here would fail with "Couldn't
+        // delete the match"; removing anyway would delete the source video and
+        // the clips directory out from under a live decoder. Neither: no gesture.
+        let result = MatchGrouping.matches(
+            from: [localClip()], currentUserId: "real-user-uuid", sharerByVideoId: [:], metadataByVideoId: [:]
+        )
+        let swipe = matchRowSwipe(
+            for: result.owned[0],
+            localEntries: [localEntry(id: "e1", stage: .uploading)],
+            deviceStates: [:]
+        )
+        XCTAssertTrue(swipe.isSuppressed)
+    }
+
+    func testAPromotedRowIsSuppressedWhenOnlyTheDeviceRunFlagIsFlipped() {
+        // The one this branch reopened: the match page's Analyze starts a device
+        // run, and a device run never moves entry.stage. The entry is LOCAL and
+        // canRemoveLocalVideo(LOCAL) is true, so the stage alone says "removable"
+        // for the whole re-run. Only the device state differs between these two.
+        let result = MatchGrouping.matches(
+            from: [localClip()], currentUserId: "real-user-uuid", sharerByVideoId: [:], metadataByVideoId: [:]
+        )
+        let entries = [localEntry(id: "e1")]
+
+        let idle = matchRowSwipe(for: result.owned[0], localEntries: entries, deviceStates: [:])
+        let running = matchRowSwipe(
+            for: result.owned[0],
+            localEntries: entries,
+            deviceStates: ["e1": .cutting(done: 2, total: 9)]
+        )
+
+        XCTAssertEqual(idle.removalTarget?.id, "e1")
+        XCTAssertTrue(running.isSuppressed)
+    }
+
+    func testALocalVideoRowWithNoEntryLeftIsSuppressedRatherThanDeletedServerSide() {
+        // Defensive: a local clip implies an entry, so this should not arise.
+        // If it ever does, the server delete has nothing to act on.
+        let result = MatchGrouping.matches(
+            from: [localClip()], currentUserId: "real-user-uuid", sharerByVideoId: [:], metadataByVideoId: [:]
+        )
+        let swipe = matchRowSwipe(for: result.owned[0], localEntries: [], deviceStates: [:])
+        XCTAssertTrue(swipe.isSuppressed)
     }
 }

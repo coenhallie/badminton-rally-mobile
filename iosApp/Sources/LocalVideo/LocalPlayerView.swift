@@ -88,6 +88,15 @@ struct LocalPlayerView: View {
                     .onTapGesture { model.actionError = nil }
             }
 
+            // A note that fell inside a rally's window is re-filed against that
+            // rally and therefore leaves this list, which reads the whole-video
+            // key alone. Saying where it went is the difference between a
+            // successful add and what otherwise looks exactly like a failed one.
+            if let actionNotice = model.actionNotice {
+                NoticeBanner(message: actionNotice)
+                    .onTapGesture { model.actionNotice = nil }
+            }
+
             if let description = (liveEntry ?? model.entry).description_ {
                 Text(description)
                     .shuttlType(ShuttlType.titleMedium)

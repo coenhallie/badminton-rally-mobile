@@ -169,4 +169,56 @@ class LocalPlayerViewModelTest {
         // 2026-09-11 design say it belongs to the rally whose window contains it.
         localClips.clips.value.single { it.id == "local:v1:1" }.annotationCount shouldBe 1
     }
+
+    @Test
+    fun addAnnotation_says_which_rally_a_moved_note_went_to() = runTest {
+        // The move above is also a disappearance: this screen's list reads the
+        // entry key alone, so the note the coach just wrote leaves the list they
+        // are looking at. Silence there is indistinguishable from a failed add,
+        // and the obvious response is to write it again.
+        val (vm, _) = analysedVm()
+
+        vm.addAnnotation(13f, "made while watching the whole video", null)
+        runCurrent()
+
+        // 1-based, like every other rally number here.
+        vm.notice.value shouldBe "Added to Rally #1"
+
+        vm.noticeShown()
+        vm.notice.value shouldBe null
+    }
+
+    @Test
+    fun addAnnotation_in_dead_air_says_nothing() = runTest {
+        // The note is still in the list in front of the coach, so there is
+        // nothing to account for.
+        val (vm, _) = analysedVm()
+
+        vm.addAnnotation(25f, "between rallies", null)
+        runCurrent()
+
+        vm.notice.value shouldBe null
+    }
+
+    /** A view model over one analysed entry whose single rally spans 10s-20s. */
+    private fun TestScope.analysedVm(): Pair<LocalPlayerViewModel, LocalAnnotationsRepository> {
+        val entry = LocalVideoEntry(
+            id = "v1", uri = "file:///v/v1.mp4", displayName = "v1.mp4",
+            durationMs = 60_000, sizeBytes = 1, addedAtEpochMs = 0,
+        )
+        val videos = LocalVideoRepository(MapSettings()) {}
+        videos.add(entry)
+        val notes = LocalAnnotationsRepository(MapSettings())
+        val localClips = LocalClipsRepository(
+            source = { listOf(LocalClipFile(index = 1, startSeconds = 10.0, endSeconds = 20.0, durationSeconds = 10.0, url = "file:///c/1.mp4")) },
+            localVideos = videos,
+            localAnnotations = notes,
+            titles = LocalClipTitles(MapSettings()),
+            scope = backgroundScope,
+        )
+        runCurrent()
+        return LocalPlayerViewModel(
+            "v1", notes, FakeAnnotationLabelsRepository(emptyList()), localClips,
+        ) to notes
+    }
 }

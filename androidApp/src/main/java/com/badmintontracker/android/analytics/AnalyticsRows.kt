@@ -115,13 +115,21 @@ internal fun analyticsLegend(rows: List<AnalyticsRow>): AnalyticsLegend = when {
  * second ones an in-flight analysis's progress causes.
  */
 internal fun buildAnalyticsRows(
-    standaloneLocalRows: List<LocalVideoRow>,
+    localRows: List<LocalVideoRow>,
     ownedRows: List<MatchRow>,
     sharedMatches: List<MatchSummary>,
     localEntries: List<LocalVideoEntry>,
     liveAnalysisStates: Map<String, LocalAnalysisState>,
     progressByEntryId: Map<String, AnalyzeProgress>,
     storedTrackIds: Set<String>,
+    /**
+     * Entries with at least one cut rally, from `LocalClipsRepository`. Each one
+     * is already a `MatchRow.Video` in [ownedRows], so listing it here too would
+     * draw the same match twice - two rows with the same entry id opening the
+     * same detail screen. The drawer's "On this phone" section applies this same
+     * exclusion; the design's §6.1 names the defect.
+     */
+    entryIdsWithClips: Set<String>,
 ): List<AnalyticsRow> {
     fun rowFor(key: String, entryId: String?, group: AnalyticsGroup, title: String, subtitle: String): AnalyticsRow {
         val entry = entryId?.let { id -> localEntries.firstOrNull { it.id == id } }
@@ -160,7 +168,13 @@ internal fun buildAnalyticsRows(
         )
     }
 
-    val localVideoRows = standaloneLocalRows.map { row ->
+    // A video picked for a match is that match's row, and a video whose rallies
+    // this phone cut is its own match row - the same two rules the drawer's own
+    // "On this phone" section applies, so the two screens can never disagree
+    // about which section a video belongs to.
+    val localVideoRows = localRows
+        .filter { it.entry.scoreLogId == null && it.entry.id !in entryIdsWithClips }
+        .map { row ->
         rowFor(
             key = "local-${row.entry.id}",
             entryId = row.entry.id,

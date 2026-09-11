@@ -301,7 +301,14 @@ fun AuthGate(
                     val liveAnalysisStates by localAnalysis.state.collectAsStateWithLifecycle()
                     val cloudProgress by coordinator.progress.collectAsStateWithLifecycle()
 
-                    val standaloneLocalRows = localRows.filter { it.entry.scoreLogId == null }
+                    // Collected so this recomposes whenever a run's cut rallies
+                    // land on disk - `entryIdsWithClips` is a getter over the
+                    // repository's current value, not a flow, so without the
+                    // collection below the set goes stale for the life of the
+                    // composition and a promoted entry keeps its duplicate row.
+                    // Route.Home does the same for the drawer's own filter.
+                    val localClips by rally.localClips.clips.collectAsStateWithLifecycle()
+                    val localClipEntryIds = remember(localClips) { rally.localClips.entryIdsWithClips }
                     // Which videos have a track, asked the cheap way: hasStoredTrack
                     // stats one file per entry and never parses one, so opening
                     // Analytics with fifteen analysed videos on the phone costs
@@ -317,13 +324,14 @@ fun AuthGate(
                         localEntries.mapNotNull { it.id.takeIf { id -> localAnalysis.hasStoredTrack(id) } }.toSet()
                     }
                     val rows = buildAnalyticsRows(
-                        standaloneLocalRows = standaloneLocalRows,
+                        localRows = localRows,
                         ownedRows = clipListState.ownedRows,
                         sharedMatches = clipListState.sharedMatches,
                         localEntries = localEntries,
                         liveAnalysisStates = liveAnalysisStates,
                         progressByEntryId = cloudProgress,
                         storedTrackIds = storedTrackIds,
+                        entryIdsWithClips = localClipEntryIds,
                     )
 
                     AnalyticsScreen(

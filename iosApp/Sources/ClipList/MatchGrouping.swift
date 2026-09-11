@@ -63,15 +63,16 @@ enum MatchGrouping {
         let all = Dictionary(grouping: clips, by: \.videoId)
             .map { videoId, list -> MatchSummary in
                 let cover = list.min { $0.rallyIndex < $1.rallyIndex } ?? list[0]
-                // A clip on this phone belongs to whoever is holding the phone -
-                // ownership does not route through auth. Checked first and OR'd
-                // in rather than folded into a currentUserId comparison:
-                // currentUserId() is nil in the window before supabase-kt
-                // restores the session, and gating a local match on it there
-                // would flip the coach's own match to "Shared with me" until
-                // the session finished restoring.
-                let owned = LocalClipsKt.isLocalClipId(id: cover.id)
-                    || (currentUserId != nil && cover.ownerId == currentUserId)
+                // The shared rule, not a second copy of it: a clip on this
+                // phone belongs to whoever is holding the phone, checked first
+                // and OR'd in rather than folded into a currentUserId
+                // comparison, because currentUserId() is nil in the window
+                // before supabase-kt restores the session and gating a local
+                // match on it there would flip the coach's own match to "Shared
+                // with me" until it finished restoring.
+                let owned = LocalClipsKt.isOwnedBy(
+                    clipId: cover.id, ownerId: cover.ownerId, currentUserId: currentUserId
+                )
                 return MatchSummary(
                     videoId: videoId,
                     rallyCount: list.count,
@@ -230,16 +231,72 @@ func topRallyName(clipId: String, rallyIndex: Int32, clips: [ClipInfo], matchTit
     return clipRowTitle(clip, matchTitle: matchTitle)
 }
 
-/// Which local entry (if any) a "My matches" video row's delete swipe should
-/// route removal to, because the row's video has no server row for
-/// `deleteMatchOrMessage` to act against - that call always fails ("Couldn't
-/// delete the match"). `nil` means the ordinary server-backed delete
-/// confirmation applies. Port of Android's `localRemovalTarget`.
+/// What a "My matches" row's trailing swipe should do. Port of Android's
+/// `MatchRowSwipe`.
+enum MatchRowSwipe {
+    /// The ordinary server-backed delete, with this row's own confirmation.
+    case delete
+    /// Local removal of this entry: the row's video has no server row to delete.
+    case removeLocal(LocalVideoEntry)
+    /// No gesture at all - see `matchRowSwipe(for:localEntries:deviceStates:)`.
+    case none
+
+    /// The entry this swipe removes, or nil for the other two cases. Exists so a
+    /// test can assert the outcome without the enum having to be `Equatable`,
+    /// which a Kotlin-bridged payload does not give for free.
+    var removalTarget: LocalVideoEntry? {
+        if case .removeLocal(let entry) = self { return entry }
+        return nil
+    }
+
+    var isSuppressed: Bool {
+        if case .none = self { return true }
+        return false
+    }
+
+    var isServerDelete: Bool {
+        if case .delete = self { return true }
+        return false
+    }
+}
+
+/// What a "My matches" video row's delete swipe should do.
+///
+/// A row whose video has no server row has nothing for `deleteMatchOrMessage`
+/// to act against - that call always fails ("Couldn't delete the match") - so it
+/// routes to the local-removal path instead.
+///
+/// `.none` is the third answer and not a redundant one. A promoted local match
+/// keeps its "My matches" row for the whole of a re-run started from the match
+/// page's own Analyze: a device run never moves `entry.stage`, and `invalidate`
+/// only fires once the run finishes cutting, so the previous run's clips - and
+/// therefore this row - persist throughout. Removing then deletes the source
+/// video and the clips directory out from under a live decoder and encoder, and
+/// falling through to the server delete only produces the error message above.
+/// Neither is worth offering, so the gesture is withdrawn, exactly as it is on
+/// the "On this phone" row and in the match page's own Remove item. The
+/// predicate is `LocalVideoStatus.canRemove(stage:device:)`, the same one every
+/// other local-removal affordance on this platform asks.
 ///
 /// Only called for `.video` rows: a `.score` row's bound video is removed by
 /// `deleteScoreMatch`/its bound-match path on its own, regardless of whether
 /// that video is local, so this deliberately has no case for it.
-func localRemovalTarget(for match: MatchSummary, localEntries: [LocalVideoEntry]) -> LocalVideoEntry? {
-    guard LocalClipsKt.isLocalClipId(id: match.coverClipId) else { return nil }
-    return localEntries.first { $0.id == match.videoId }
+///
+/// Port of Android's `matchRowSwipe`.
+func matchRowSwipe(
+    for match: MatchSummary,
+    localEntries: [LocalVideoEntry],
+    deviceStates: [String: LocalAnalysisState]
+) -> MatchRowSwipe {
+    guard LocalClipsKt.isLocalClipId(id: match.coverClipId) else { return .delete }
+    // No entry left for a video that still has clips is not reachable today -
+    // the clips are derived from the entry - but the server delete has nothing
+    // to act on either way, so it withdraws rather than offering a failing
+    // gesture.
+    guard let entry = localEntries.first(where: { $0.id == match.videoId }) else { return .none }
+    let canRemove = LocalVideoStatus.canRemove(
+        stage: entry.stage,
+        device: deviceStates[entry.id] ?? .idle
+    )
+    return canRemove ? .removeLocal(entry) : .none
 }

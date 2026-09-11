@@ -48,20 +48,35 @@ fun localClipId(entryId: String, index: Int): String = "$LOCAL_CLIP_PREFIX$entry
 fun isLocalClipId(id: String): Boolean = id.startsWith(LOCAL_CLIP_PREFIX)
 
 /**
- * The entry a local clip id belongs to, or null if this is not one.
+ * The two halves a local clip id encodes, or null if this is not one.
  *
  * Splits on the LAST colon: the entry id is a UUID today and contains none, but
  * reading from the right costs nothing and cannot be broken by an id format that
- * later does.
+ * later does. An id whose tail is not a number is not one of ours.
+ *
+ * One parse with two readers below, rather than the same four lines written
+ * twice: the format is [localClipId]'s to define, and a second copy is a second
+ * place it can drift.
  */
-fun localEntryIdOf(clipId: String): String? {
+private fun splitLocalClipId(clipId: String): Pair<String, Int>? {
     if (!isLocalClipId(clipId)) return null
     val body = clipId.removePrefix(LOCAL_CLIP_PREFIX)
     val cut = body.lastIndexOf(':')
     if (cut <= 0) return null
-    if (body.substring(cut + 1).toIntOrNull() == null) return null
-    return body.substring(0, cut)
+    val index = body.substring(cut + 1).toIntOrNull() ?: return null
+    return body.substring(0, cut) to index
 }
+
+/** The entry a local clip id belongs to, or null if this is not one. */
+fun localEntryIdOf(clipId: String): String? = splitLocalClipId(clipId)?.first
+
+/**
+ * The rally number a local clip id names, or null if this is not one.
+ *
+ * 1-based, exactly as [localClipId] writes it, so a caller rendering "Rally #N"
+ * uses this number as it stands and adds nothing to it.
+ */
+fun localRallyIndexOf(clipId: String): Int? = splitLocalClipId(clipId)?.second
 
 /**
  * The prefix every clip id of one entry starts with, and no other entry's does.
@@ -93,4 +108,18 @@ fun List<RallyClip>.isLocalMatch(): Boolean = isNotEmpty() && all { isLocalClipI
  * one place this rule can drift.
  */
 fun isOwnedBy(clip: RallyClip, currentUserId: String?): Boolean =
-    isLocalClipId(clip.id) || clip.ownerId == currentUserId
+    isOwnedBy(clip.id, clip.ownerId, currentUserId)
+
+/**
+ * [isOwnedBy] for a caller that has the two fields but not a [RallyClip].
+ *
+ * The drawer's grouping works on a platform-side clip struct on iOS, so the
+ * rule needs a form it can reach; both grouping functions call this rather than
+ * spelling the OR out again.
+ *
+ * [ownerId] is non-null on both sides of the bridge, so this cannot answer true
+ * for a cloud clip merely because the session has not restored - a null
+ * [currentUserId] matches nothing.
+ */
+fun isOwnedBy(clipId: String, ownerId: String, currentUserId: String?): Boolean =
+    isLocalClipId(clipId) || ownerId == currentUserId
