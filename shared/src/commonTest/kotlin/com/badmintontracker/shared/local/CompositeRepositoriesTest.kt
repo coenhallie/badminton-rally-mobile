@@ -1,9 +1,13 @@
 package com.badmintontracker.shared.local
 
+import com.badmintontracker.shared.localvideo.LocalAnnotationsRepository
+import com.badmintontracker.shared.model.RallyAnnotation
 import com.badmintontracker.shared.model.RallyClip
 import com.badmintontracker.shared.repo.MediaRepository
+import com.badmintontracker.shared.testing.FakeAnnotationsRepository
 import com.badmintontracker.shared.testing.FakeClipsRepository
 import com.russhwolf.settings.MapSettings
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +22,11 @@ class CompositeRepositoriesTest {
         id = id, videoId = videoId, ownerId = "owner", rallyIndex = index,
         startTimestamp = 0f, endTimestamp = 5f, durationSeconds = 5f,
         clipStoragePath = "clips/$id.mp4", annotationCount = 0,
+        createdAt = Instant.fromEpochMilliseconds(1_700_000_000_000),
+    )
+
+    private fun cloudAnnotation(id: String, clipId: String) = RallyAnnotation(
+        id = id, clipId = clipId, timestampSeconds = 1f, body = "cloud note",
         createdAt = Instant.fromEpochMilliseconds(1_700_000_000_000),
     )
 
@@ -79,6 +88,143 @@ class CompositeRepositoriesTest {
         media.signedClipUrl(clip) shouldBe clip.clipStoragePath
         media.signedThumbnailUrl(clip) shouldBe clip.clipStoragePath
     }
+
+    @Test
+    fun list_for_a_local_clip_id_returns_the_local_notes_mapped() = runTest {
+        val cloud = FakeAnnotationsRepository()
+        val localAnnotations = LocalAnnotationsRepository(MapSettings())
+        val clipId = localClipId("e1", 1)
+        val added = localAnnotations.add(clipId, timestampSeconds = 2f, body = "note", label = null)
+        val composite = annotationsCompositeFor(cloud, localAnnotations, listOf(localClip("e1", 1)))
+
+        val result = composite.list(clipId)
+
+        result.map { it.id } shouldContainExactly listOf(added.id)
+        result.single().clipId shouldBe clipId
+        result.single().body shouldBe "note"
+        cloud.listCalls.shouldBeEmpty()
+    }
+
+    @Test
+    fun list_for_a_cloud_clip_id_delegates_to_cloud() = runTest {
+        val cloud = FakeAnnotationsRepository()
+        cloud.annotations = listOf(cloudAnnotation("a1", "c1"))
+        val localAnnotations = LocalAnnotationsRepository(MapSettings())
+        val composite = annotationsCompositeFor(cloud, localAnnotations, emptyList())
+
+        composite.list("c1").map { it.id } shouldContainExactly listOf("a1")
+        cloud.listCalls shouldContainExactly listOf("c1")
+    }
+
+    @Test
+    fun add_on_a_local_clip_id_anchors_to_the_clips_own_start() = runTest {
+        // The stubbed clip's startTimestamp is 10f (see localClip below); an
+        // implementation that forgot to add it in would store 5f, not 15f.
+        val cloud = FakeAnnotationsRepository()
+        val localAnnotations = LocalAnnotationsRepository(MapSettings())
+        val clip = localClip("e1", 1)
+        val composite = annotationsCompositeFor(cloud, localAnnotations, listOf(clip))
+
+        val result = composite.add(clip.id, timestampSeconds = 5f, body = "note", label = null)
+
+        result.isSuccess shouldBe true
+        localAnnotations.annotationsFor(clip.id).single().videoTimestampSeconds shouldBe 15f
+        cloud.addCalls.shouldBeEmpty()
+    }
+
+    @Test
+    fun add_on_a_local_clip_id_missing_from_the_source_falls_back_to_a_zero_start() = runTest {
+        val cloud = FakeAnnotationsRepository()
+        val localAnnotations = LocalAnnotationsRepository(MapSettings())
+        val clipId = localClipId("e1", 1)
+        val composite = annotationsCompositeFor(cloud, localAnnotations, emptyList())
+
+        val result = composite.add(clipId, timestampSeconds = 5f, body = "note", label = null)
+
+        result.isSuccess shouldBe true
+        localAnnotations.annotationsFor(clipId).single().videoTimestampSeconds shouldBe 5f
+    }
+
+    @Test
+    fun delete_a_cloud_annotation_id_goes_to_the_cloud() = runTest {
+        val cloud = FakeAnnotationsRepository()
+        val localAnnotations = LocalAnnotationsRepository(MapSettings())
+        val composite = annotationsCompositeFor(cloud, localAnnotations, emptyList())
+
+        composite.delete("a1").isSuccess shouldBe true
+        cloud.deleteCalls shouldContainExactly listOf("a1")
+    }
+
+    @Test
+    fun delete_a_note_filed_under_a_local_clip_key_deletes_it_locally() = runTest {
+        val cloud = FakeAnnotationsRepository()
+        val localAnnotations = LocalAnnotationsRepository(MapSettings())
+        val clipId = localClipId("e1", 1)
+        val note = localAnnotations.add(clipId, timestampSeconds = 1f, body = "note", label = null)
+        val composite = annotationsCompositeFor(cloud, localAnnotations, listOf(localClip("e1", 1)))
+
+        composite.delete(note.id).isSuccess shouldBe true
+
+        localAnnotations.annotationsFor(clipId).shouldBeEmpty()
+        cloud.deleteCalls.shouldBeEmpty()
+    }
+
+    @Test
+    fun delete_a_note_in_dead_air_filed_under_the_entry_id_deletes_it_locally() = runTest {
+        // A note in dead air is filed under the bare entry id, not a clip id -
+        // this is the case the presence-based routing rule exists for.
+        val cloud = FakeAnnotationsRepository()
+        val localAnnotations = LocalAnnotationsRepository(MapSettings())
+        val entryId = "e1"
+        val note = localAnnotations.add(entryId, timestampSeconds = 1f, body = "note", label = null)
+        val composite = annotationsCompositeFor(cloud, localAnnotations, emptyList())
+
+        composite.delete(note.id).isSuccess shouldBe true
+
+        localAnnotations.annotationsFor(entryId).shouldBeEmpty()
+        cloud.deleteCalls.shouldBeEmpty()
+    }
+
+    @Test
+    fun listForClips_with_a_mixed_list_returns_both_halves() = runTest {
+        val cloud = FakeAnnotationsRepository()
+        cloud.annotations = listOf(cloudAnnotation("a1", "c1"))
+        val localAnnotations = LocalAnnotationsRepository(MapSettings())
+        val localId = localClipId("e1", 1)
+        val localNote = localAnnotations.add(localId, timestampSeconds = 1f, body = "note", label = null)
+        val composite = annotationsCompositeFor(cloud, localAnnotations, listOf(localClip("e1", 1)))
+
+        val result = composite.listForClips(listOf("c1", localId)).getOrThrow()
+
+        result.map { it.id }.toSet() shouldBe setOf("a1", localNote.id)
+        cloud.listForClipsCalls shouldContainExactly listOf(listOf("c1"))
+    }
+
+    @Test
+    fun listForClips_fails_the_whole_call_when_the_cloud_half_fails() = runTest {
+        // A transient cloud failure must not silently downgrade to a partial
+        // (local-only) rollup - see CompositeAnnotationsRepository.listForClips.
+        val cloud = FakeAnnotationsRepository()
+        cloud.nextListForClipsResult = Result.failure(RuntimeException("boom"))
+        val localAnnotations = LocalAnnotationsRepository(MapSettings())
+        val localId = localClipId("e1", 1)
+        localAnnotations.add(localId, timestampSeconds = 1f, body = "note", label = null)
+        val composite = annotationsCompositeFor(cloud, localAnnotations, listOf(localClip("e1", 1)))
+
+        val result = composite.listForClips(listOf("c1", localId))
+
+        result.isFailure shouldBe true
+    }
+
+    private fun annotationsCompositeFor(
+        cloud: FakeAnnotationsRepository,
+        localAnnotations: LocalAnnotationsRepository,
+        localClips: List<RallyClip>,
+    ): CompositeAnnotationsRepository = CompositeAnnotationsRepository(
+        cloud = cloud,
+        localAnnotations = localAnnotations,
+        localClips = StubLocalClips(localClips),
+    )
 
     private fun localClip(entryId: String, index: Int) = RallyClip(
         id = localClipId(entryId, index), videoId = entryId, ownerId = LOCAL_CLIP_OWNER,

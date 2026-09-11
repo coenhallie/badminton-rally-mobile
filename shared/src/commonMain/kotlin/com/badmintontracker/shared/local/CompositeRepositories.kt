@@ -83,11 +83,21 @@ class CompositeAnnotationsRepository(
 
     override suspend fun listForClips(clipIds: List<String>): Result<List<RallyAnnotation>> {
         val (localIds, cloudIds) = clipIds.partition(::isLocalClipId)
-        val fromCloud = if (cloudIds.isEmpty()) emptyList() else
-            cloud.listForClips(cloudIds).getOrElse { return Result.failure(it) }
+        // Computed first and unconditionally, so this line never reads as if the
+        // local half depended on the cloud call succeeding.
         val fromLocal = localIds.flatMap { id ->
             localAnnotations.annotationsFor(id).map { it.toRallyAnnotation(id) }
         }
+        // A cloud failure fails the whole call on purpose: a rollup that quietly
+        // showed only the local half after a transient network error would
+        // misstate a match's label counts, and a partial result read as complete
+        // is a wrong number, not a degraded one. A clip list mixing both kinds is
+        // not a live path today - CompositeClipsRepository.merge makes cloud
+        // clips win for any videoId that has both, so one match's clips are all
+        // one kind - so this ordering is defensive rather than something a
+        // current caller exercises.
+        val fromCloud = if (cloudIds.isEmpty()) emptyList() else
+            cloud.listForClips(cloudIds).getOrElse { return Result.failure(it) }
         return Result.success(fromCloud + fromLocal)
     }
 
