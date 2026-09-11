@@ -3,7 +3,6 @@ package com.badmintontracker.android.cliplist
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.badmintontracker.shared.localvideo.AnalyzeCoordinator
-import com.badmintontracker.shared.localvideo.LocalAnnotationsRepository
 import com.badmintontracker.shared.localvideo.LocalVideoRepository
 import com.badmintontracker.shared.localvideo.canRemoveLocalVideo
 import com.badmintontracker.shared.model.MatchMetadata
@@ -104,7 +103,12 @@ class ClipListViewModel(
     private val scoreLogs: ScoreLogsRepository,
     private val localVideos: LocalVideoRepository,
     private val coordinator: AnalyzeCoordinator,
-    private val localAnnotations: LocalAnnotationsRepository,
+    /**
+     * `RallyApp.removeLocalVideo`: the entry, its notes and its per-rally
+     * renames, in one call. A lambda rather than the stores themselves so the
+     * set of stores a removal sweeps lives in one place - see its KDoc.
+     */
+    private val removeLocalVideo: (String) -> Unit,
 ) : ViewModel() {
     private val refreshing      = MutableStateFlow(true)
     private val errors          = MutableStateFlow<String?>(null)
@@ -259,10 +263,7 @@ class ClipListViewModel(
         localVideos.entries.value
             .firstOrNull { it.scoreLogId == scoreLogId }
             ?.takeIf { canRemoveLocalVideo(it.stage) }
-            ?.let { entry ->
-                localVideos.remove(entry.id)
-                localAnnotations.removeAllFor(entry.id)
-            }
+            ?.let { entry -> removeLocalVideo(entry.id) }
         result.onFailure {
             errors.value = if (hasVideo) {
                 "Couldn't delete the match everywhere. The match is gone from this phone, but its video and clips are still there."

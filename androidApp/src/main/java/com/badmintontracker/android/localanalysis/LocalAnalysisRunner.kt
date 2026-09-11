@@ -102,6 +102,12 @@ class LocalAnalysisRunner(
     private val scope: CoroutineScope,
     private val throughput: DeviceThroughputRepository,
     private val log: (String) -> Unit = {},
+    /**
+     * Told that this entry's cut rallies changed. The clip list caches a
+     * directory listing per entry, and a finished run is the only thing that can
+     * make that cache wrong. See the design's §5.3.
+     */
+    private val onClipsCut: (String) -> Unit = {},
 ) {
     /**
      * Which analyses are in flight.
@@ -249,6 +255,10 @@ class LocalAnalysisRunner(
                 val dir = File(context.filesDir, "local-clips/$entryId").apply { mkdirs() }
                 val clips = if (windows.isEmpty()) emptyList() else ClipCutter().cut(local, windows, dir)
                 tracks.saveClips(entryId, clips)
+                // Before the state moves to Done: a screen watching for Done reads
+                // the clip list, and reading it before the invalidate lands shows
+                // the run's own rallies as missing.
+                onClipsCut(entryId)
 
                 set(
                     entryId,

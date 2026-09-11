@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.badmintontracker.shared.localvideo.AnalyzeCoordinator
 import com.badmintontracker.shared.localvideo.AnalyzeProgress
-import com.badmintontracker.shared.localvideo.LocalAnnotationsRepository
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
 import com.badmintontracker.shared.localvideo.LocalVideoRepository
 import com.badmintontracker.shared.model.RallyClip
@@ -65,7 +64,12 @@ class MatchViewModel(
     coordinator: AnalyzeCoordinator,
     private val clips: ClipsRepository,
     private val videos: VideosRepository,
-    private val localAnnotations: LocalAnnotationsRepository,
+    /**
+     * `RallyApp.removeLocalVideo`: the entry, its notes and its per-rally
+     * renames, in one call. A lambda rather than the stores themselves so the
+     * set of stores a removal sweeps lives in one place - see its KDoc.
+     */
+    private val removeLocalVideo: (String) -> Unit,
     private val scoreLogId: String?,
 ) : ViewModel() {
 
@@ -118,7 +122,7 @@ class MatchViewModel(
                 videos = videos,
                 clips = clips,
                 localVideos = localVideos,
-                localAnnotations = localAnnotations,
+                removeLocalVideo = removeLocalVideo,
             )
             if (message == null) onRemoved() else errors.value = message
         }

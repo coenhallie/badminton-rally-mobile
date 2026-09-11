@@ -1,6 +1,7 @@
 package com.badmintontracker.shared
 
 import com.badmintontracker.shared.auth.resolveSessionStore
+import com.badmintontracker.shared.local.LocalClipFile
 import com.russhwolf.settings.ExperimentalSettingsImplementation
 import com.russhwolf.settings.KeychainSettings
 import com.russhwolf.settings.NSUserDefaultsSettings
@@ -34,6 +35,12 @@ fun createRallyApp(
      * cannot leave tens of megabytes of clips behind, reachable by nothing.
      */
     deleteLocalAnalysis: (String) -> Unit,
+    /**
+     * The cut rallies on this phone, for one entry. Supplied by Swift because
+     * the clip sidecar is read with `URL` there. Same reason as
+     * [deleteLocalAnalysis].
+     */
+    localClipFiles: (String) -> List<LocalClipFile>,
 ): RallyApp {
     val prefs = NSUserDefaultsSettings(NSUserDefaults.standardUserDefaults)
     // Probes the Keychain and migrates any pre-existing NSUserDefaults session into
@@ -54,5 +61,6 @@ fun createRallyApp(
             deleteLocalVideoFile(entry.uri)
             deleteLocalAnalysis(entry.id)
         },
+        localClipFiles = localClipFiles,
     )
 }

@@ -79,9 +79,9 @@ final class LocalVideoIntake {
 
     func remove(entry: LocalVideoEntry) {
         // The file goes with the entry: the registry's onRemoved hook is wired to
-        // LocalVideoFiles.delete in createRallyApp, so every removal path cleans up.
-        rally.localVideos.remove(id: entry.id)
-        rally.localAnnotations.removeAllFor(videoId: entry.id)
+        // LocalVideoFiles.delete in createRallyApp, so every removal path cleans
+        // up. One call rather than a store at a time - see removeLocalVideo.
+        rally.removeLocalVideo(entryId: entry.id)
     }
 
     /// Best-effort, mirrors Android's runCatching retriever (0 on failure).

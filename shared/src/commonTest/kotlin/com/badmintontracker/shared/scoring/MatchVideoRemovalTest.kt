@@ -1,5 +1,6 @@
 package com.badmintontracker.shared.scoring
 
+import com.badmintontracker.shared.local.LocalClipTitles
 import com.badmintontracker.shared.localvideo.AnalyzeStage
 import com.badmintontracker.shared.localvideo.LocalAnnotationsRepository
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
@@ -137,6 +138,7 @@ class MatchVideoRemovalTest {
         val clips = FakeClipsRepository()
         val localVideos = LocalVideoRepository(MapSettings())
         val localAnnotations = LocalAnnotationsRepository(MapSettings())
+        val localClipTitles = LocalClipTitles(MapSettings())
     }
 
     private suspend fun Fixture.remove(scoreLogId: String) = removeMatchVideoOrMessage(
@@ -145,7 +147,14 @@ class MatchVideoRemovalTest {
         videos = videos,
         clips = clips,
         localVideos = localVideos,
-        localAnnotations = localAnnotations,
+        // What `RallyApp.removeLocalVideo` does, spelled out rather than stubbed:
+        // the assertions below are about which stores a removal actually empties,
+        // and a no-op closure would leave every one of them passing vacuously.
+        removeLocalVideo = { id ->
+            localVideos.remove(id)
+            localAnnotations.removeAllFor(id)
+            localClipTitles.removeAllFor(id)
+        },
     )
 
     private fun Fixture.boundMatch(stage: AnalyzeStage? = AnalyzeStage.FAILED): String {

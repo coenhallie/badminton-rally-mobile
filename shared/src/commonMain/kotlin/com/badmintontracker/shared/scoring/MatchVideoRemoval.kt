@@ -1,6 +1,5 @@
 package com.badmintontracker.shared.scoring
 
-import com.badmintontracker.shared.localvideo.LocalAnnotationsRepository
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
 import com.badmintontracker.shared.localvideo.LocalVideoRepository
 import com.badmintontracker.shared.localvideo.canRemoveLocalVideo
@@ -102,9 +101,9 @@ const val MATCH_VIDEO_REMOVE_FAILED_MESSAGE =
  *     and unbind the score log. Local-first would leave the phone asserting
  *     something the server disagrees with, and would strand the entry, which is
  *     the only handle on a file that still has a videos row.
- *  3. The local entry and its local annotations, whether or not step 2 ran. An
- *     entry that never reached CREATE_ROW has no videos row, no clips and no
- *     binding, so removal is purely local for it.
+ *  3. The local entry and everything the phone holds about it, whether or not
+ *     step 2 ran. An entry that never reached CREATE_ROW has no videos row, no
+ *     clips and no binding, so removal is purely local for it.
  *
  * Deliberately does not refresh: [ClipsRepository.pruneVideo] and
  * [ScoreLogsRepository.detachVideo] both write through to flows the caller is
@@ -117,7 +116,12 @@ suspend fun removeMatchVideoOrMessage(
     videos: VideosRepository,
     clips: ClipsRepository,
     localVideos: LocalVideoRepository,
-    localAnnotations: LocalAnnotationsRepository,
+    /**
+     * `RallyApp.removeLocalVideo`, passed in rather than reconstructed here from
+     * the two or three stores it sweeps. One home for "forget this entry"
+     * everywhere, so a store added later is added once.
+     */
+    removeLocalVideo: (String) -> Unit,
 ): String? {
     val log = scoreLogs.get(scoreLogId) ?: return MATCH_VIDEO_REMOVE_FAILED_MESSAGE
     val entry = localVideos.entries.value.firstOrNull { it.scoreLogId == scoreLogId }
@@ -134,12 +138,9 @@ suspend fun removeMatchVideoOrMessage(
         // next sync. Idempotent against the trigger, which has already done it.
         scoreLogs.detachVideo(scoreLogId)
     }
-    entry?.let {
-        localVideos.remove(it.id)
-        // Keyed by the entry id, which is also the videos id - see section 2 of
-        // the 2026-08-28 design. The parameter is named videoId for the pipeline's
-        // sake; the value to pass here is the entry's own id.
-        localAnnotations.removeAllFor(it.id)
-    }
+    // Keyed by the entry id, which is also the videos id - see section 2 of the
+    // 2026-08-28 design. The local stores name that key videoId for the
+    // pipeline's sake; the value to pass here is the entry's own id.
+    entry?.let { removeLocalVideo(it.id) }
     return null
 }

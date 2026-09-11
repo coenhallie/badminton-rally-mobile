@@ -35,6 +35,18 @@ class LocalVideoListViewModelTest {
     private fun device(vararg states: Pair<String, LocalAnalysisState>) =
         MutableStateFlow(states.toMap())
 
+    /**
+     * What `RallyApp.removeLocalVideo` does. Spelled out rather than stubbed so
+     * `remove` still sweeps both stores here, as it does in the app.
+     */
+    private fun removal(
+        localVideos: LocalVideoRepository,
+        localAnnotations: LocalAnnotationsRepository,
+    ): (String) -> Unit = { id ->
+        localVideos.remove(id)
+        localAnnotations.removeAllFor(id)
+    }
+
     private fun coordinator(localVideos: LocalVideoRepository, localAnnotations: LocalAnnotationsRepository) =
         AnalyzeCoordinator(
             localVideos, FakeVideosRepository(), FakeClipsRepository(),
@@ -61,7 +73,7 @@ class LocalVideoListViewModelTest {
             ),
         )
         val vm = LocalVideoListViewModel(
-            localVideos, coordinator(localVideos, localAnnotations), localAnnotations, device(),
+            localVideos, coordinator(localVideos, localAnnotations), removal(localVideos, localAnnotations), device(),
         )
         val rows = vm.rows.value
         rows.map { it.entry.id } shouldBe listOf("b", "a")
@@ -85,7 +97,7 @@ class LocalVideoListViewModelTest {
             ),
         )
         val vm = LocalVideoListViewModel(
-            localVideos, coordinator(localVideos, localAnnotations), localAnnotations, device(),
+            localVideos, coordinator(localVideos, localAnnotations), removal(localVideos, localAnnotations), device(),
         )
         vm.rows.value.single().statusText shouldBe "Uploading…"
         vm.rows.value.single().canAnalyze shouldBe false
@@ -107,7 +119,7 @@ class LocalVideoListViewModelTest {
                 durationMs = 1000, sizeBytes = 1, addedAtEpochMs = 0, stage = AnalyzeStage.ANALYZED,
             ),
         )
-        val vm = LocalVideoListViewModel(localVideos, coordinator, localAnnotations, device())
+        val vm = LocalVideoListViewModel(localVideos, coordinator, removal(localVideos, localAnnotations), device())
         val row = vm.rows.value.single()
         row.statusText shouldBe "Analyzed"
         row.canAnalyze shouldBe false
@@ -126,7 +138,7 @@ class LocalVideoListViewModelTest {
             )
         }
         val vm = LocalVideoListViewModel(
-            localVideos, coordinator(localVideos, localAnnotations), localAnnotations, device(),
+            localVideos, coordinator(localVideos, localAnnotations), removal(localVideos, localAnnotations), device(),
         )
 
         val editableStages = vm.rows.value.filter { it.canEditDetails }.map { it.entry.stage }
@@ -152,7 +164,7 @@ class LocalVideoListViewModelTest {
             ),
         )
         val vm = LocalVideoListViewModel(
-            localVideos, coordinator(localVideos, localAnnotations), localAnnotations, device(),
+            localVideos, coordinator(localVideos, localAnnotations), removal(localVideos, localAnnotations), device(),
         )
 
         val byId = vm.rows.value.associateBy { it.entry.id }
@@ -171,7 +183,7 @@ class LocalVideoListViewModelTest {
             ),
         )
         val vm = LocalVideoListViewModel(
-            localVideos, coordinator(localVideos, localAnnotations), localAnnotations, device(),
+            localVideos, coordinator(localVideos, localAnnotations), removal(localVideos, localAnnotations), device(),
         )
 
         vm.setDetails("a", "  Thu League vs Marco  ", "   ")
@@ -196,7 +208,7 @@ class LocalVideoListViewModelTest {
         val vm = LocalVideoListViewModel(
             localVideos,
             coordinator(localVideos, localAnnotations),
-            localAnnotations,
+            removal(localVideos, localAnnotations),
             device("a" to LocalAnalysisState.Analysing(0.42f)),
         )
 
@@ -229,7 +241,7 @@ class LocalVideoListViewModelTest {
                 ),
             )
             val vm = LocalVideoListViewModel(
-                repo, coordinator(repo, localAnnotations), localAnnotations, device("a" to state),
+                repo, coordinator(repo, localAnnotations), removal(repo, localAnnotations), device("a" to state),
             )
             vm.rows.value.single().statusText shouldBe expected
         }
@@ -248,7 +260,7 @@ class LocalVideoListViewModelTest {
         val vm = LocalVideoListViewModel(
             localVideos,
             coordinator(localVideos, localAnnotations),
-            localAnnotations,
+            removal(localVideos, localAnnotations),
             device("a" to LocalAnalysisState.Cutting(done = 2, total = 9)),
         )
 
@@ -271,7 +283,7 @@ class LocalVideoListViewModelTest {
         val vm = LocalVideoListViewModel(
             localVideos,
             coordinator(localVideos, localAnnotations),
-            localAnnotations,
+            removal(localVideos, localAnnotations),
             device("a" to LocalAnalysisState.Failed("no court found")),
         )
 
@@ -296,7 +308,7 @@ class LocalVideoListViewModelTest {
         val vm = LocalVideoListViewModel(
             localVideos,
             coordinator(localVideos, localAnnotations),
-            localAnnotations,
+            removal(localVideos, localAnnotations),
             device("a" to doneState()),
         )
 
@@ -324,7 +336,7 @@ class LocalVideoListViewModelTest {
         val vm = LocalVideoListViewModel(
             localVideos,
             coordinator(localVideos, localAnnotations),
-            localAnnotations,
+            removal(localVideos, localAnnotations),
             device("a" to LocalAnalysisState.Analysing(0.1f)),
         )
 

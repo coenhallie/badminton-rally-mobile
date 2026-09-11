@@ -63,7 +63,13 @@ final class LocalPlayerModel {
             videoId: entry.id,
             timestampSeconds: max(0, atSeconds),
             body: trimmed,
-            label: label
+            label: label,
+            // Explicit only because a Kotlin default does not cross into Swift;
+            // nil is the value Android's LocalPlayerViewModel passes too. A note
+            // written here is filed under the entry id, and `anchoredNotesFor`
+            // reads such a note's own timestamp as its video time, so there is
+            // nothing for an anchor to add.
+            videoTimestampSeconds: nil
         )
         actionError = nil
     }

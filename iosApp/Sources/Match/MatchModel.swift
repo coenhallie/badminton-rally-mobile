@@ -42,7 +42,10 @@ final class MatchModel {
     private let analyze: AnalyzeCoordinator
     private let clips: ClipsRepository
     private let videos: VideosRepository
-    private let localAnnotations: LocalAnnotationsRepository
+    /// `RallyApp.removeLocalVideo`: the entry, its notes and its per-rally
+    /// renames, in one call. A closure rather than the stores themselves so the
+    /// set of stores a removal sweeps lives in one place - see its KDoc.
+    private let removeLocalVideo: (String) -> Void
 
     private var localEntries: [LocalVideoEntry]
     private var progressByEntryId: [String: AnalyzeProgress] = [:]
@@ -54,7 +57,7 @@ final class MatchModel {
         analyze: AnalyzeCoordinator,
         clips: ClipsRepository,
         videos: VideosRepository,
-        localAnnotations: LocalAnnotationsRepository,
+        removeLocalVideo: @escaping (String) -> Void,
         scoreLogId: String?
     ) {
         self.scoreLogs = scoreLogs
@@ -62,7 +65,7 @@ final class MatchModel {
         self.analyze = analyze
         self.clips = clips
         self.videos = videos
-        self.localAnnotations = localAnnotations
+        self.removeLocalVideo = removeLocalVideo
         self.scoreLogId = scoreLogId
         self.localEntries = localVideos.entries.value
         readStore()
@@ -71,7 +74,8 @@ final class MatchModel {
     convenience init(rally: RallyApp, analyze: AnalyzeCoordinator, scoreLogId: String?) {
         self.init(
             scoreLogs: rally.scoreLogs, localVideos: rally.localVideos, analyze: analyze,
-            clips: rally.clips, videos: rally.videos, localAnnotations: rally.localAnnotations,
+            clips: rally.clips, videos: rally.videos,
+            removeLocalVideo: { rally.removeLocalVideo(entryId: $0) },
             scoreLogId: scoreLogId
         )
     }
@@ -97,7 +101,7 @@ final class MatchModel {
                 videos: videos,
                 clips: clips,
                 localVideos: localVideos,
-                localAnnotations: localAnnotations
+                removeLocalVideo: removeLocalVideo
             )
             // The repository directly, not `start()`'s cached copy: that loop may
             // not have delivered the shorter list yet, and this page must not go

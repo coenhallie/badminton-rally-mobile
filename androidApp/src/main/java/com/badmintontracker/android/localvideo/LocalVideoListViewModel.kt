@@ -8,7 +8,6 @@ import com.badmintontracker.android.localanalysis.toDeviceWork
 import com.badmintontracker.shared.localvideo.AnalyzeCoordinator
 import com.badmintontracker.shared.localvideo.AnalyzeProgress
 import com.badmintontracker.shared.localvideo.AnalyzeStage
-import com.badmintontracker.shared.localvideo.LocalAnnotationsRepository
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
 import com.badmintontracker.shared.localvideo.LocalVideoRepository
 import com.badmintontracker.shared.localvideo.canEditLocalVideoDetails
@@ -49,7 +48,12 @@ data class LocalVideoRow(
 class LocalVideoListViewModel(
     private val localVideos: LocalVideoRepository,
     private val coordinator: AnalyzeCoordinator,
-    private val localAnnotations: LocalAnnotationsRepository,
+    /**
+     * `RallyApp.removeLocalVideo`: the entry, its notes and its per-rally
+     * renames, in one call. A lambda rather than the stores themselves so the
+     * set of stores a removal sweeps lives in one place - see its KDoc.
+     */
+    private val removeLocalVideo: (String) -> Unit,
     /**
      * The device runner's state, as a flow rather than the runner itself: this
      * class needs nothing else from it, and depending on the object would drag
@@ -71,10 +75,7 @@ class LocalVideoListViewModel(
         localVideos.entries.value.map { it.toRow(null, deviceStates.value[it.id] ?: LocalAnalysisState.Idle) },
     )
 
-    fun remove(id: String) {
-        localVideos.remove(id)
-        localAnnotations.removeAllFor(id)
-    }
+    fun remove(id: String) = removeLocalVideo(id)
 
     fun retry(id: String) = coordinator.retry(id)
 

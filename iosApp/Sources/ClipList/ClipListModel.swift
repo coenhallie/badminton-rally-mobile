@@ -154,8 +154,7 @@ final class ClipListModel {
         // first emission lands. Matches Android's `localVideos.entries.value`.
         if let entry = rally.localVideos.entries.value.first(where: { $0.scoreLogId == scoreLogId }),
            LocalVideoEntryKt.canRemoveLocalVideo(stage: entry.stage) {
-            rally.localVideos.remove(id: entry.id)
-            rally.localAnnotations.removeAllFor(videoId: entry.id)
+            rally.removeLocalVideo(entryId: entry.id)
         }
         // do/catch, not `try?`: `try?` flattens a thrown error and a nil (success)
         // into the same case, so a throw would return true here and let the caller

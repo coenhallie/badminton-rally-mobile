@@ -185,6 +185,16 @@ final class LocalAnalysisRunner {
     private nonisolated let skeletons = SkeletonStore()
     private nonisolated let log: @Sendable (String) -> Void
 
+    /// Told that this entry's cut rallies changed. The clip list caches a
+    /// directory listing per entry, and a finished run is the only thing that
+    /// can make that cache wrong. See the design's §5.3.
+    ///
+    /// `nonisolated` because `analyse` is, and called from there directly rather
+    /// than through a `Task`: a hop would race the `MainActor.run` that moves the
+    /// state to `.done`, and would put the directory read and its duration probes
+    /// on the main actor.
+    private nonisolated let onClipsCut: @Sendable (String) -> Void
+
     /// Which analyses are in flight.
     ///
     /// Tracked apart from `states` because the state is what the UI reads and it
@@ -202,8 +212,12 @@ final class LocalAnalysisRunner {
     /// which of two words a row uses for the same live run.
     private var isBackgrounded = false
 
-    init(log: @escaping @Sendable (String) -> Void = { _ in }) {
+    init(
+        log: @escaping @Sendable (String) -> Void = { _ in },
+        onClipsCut: @escaping @Sendable (String) -> Void = { _ in }
+    ) {
         self.log = log
+        self.onClipsCut = onClipsCut
     }
 
     func state(for entryId: String) -> LocalAnalysisState { states[entryId] ?? .idle }
@@ -454,6 +468,12 @@ final class LocalAnalysisRunner {
             }
             try tracks.saveClips(entryId: entryId, clips: clips)
         }
+        // Outside the `if`, and before the state moves to `.done`: a screen
+        // watching for `.done` reads the clip list, and reading it before the
+        // invalidate lands shows the run's own rallies as missing. Fired even
+        // when nothing was cut, matching Android - a re-analysis that found no
+        // rallies leaves the previous run's clips listed otherwise.
+        onClipsCut(entryId)
 
         let elapsed = Date().timeIntervalSince(started)
         await MainActor.run {

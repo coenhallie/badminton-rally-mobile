@@ -77,7 +77,10 @@ class MatchViewModelTest {
         videos: FakeVideosRepository = FakeVideosRepository(),
         localAnnotations: LocalAnnotationsRepository = LocalAnnotationsRepository(MapSettings()),
     ) = MatchViewModel(
-        store, localVideos, coordinator(localVideos), clips(), videos, localAnnotations, scoreLogId,
+        store, localVideos, coordinator(localVideos), clips(), videos,
+        // What `RallyApp.removeLocalVideo` does, spelled out rather than stubbed.
+        { id -> localVideos.remove(id); localAnnotations.removeAllFor(id) },
+        scoreLogId,
     )
 
     private fun entry(scoreLogId: String, id: String = "e1", stage: AnalyzeStage = AnalyzeStage.LOCAL) =

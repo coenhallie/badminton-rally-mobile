@@ -139,6 +139,7 @@
 		EC9D51B8D24EEF7328ACD3FE /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B1720870E51445F47D3045A0 /* Assets.xcassets */; };
 		ECC4BF8B5BD59A51628A59F4 /* CompactPillButtonStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67FC6A79C22E61AFFD5C6032 /* CompactPillButtonStyle.swift */; };
 		EE7A9B1A1CC005EC4BCF015B /* ErrorBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F445C67CB4C46F120008DAD3 /* ErrorBanner.swift */; };
+		EFC0580B50B52A31835836D7 /* IosLocalClipSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9AB6ED496C7C34A1088E7EB /* IosLocalClipSource.swift */; };
 		EFC7C2B1753F37A837868571 /* ShuttlPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62C3B5945D6755C849EF171A /* ShuttlPalette.swift */; };
 		F34C70DAE58109539EEA2D7B /* AddAnnotationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B46560A5190E75D7D9644D0 /* AddAnnotationSheet.swift */; };
 		F6E6B5EF3C2DEEF79282ADCE /* Archivo-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A7E5E9D329D5BCA69DF98CB4 /* Archivo-SemiBold.ttf */; };
@@ -288,6 +289,7 @@
 		D08E6FF694DA1AD73D7A1B09 /* LocalPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPlayerView.swift; sourceTree = "<group>"; };
 		D75E7C46412BEAF4B6640F9D /* PlaybackSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSettingsSheet.swift; sourceTree = "<group>"; };
 		D8AA053DD42B2C5F92F0EE84 /* ScoringView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoringView.swift; sourceTree = "<group>"; };
+		D9AB6ED496C7C34A1088E7EB /* IosLocalClipSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosLocalClipSource.swift; sourceTree = "<group>"; };
 		DFA34C0702D7C4F873579DEF /* OnnxSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnnxSession.swift; sourceTree = "<group>"; };
 		E080747F6DAAF21E24B722D6 /* ChipFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChipFlow.swift; sourceTree = "<group>"; };
 		E169E538F23D04ED878E1EFF /* RallyIOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RallyIOSApp.swift; sourceTree = "<group>"; };
@@ -563,6 +565,7 @@
 				7102866CDAE872422ABCAFA0 /* ClipCutter.swift */,
 				95B96E99BED4A10A8FDA5011 /* DetectorRunner.swift */,
 				7FDAAA15B0E6D9178584AAA9 /* FramePreprocessor.swift */,
+				D9AB6ED496C7C34A1088E7EB /* IosLocalClipSource.swift */,
 				7F09AE3FEADD4D23B45A2009 /* IosLocalInferenceEngine.swift */,
 				5682A78E23338E4E66ABA75F /* LocalAnalysisBanner.swift */,
 				8467FBF49DD4EC2EDA5EECEC /* LocalAnalysisRunner.swift */,
@@ -838,6 +841,7 @@
 				2E71C6E8CEB45C9A1AF67518 /* FrameStepMath.swift in Sources */,
 				4DBE757463239161048DA780 /* HeroTickerView.swift in Sources */,
 				4690C15386A12CA700ACAE81 /* HomeView.swift in Sources */,
+				EFC0580B50B52A31835836D7 /* IosLocalClipSource.swift in Sources */,
 				BFCF300E039D982805435D9E /* IosLocalInferenceEngine.swift in Sources */,
 				5ADBEFAA75F6EF54B2F3D085 /* LabelBadge.swift in Sources */,
 				9F9228051D999D05634145B5 /* LabelsLogic.swift in Sources */,

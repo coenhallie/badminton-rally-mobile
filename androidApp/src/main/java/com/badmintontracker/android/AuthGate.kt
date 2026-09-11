@@ -201,12 +201,12 @@ fun AuthGate(
                 composable<Route.Home> {
                     val clipListVm: ClipListViewModel = viewModel(
                         factory = viewModelFactory {
-                            initializer { ClipListViewModel(rally.clips, rally.auth, rally.shares, rally.videos, rally.scoreLogs, localVideos, coordinator, localAnnotations) }
+                            initializer { ClipListViewModel(rally.clips, rally.auth, rally.shares, rally.videos, rally.scoreLogs, localVideos, coordinator, rally::removeLocalVideo) }
                         }
                     )
                     val localVm: LocalVideoListViewModel = viewModel(
                         factory = viewModelFactory {
-                            initializer { LocalVideoListViewModel(localVideos, coordinator, localAnnotations, localAnalysis.state) }
+                            initializer { LocalVideoListViewModel(localVideos, coordinator, rally::removeLocalVideo, localAnalysis.state) }
                         }
                     )
                     val localRows by localVm.rows.collectAsStateWithLifecycle()
@@ -304,12 +304,12 @@ fun AuthGate(
                     // across routes for one.
                     val clipListVm: ClipListViewModel = viewModel(
                         factory = viewModelFactory {
-                            initializer { ClipListViewModel(rally.clips, rally.auth, rally.shares, rally.videos, rally.scoreLogs, localVideos, coordinator, localAnnotations) }
+                            initializer { ClipListViewModel(rally.clips, rally.auth, rally.shares, rally.videos, rally.scoreLogs, localVideos, coordinator, rally::removeLocalVideo) }
                         }
                     )
                     val localVm: LocalVideoListViewModel = viewModel(
                         factory = viewModelFactory {
-                            initializer { LocalVideoListViewModel(localVideos, coordinator, localAnnotations, localAnalysis.state) }
+                            initializer { LocalVideoListViewModel(localVideos, coordinator, rally::removeLocalVideo, localAnalysis.state) }
                         }
                     )
                     val clipListState by clipListVm.state.collectAsStateWithLifecycle()
@@ -427,7 +427,7 @@ fun AuthGate(
                     val args = entry.toRoute<Route.Match>()
                     val clipListVm: ClipListViewModel = viewModel(
                         factory = viewModelFactory {
-                            initializer { ClipListViewModel(rally.clips, rally.auth, rally.shares, rally.videos, rally.scoreLogs, localVideos, coordinator, localAnnotations) }
+                            initializer { ClipListViewModel(rally.clips, rally.auth, rally.shares, rally.videos, rally.scoreLogs, localVideos, coordinator, rally::removeLocalVideo) }
                         }
                     )
                     val logs by rally.scoreLogs.logs.collectAsStateWithLifecycle()
@@ -449,7 +449,7 @@ fun AuthGate(
                             initializer {
                                 MatchViewModel(
                                     rally.scoreLogs, localVideos, coordinator, rally.clips,
-                                    rally.videos, localAnnotations, args.scoreLogId,
+                                    rally.videos, rally::removeLocalVideo, args.scoreLogId,
                                 )
                             }
                         }

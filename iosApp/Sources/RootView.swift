@@ -30,7 +30,12 @@ struct RootView: View {
     init(rally: RallyApp, analyze: AnalyzeCoordinator) {
         self.rally = rally
         self.analyze = analyze
-        let runner = ModelCatalog.canAnalyseOnDevice ? LocalAnalysisRunner() : nil
+        // The runner is built here and `rally` is already made, so the callback
+        // can close over it: the clip list caches a directory listing per entry
+        // and a finished run is the only thing that can make that cache wrong.
+        let runner = ModelCatalog.canAnalyseOnDevice
+            ? LocalAnalysisRunner(onClipsCut: { rally.localClips.invalidate(entryId: $0) })
+            : nil
         _localAnalysis = State(initialValue: runner)
         _backgroundWork = State(
             initialValue: BackgroundWorkModel(localVideos: rally.localVideos, analyze: analyze, runner: runner)

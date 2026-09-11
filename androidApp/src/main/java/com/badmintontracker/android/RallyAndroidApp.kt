@@ -1,6 +1,7 @@
 package com.badmintontracker.android
 
 import com.badmintontracker.android.localanalysis.AnalysisFiles
+import com.badmintontracker.android.localanalysis.AndroidLocalClipSource
 import com.badmintontracker.android.localanalysis.BackgroundWorkMonitor
 import com.badmintontracker.android.localanalysis.LocalAnalysisRunner
 import com.badmintontracker.shared.local.DeviceThroughputRepository
@@ -46,6 +47,10 @@ class RallyAndroidApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         val settings = SharedPreferencesSettings(getSharedPreferences("rally", MODE_PRIVATE))
+        // Built from filesDir alone, before `rally`, so nothing here is
+        // circular: `rally` reads the clip source, and the runner below reads
+        // `rally`.
+        val clipSource = AndroidLocalClipSource(filesDir)
         rally       = RallyApp(
             config = SupabaseConfig(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY),
             settings = settings,
@@ -54,6 +59,8 @@ class RallyAndroidApp : Application(), SingletonImageLoader.Factory {
             // pipeline wrote about it, and until this was passed nothing
             // deleted that.
             onLocalVideoRemoved = { entry -> AnalysisFiles.deleteAll(filesDir, entry.id) },
+            localClipFiles = clipSource::clips,
+            appScope = appScope,
         )
         themePrefs  = rally.themePrefs
         localVideos = rally.localVideos
@@ -83,6 +90,7 @@ class RallyAndroidApp : Application(), SingletonImageLoader.Factory {
             scope = appScope,
             throughput = throughput,
             log = { Log.i("LocalAnalysis", it) },
+            onClipsCut = { rally.localClips.invalidate(it) },
         )
 
         // Last: it reads the two coordinators above, so it cannot be built

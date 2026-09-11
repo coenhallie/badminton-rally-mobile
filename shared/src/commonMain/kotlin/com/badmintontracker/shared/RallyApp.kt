@@ -3,8 +3,14 @@ package com.badmintontracker.shared
 import com.badmintontracker.shared.local.LocalInferenceEngine
 import com.badmintontracker.shared.localvideo.AnalyzeCoordinator
 import com.badmintontracker.shared.localvideo.LocalAnnotationsRepository
+import com.badmintontracker.shared.local.CompositeAnnotationsRepository
+import com.badmintontracker.shared.local.CompositeClipsRepository
+import com.badmintontracker.shared.local.CompositeMediaRepository
 import com.badmintontracker.shared.local.DeviceThroughputRepository
 import com.badmintontracker.shared.local.LocalAnalysisCoordinator
+import com.badmintontracker.shared.local.LocalClipFile
+import com.badmintontracker.shared.local.LocalClipTitles
+import com.badmintontracker.shared.local.LocalClipsRepository
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
 import com.badmintontracker.shared.localvideo.LocalVideoRepository
 import com.badmintontracker.shared.localvideo.orphanedLocalVideoIds
@@ -33,6 +39,8 @@ import io.github.jan.supabase.SupabaseClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlin.time.Clock
@@ -57,13 +65,20 @@ class RallyApp(
      * [LocalVideoRepository].
      */
     onLocalVideoRemoved: (LocalVideoEntry) -> Unit = {},
+    /**
+     * The cut rallies on this phone, for one entry.
+     *
+     * Supplied by the platform because the clip sidecar is read with `File` on
+     * Android and `URL` on iOS. Defaults to nothing, which is what a test graph
+     * and a build without the on-device pipeline both want.
+     */
+    localClipFiles: (entryId: String) -> List<LocalClipFile> = { _ -> emptyList() },
+    /** Scope for the local clip list's recomputation. App-scoped by both callers. */
+    appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     val client: SupabaseClient = buildSupabaseClient(config, settings, sessionSettings, httpEngine)
     val auth:        AuthRepository        = AuthRepositoryImpl(client)
-    val clips:       ClipsRepository       = ClipsRepositoryImpl(client)
-    val annotations: AnnotationsRepository = AnnotationsRepositoryImpl(client)
     val labels:      AnnotationLabelsRepository = AnnotationLabelsRepositoryImpl(client, settings)
-    val media:       MediaRepository       = MediaRepositoryImpl(client)
     val shares:      SharesRepository      = SharesRepositoryImpl(client)
     val videos:      VideosRepository      = VideosRepositoryImpl(client)
 
@@ -75,6 +90,49 @@ class RallyApp(
     val themePrefs:       ThemePreferenceRepository    = ThemePreferenceRepository(settings)
     val playbackPrefs:    PlaybackPreferenceRepository = PlaybackPreferenceRepository(settings)
     val racketArmPrefs:   RacketArmPreferenceRepository = RacketArmPreferenceRepository(settings)
+
+    val localClipTitles: LocalClipTitles = LocalClipTitles(settings)
+    val localClips: LocalClipsRepository = LocalClipsRepository(
+        source = localClipFiles,
+        localVideos = localVideos,
+        localAnnotations = localAnnotations,
+        titles = localClipTitles,
+        scope = appScope,
+    )
+
+    // Declared below the local half on purpose: Kotlin initialises properties in
+    // declaration order, and every one of these three reads `localClips`, which
+    // reads `localVideos` and `localAnnotations`. Moved up, the composites would
+    // capture uninitialised references - which through the Swift bridge surfaces
+    // as nulls rather than as a crash anyone could find.
+    //
+    // The names and types are unchanged: every screen still reads `clips`,
+    // `annotations` and `media`, and none of them knows a local half exists.
+    val clips: ClipsRepository = CompositeClipsRepository(
+        cloud = ClipsRepositoryImpl(client), local = localClips, titles = localClipTitles,
+    )
+    val annotations: AnnotationsRepository = CompositeAnnotationsRepository(
+        cloud = AnnotationsRepositoryImpl(client),
+        localAnnotations = localAnnotations,
+        localClips = localClips,
+    )
+    val media: MediaRepository = CompositeMediaRepository(cloud = MediaRepositoryImpl(client))
+
+    /**
+     * Removes a local video and everything the phone holds about it: the entry,
+     * its notes and its per-rally renames, plus whatever an analysis wrote (via
+     * [onLocalVideoRemoved], which the platform supplies).
+     *
+     * One method rather than a line at each call site. Before this there were
+     * five places that removed an entry and its notes, which is four places to
+     * forget a third store and a guarantee that a fourth is forgotten in all of
+     * them.
+     */
+    fun removeLocalVideo(entryId: String) {
+        localVideos.remove(entryId)
+        localAnnotations.removeAllFor(entryId)
+        localClipTitles.removeAllFor(entryId)
+    }
 
     /**
      * What this phone has learned about how fast it analyses.

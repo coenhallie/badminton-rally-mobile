@@ -32,7 +32,8 @@ final class LocalVideoCleanupWiringTests: XCTestCase {
             url: "https://test.supabase.co",
             anonKey: "test-anon-key",
             deleteLocalVideoFile: { deleted.append($0) },
-            deleteLocalAnalysis: { _ in }
+            deleteLocalAnalysis: { _ in },
+            localClipFiles: { _ in [] }
         )
         // A unique id so the shared NSUserDefaults registry this reads is left as
         // it was found: add and remove touch only this entry.
@@ -51,7 +52,8 @@ final class LocalVideoCleanupWiringTests: XCTestCase {
             url: "https://test.supabase.co",
             anonKey: "test-anon-key",
             deleteLocalVideoFile: { LocalVideoFiles.delete(relativePath: $0) },
-            deleteLocalAnalysis: { AnalysisFiles.deleteAll(entryId: $0) }
+            deleteLocalAnalysis: { AnalysisFiles.deleteAll(entryId: $0) },
+            localClipFiles: { IosLocalClipSource.shared.clips(entryId: $0) }
         )
         let temp = FileManager.default.temporaryDirectory
             .appendingPathComponent("wiring-\(UUID().uuidString).mp4")
@@ -82,7 +84,8 @@ final class LocalVideoCleanupWiringTests: XCTestCase {
             url: "https://test.supabase.co",
             anonKey: "test-anon-key",
             deleteLocalVideoFile: { LocalVideoFiles.delete(relativePath: $0) },
-            deleteLocalAnalysis: { AnalysisFiles.deleteAll(entryId: $0) }
+            deleteLocalAnalysis: { AnalysisFiles.deleteAll(entryId: $0) },
+            localClipFiles: { IosLocalClipSource.shared.clips(entryId: $0) }
         )
         let id = "wiring-\(UUID().uuidString)"
 

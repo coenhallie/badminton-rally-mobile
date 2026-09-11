@@ -58,6 +58,19 @@ class ClipListViewModelDeleteTest {
         localAnnotations = LocalAnnotationsRepository(MapSettings()),
     )
 
+    /**
+     * What `RallyApp.removeLocalVideo` does, over a throwaway note store - the
+     * same shape as the `LocalAnnotationsRepository(MapSettings())` this
+     * constructor used to take directly.
+     */
+    private fun removal(localVideos: LocalVideoRepository): (String) -> Unit {
+        val localAnnotations = LocalAnnotationsRepository(MapSettings())
+        return { id ->
+            localVideos.remove(id)
+            localAnnotations.removeAllFor(id)
+        }
+    }
+
     private fun newViewModel(
         videos: FakeVideosRepository,
         scoreLogs: ScoreLogsRepository,
@@ -65,8 +78,7 @@ class ClipListViewModelDeleteTest {
     ): ClipListViewModel {
         return ClipListViewModel(
             FakeClipsRepository(), FakeAuthRepository(), FakeSharesRepository(),
-            videos, scoreLogs, localVideos, coordinator(localVideos),
-            LocalAnnotationsRepository(MapSettings()),
+            videos, scoreLogs, localVideos, coordinator(localVideos), removal(localVideos),
         )
     }
 

@@ -42,9 +42,16 @@ final class MatchModelTests: XCTestCase {
     ) -> MatchModel {
         let clips = IosTestDoublesKt.testClipsRepository()
         let analyze = IosTestDoublesKt.testAnalyzeCoordinator(localVideos: localVideos, clips: clips)
+        // What `RallyApp.removeLocalVideo` does, over a throwaway note store -
+        // the same shape as the repository this initializer used to take.
+        let localAnnotations = IosTestDoublesKt.testLocalAnnotationsRepository()
         return MatchModel(
             scoreLogs: scoreLogs, localVideos: localVideos, analyze: analyze, clips: clips,
-            videos: videos, localAnnotations: IosTestDoublesKt.testLocalAnnotationsRepository(),
+            videos: videos,
+            removeLocalVideo: { id in
+                localVideos.remove(id: id)
+                localAnnotations.removeAllFor(videoId: id)
+            },
             scoreLogId: scoreLogId
         )
     }
