@@ -1,5 +1,6 @@
 package com.badmintontracker.shared.localvideo
 
+import com.badmintontracker.shared.local.NoteMove
 import com.badmintontracker.shared.model.AnnotationLabel
 import com.badmintontracker.shared.model.LabelColor
 import com.russhwolf.settings.MapSettings
@@ -130,5 +131,81 @@ class LocalAnnotationsRepositoryTest {
 
         stored.body shouldBe "good length"
         stored.labelName.shouldBeNull()
+    }
+
+    @Test
+    fun removing_a_video_takes_its_rally_notes_with_it() {
+        val repo = LocalAnnotationsRepository(MapSettings())
+        repo.add("e1", 5f, "on the video", null)
+        repo.add("local:e1:2", 3f, "on a rally", null, videoTimestampSeconds = 33f)
+        repo.add("local:e12:1", 3f, "another video entirely", null)
+
+        repo.removeAllFor("e1")
+
+        repo.annotationsFor("e1") shouldBe emptyList()
+        repo.annotationsFor("local:e1:2") shouldBe emptyList()
+        // The prefix sweep must not be a plain startsWith("local:e1"): "e12"
+        // starts with "e1" and its notes are a different video's.
+        repo.annotationsFor("local:e12:1").size shouldBe 1
+    }
+
+    @Test
+    fun anchored_notes_gather_both_kinds_and_fill_in_a_missing_anchor() {
+        val repo = LocalAnnotationsRepository(MapSettings())
+        // No anchor: written by a build before the field existed, and filed
+        // under the video, where the timestamp already is video time.
+        repo.add("e1", 5f, "legacy", null)
+        repo.add("local:e1:2", 3f, "on a rally", null, videoTimestampSeconds = 33f)
+
+        val anchored = repo.anchoredNotesFor("e1").sortedBy { it.videoTimestampSeconds }
+        anchored.map { it.key } shouldBe listOf("e1", "local:e1:2")
+        anchored.map { it.videoTimestampSeconds } shouldBe listOf(5.0, 33.0)
+        anchored.map { it.timestampSeconds } shouldBe listOf(5.0, 3.0)
+    }
+
+    @Test
+    fun a_clip_keyed_note_with_no_anchor_is_not_gathered() {
+        // There is no way to say where it is in the video, and inventing one
+        // would file it against a rally it may not be in. It stays where it is.
+        val repo = LocalAnnotationsRepository(MapSettings())
+        repo.add("local:e1:2", 3f, "no anchor", null)
+        repo.anchoredNotesFor("e1") shouldBe emptyList()
+        repo.annotationsFor("local:e1:2").size shouldBe 1
+    }
+
+    @Test
+    fun applying_moves_refiles_notes_and_keeps_their_bodies() {
+        val repo = LocalAnnotationsRepository(MapSettings())
+        val note = repo.add("e1", 14f, "net kill", null)
+
+        repo.applyMoves(
+            listOf(
+                NoteMove(
+                    noteId = note.id, fromKey = "e1", toKey = "local:e1:1",
+                    timestampSeconds = 4.0, videoTimestampSeconds = 14.0,
+                ),
+            ),
+        )
+
+        repo.annotationsFor("e1") shouldBe emptyList()
+        repo.annotationsFor("local:e1:1").single().let {
+            it.id shouldBe note.id
+            it.body shouldBe "net kill"
+            it.timestampSeconds shouldBe 4f
+            it.videoTimestampSeconds shouldBe 14f
+        }
+    }
+
+    @Test
+    fun counts_by_key_tracks_writes() {
+        // This is what a rally row's "N notes" reads, so it has to be a flow
+        // rather than a value read once: a note added on the rally page must
+        // change the count on the list behind it.
+        val repo = LocalAnnotationsRepository(MapSettings())
+        repo.countsByKey.value["local:e1:1"] shouldBe null
+        repo.add("local:e1:1", 3f, "one", null, videoTimestampSeconds = 13f)
+        repo.countsByKey.value["local:e1:1"] shouldBe 1
+        repo.add("local:e1:1", 5f, "two", null, videoTimestampSeconds = 15f)
+        repo.countsByKey.value["local:e1:1"] shouldBe 2
     }
 }
