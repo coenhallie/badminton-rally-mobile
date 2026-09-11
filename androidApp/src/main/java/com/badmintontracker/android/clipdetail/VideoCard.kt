@@ -120,8 +120,23 @@ fun VideoCard(
     aspectRatio: Float? = null,
     fullscreen: Boolean = false,
     onFullscreenToggle: (() -> Unit)? = null,
-    overlay: @Composable BoxScope.() -> Unit = {},
+    /** Drawn over the frame but OUTSIDE the zoom layer: a message about a frame
+     *  that is not on screen has no business scaling with one. */
     error: (@Composable BoxScope.() -> Unit)? = null,
+    /**
+     * Drawn over the frame and INSIDE the zoom layer, so a pinch scales it with
+     * the video.
+     *
+     * Last in the parameter list, and that placement is a fix rather than a
+     * style choice. A trailing lambda binds to the last parameter, and while
+     * [error] held that position `SkeletonPanel`'s trailing lambda silently
+     * became the error slot: the skeleton drew outside the zoom layer, looked
+     * right at 1x because both slots are the same box at that scale, and froze
+     * in place the moment anyone pinched. Whatever sits last here is what a
+     * caller gets by writing `VideoCard(...) { }`, so it must be the slot that
+     * scales.
+     */
+    overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     var measured by remember(player) { mutableStateOf<Float?>(null) }
     if (aspectRatio == null) {

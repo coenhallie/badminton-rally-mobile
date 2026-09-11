@@ -258,18 +258,25 @@ private fun SkeletonPlayer(
             speed = speed,
             onSpeedTap = { showSettings = true },
             aspectRatio = stored.videoWidth.toFloat() / stored.videoHeight.toFloat(),
-        ) {
-            if (pose != null) {
-                SkeletonOverlay(
-                    keypoints = pose.keypoints,
-                    confidence = pose.confidence,
-                    videoWidth = stored.videoWidth,
-                    videoHeight = stored.videoHeight,
-                    modifier = Modifier.fillMaxSize(),
-                    highlight = selected.highlight(),
-                )
-            }
-        }
+            // Named, not trailing. As a trailing lambda this bound to the card's
+            // last parameter, which used to be `error`, and the skeleton drew
+            // outside the zoom layer: correct at 1x, frozen at any other scale
+            // while the video moved under it. The card's parameter order now
+            // makes the trailing form safe too; naming it says which slot this
+            // is for at the one call site that uses one.
+            overlay = {
+                if (pose != null) {
+                    SkeletonOverlay(
+                        keypoints = pose.keypoints,
+                        confidence = pose.confidence,
+                        videoWidth = stored.videoWidth,
+                        videoHeight = stored.videoHeight,
+                        modifier = Modifier.fillMaxSize(),
+                        highlight = selected.highlight(),
+                    )
+                }
+            },
+        )
     }
     TransportBar(
         player = player,
