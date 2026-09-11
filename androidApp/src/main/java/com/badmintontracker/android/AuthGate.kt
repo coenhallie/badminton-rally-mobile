@@ -17,11 +17,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -68,6 +65,9 @@ import com.badmintontracker.shared.localvideo.AnalyzeStage
 import com.badmintontracker.shared.localvideo.canResumeFailedAnalysis
 import com.badmintontracker.shared.localvideo.LocalAnnotationsRepository
 import com.badmintontracker.shared.localvideo.LocalVideoRepository
+import com.badmintontracker.shared.localvideo.normalizeDescription
+import com.badmintontracker.shared.localvideo.normalizeTitle
+import com.badmintontracker.shared.localvideo.setDetails
 import com.badmintontracker.shared.RallyApp
 import com.badmintontracker.shared.scoring.ScoreLogStatus
 import io.github.jan.supabase.auth.status.SessionStatus
@@ -210,44 +210,17 @@ fun AuthGate(
                         }
                     )
                     val localRows by localVm.rows.collectAsStateWithLifecycle()
-                    // What earlier runs left on disk, read once for the list
-                    // rather than once per row. Keyed on which runs have STOPPED
-                    // rather than on the states themselves: Home's rows are fed
-                    // by those states and tick several times a second while a run
-                    // is going, and only a run that has stopped can change what
-                    // is on disk. Failed counts as stopped - the track is written
-                    // before the clips are cut, so a run that died in the cut
-                    // still left one behind.
-                    val homeStates by localAnalysis.state.collectAsStateWithLifecycle()
-                    val homeEntryIds = localRows.map { it.entry.id }
-                    val homeSettledIds = homeStates
-                        .filterValues { it is LocalAnalysisState.Done || it is LocalAnalysisState.Failed }
-                        .keys
                     // Collected so this recomposes whenever a run's cut
                     // rallies land on disk (the same `files` update
                     // `entryIdsWithClips` below reads) - without it the set
                     // below could go stale for the life of the composition.
-                    // Keyed off `rally.localClips`, not `homeResults.clipCounts`
-                    // (which reads `localAnalysis.storedClips`, a different
-                    // source): a device-analysed video's own match row comes
-                    // from `CompositeClipsRepository` merging this same
-                    // `rally.localClips.clips`, so the "On this phone" filter
-                    // has to key off the source that produced that row, or the
-                    // two halves of the de-dup can disagree.
+                    // Keyed off `rally.localClips`: a device-analysed video's own
+                    // match row comes from `CompositeClipsRepository` merging
+                    // this same `rally.localClips.clips`, so the "On this phone"
+                    // filter has to key off the source that produced that row,
+                    // or the two halves of the de-dup can disagree.
                     val localClips by rally.localClips.clips.collectAsStateWithLifecycle()
                     val localClipEntryIds = remember(localClips) { rally.localClips.entryIdsWithClips }
-                    val homeResults by produceState(LocalRunResults(), homeEntryIds, homeSettledIds) {
-                        value = withContext(Dispatchers.IO) {
-                            LocalRunResults(
-                                heatmapIds = homeEntryIds.filterTo(mutableSetOf()) {
-                                    localAnalysis.hasStoredTrack(it)
-                                },
-                                clipCounts = homeEntryIds
-                                    .associateWith { localAnalysis.storedClips(it).size }
-                                    .filterValues { it > 0 },
-                            )
-                        }
-                    }
                     HomeScreen(
                         vm = clipListVm,
                         shares = rally.shares,
@@ -256,10 +229,6 @@ fun AuthGate(
                         onMatchClick = { nav.navigate(Route.Match(videoId = it.videoId)) },
                         onScoreMatchClick = { nav.navigate(Route.Match(scoreLogId = it.scoreLogId)) },
                         onNewMatch = { nav.navigate(Route.NewMatch) },
-                        onOpenHeatmap = { nav.navigate(Route.Heatmap(it.id)) },
-                        hasHeatmap = { it.id in homeResults.heatmapIds },
-                        onOpenLocalClips = { nav.navigate(Route.LocalClips(it.id)) },
-                        localClipCount = { homeResults.clipCounts[it.id] ?: 0 },
                         localRows = localRows,
                         localClipEntryIds = localClipEntryIds,
                         intakeError = intakeError,
@@ -468,6 +437,18 @@ fun AuthGate(
                             }
                         }
                     )
+                    // The entry id IS videos.id for a device-analysed match
+                    // (LocalVideoEntry.kt:140), so this is the same lookup
+                    // Route.LocalPlayer and Route.Heatmap already do.
+                    val matchLocalEntries by localVideos.entries.collectAsStateWithLifecycle()
+                    val matchLocalEntry = matchLocalEntries.firstOrNull { it.id == effectiveVideoId }
+                    // A device run never moves the entry's stage, so
+                    // canRemoveLocalVideo(stage) alone is blind to one in
+                    // flight - same guard as Route.LocalPlayer's canAnalyze.
+                    val matchDeviceStates by localAnalysis.state.collectAsStateWithLifecycle()
+                    val matchLocalDeviceRunning = matchLocalEntry?.let {
+                        isDeviceRunInFlight(matchDeviceStates[it.id] ?: LocalAnalysisState.Idle)
+                    } ?: false
                     MatchScreen(
                         vm = clipListVm,
                         matchVm = matchVm,
@@ -515,6 +496,33 @@ fun AuthGate(
                                     }
                                 }
                         },
+                        // The five affordances the drawer row lost when this
+                        // match was promoted (Task 8 / §6.2 of the 2026-09-11
+                        // design). Same routes and same store calls as Route.Home's
+                        // own wiring for the same entry above.
+                        localEntry = matchLocalEntry,
+                        localDeviceRunning = matchLocalDeviceRunning,
+                        onPlayWholeVideo = { nav.navigate(Route.LocalPlayer(it)) },
+                        onOpenHeatmap = { nav.navigate(Route.Heatmap(it)) },
+                        onOpenLocalClips = { nav.navigate(Route.LocalClips(it)) },
+                        onAnalyzeLocalVideo = { id ->
+                            val entryForId = matchLocalEntries.firstOrNull { it.id == id }
+                            if (entryForId != null && canResumeFailedAnalysis(entryForId)) {
+                                coordinator.retry(id)
+                            } else {
+                                nav.navigate(Route.CourtMarking(id))
+                            }
+                        },
+                        // The video's own entry, its notes and its per-clip
+                        // titles all go in one call (RallyApp.removeLocalVideo);
+                        // this page has nothing left to show once it lands.
+                        onRemoveLocalVideo = { id ->
+                            rally.removeLocalVideo(id)
+                            nav.popBackStack()
+                        },
+                        onLocalDetailsSaved = { id, title, description ->
+                            localVideos.setDetails(id, normalizeTitle(title), normalizeDescription(description))
+                        },
                     )
                 }
                 composable<Route.ClipDetail> { entry ->
@@ -543,7 +551,9 @@ fun AuthGate(
                     } else {
                         val playerVm: LocalPlayerViewModel = viewModel(
                             factory = viewModelFactory {
-                                initializer { LocalPlayerViewModel(args.entryId, localAnnotations, rally.labels) }
+                                initializer {
+                                    LocalPlayerViewModel(args.entryId, localAnnotations, rally.labels, rally.localClips)
+                                }
                             }
                         )
                         // The stage rules out a cloud run in flight, but a device run
@@ -725,21 +735,6 @@ fun AuthGate(
         }
     }
 }
-
-/**
- * What earlier runs left on disk for the videos on Home.
- *
- * Read once for the whole list rather than per row: `hasStoredTrack` stats a
- * file and `storedClips` parses a sidecar - or lists a directory when there is
- * none - and `LocalVideoSection` asked both from inside its row loop, on the
- * thread drawing the frame. Empty until the read lands, which shows as the clips
- * chip and the heatmap item arriving a frame after the row. iOS reads the same
- * two things the same way; see `refreshStoredResults`.
- */
-private data class LocalRunResults(
-    val heatmapIds: Set<String> = emptySet(),
-    val clipCounts: Map<String, Int> = emptyMap(),
-)
 
 @Composable
 private fun Splash() {

@@ -76,11 +76,6 @@ fun ClipListScreen(
     shares: SharesRepository,
     onMatchClick: (MatchSummary) -> Unit,
     onScoreMatchClick: (ScoreMatchCard) -> Unit,
-    /** Opens a stored player heatmap; null hides the menu entry entirely. */
-    onOpenHeatmap: ((com.badmintontracker.shared.localvideo.LocalVideoEntry) -> Unit)? = null,
-    hasHeatmap: (com.badmintontracker.shared.localvideo.LocalVideoEntry) -> Boolean = { false },
-    onOpenLocalClips: ((com.badmintontracker.shared.localvideo.LocalVideoEntry) -> Unit)? = null,
-    localClipCount: (com.badmintontracker.shared.localvideo.LocalVideoEntry) -> Int = { 0 },
     localRows: List<LocalVideoRow> = emptyList(),
     onLocalClick: (LocalVideoEntry) -> Unit = {},
     onLocalAnalyze: (LocalVideoRow) -> Unit = {},
@@ -216,10 +211,6 @@ fun ClipListScreen(
                         onAnalyzeClick = onLocalAnalyze,
                         onRemoveRequest = { localRemoveTarget = it },
                         onEditDetails = { detailsTarget = DetailsTarget(it, autoOpened = false) },
-                        onOpenHeatmap = onOpenHeatmap,
-                        hasHeatmap = hasHeatmap,
-                        onOpenLocalClips = onOpenLocalClips,
-                        localClipCount = localClipCount,
                     )
                     if (state.ownedRows.isNotEmpty()) {
                         item(key = "header-owned") { DrawerSectionLabel("My matches") }

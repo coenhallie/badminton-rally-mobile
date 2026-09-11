@@ -71,6 +71,11 @@ final class LocalPlayerModel {
             // nothing for an anchor to add.
             videoTimestampSeconds: nil
         )
+        // On an analysed entry the new note may fall inside a rally's window;
+        // without this it stays filed under the whole video until the next
+        // cold start re-partitions everything. See
+        // `LocalClipsRepository.repartition` and the 2026-09-11 design, §5.1/§5.3.
+        rally.localClips.repartition(entryId: entry.id)
         actionError = nil
     }
 

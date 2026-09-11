@@ -2,16 +2,23 @@ package com.badmintontracker.android.localvideo
 
 import app.cash.turbine.test
 import com.badmintontracker.android.testing.FakeAnnotationLabelsRepository
+import com.badmintontracker.shared.local.LocalClipFile
+import com.badmintontracker.shared.local.LocalClipTitles
+import com.badmintontracker.shared.local.LocalClipsRepository
 import com.badmintontracker.shared.localvideo.LocalAnnotation
 import com.badmintontracker.shared.localvideo.LocalAnnotationsRepository
+import com.badmintontracker.shared.localvideo.LocalVideoEntry
+import com.badmintontracker.shared.localvideo.LocalVideoRepository
 import com.badmintontracker.shared.model.AnnotationLabel
 import com.badmintontracker.shared.model.LabelUsage
 import com.russhwolf.settings.MapSettings
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.Instant
@@ -32,8 +39,23 @@ class LocalPlayerViewModelTest {
     @BeforeTest fun setup() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
     @AfterTest fun teardown() { Dispatchers.resetMain() }
 
-    private fun vm(labels: FakeAnnotationLabelsRepository = FakeAnnotationLabelsRepository(emptyList())) =
-        LocalPlayerViewModel("v1", repo, labels)
+    /**
+     * An empty-by-default clips repository: most of these tests don't touch
+     * the whole-video-to-rally re-filing, only that `addAnnotation` still adds
+     * the note when there is nothing to re-file it against.
+     */
+    private fun TestScope.emptyLocalClips(): LocalClipsRepository = LocalClipsRepository(
+        source = { emptyList() },
+        localVideos = LocalVideoRepository(MapSettings()) {},
+        localAnnotations = LocalAnnotationsRepository(MapSettings()),
+        titles = LocalClipTitles(MapSettings()),
+        scope = backgroundScope,
+    )
+
+    private fun TestScope.vm(
+        labels: FakeAnnotationLabelsRepository = FakeAnnotationLabelsRepository(emptyList()),
+        localClips: LocalClipsRepository = emptyLocalClips(),
+    ) = LocalPlayerViewModel("v1", repo, labels, localClips)
 
     @Test
     fun add_label_only_and_note_only_and_both() = runTest {
@@ -115,5 +137,36 @@ class LocalPlayerViewModelTest {
 
         vm.errorShown()
         vm.errorMessage.value shouldBe null
+    }
+
+    @Test
+    fun addAnnotation_repartitions_so_the_note_lands_on_its_rally_at_once() = runTest {
+        val entry = LocalVideoEntry(
+            id = "v1", uri = "file:///v/v1.mp4", displayName = "v1.mp4",
+            durationMs = 60_000, sizeBytes = 1, addedAtEpochMs = 0,
+        )
+        val videos = LocalVideoRepository(MapSettings()) {}
+        videos.add(entry)
+        val notes = LocalAnnotationsRepository(MapSettings())
+        val localClips = LocalClipsRepository(
+            source = { listOf(LocalClipFile(index = 1, startSeconds = 10.0, endSeconds = 20.0, durationSeconds = 10.0, url = "file:///c/1.mp4")) },
+            localVideos = videos,
+            localAnnotations = notes,
+            titles = LocalClipTitles(MapSettings()),
+            scope = backgroundScope,
+        )
+        runCurrent()
+
+        // Not the vm() helper's own `repo`: the note must land in the same
+        // annotations store `localClips` was built against, or repartition has
+        // nothing of this note's to move.
+        val vm = LocalPlayerViewModel("v1", notes, FakeAnnotationLabelsRepository(emptyList()), localClips)
+        vm.addAnnotation(13f, "made while watching the whole video", null)
+        runCurrent()
+
+        // Without repartition this note would sit under the whole-video key
+        // ("v1") and nowhere else until the next cold start; §5.1/§5.3 of the
+        // 2026-09-11 design say it belongs to the rally whose window contains it.
+        localClips.clips.value.single { it.id == "local:v1:1" }.annotationCount shouldBe 1
     }
 }

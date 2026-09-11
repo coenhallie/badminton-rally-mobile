@@ -31,10 +31,6 @@ struct MatchesList: View {
     let onMatchTap: (MatchRoute) -> Void
     let onCourtMarking: (CourtMarkingRoute) -> Void
     let onLocalPlayer: (LocalPlayerRoute) -> Void
-    /// The two destinations an on-device run's own output lives at, reported
-    /// upward like every other one this list carries. Home owns them.
-    let onLocalClips: (LocalClipsRoute) -> Void
-    let onAnalyticsDetail: (AnalyticsDetailRoute) -> Void
     /// The empty state's own "Add new match": Home closes the drawer and
     /// opens its add sheet.
     let onAddMatch: () -> Void
@@ -46,11 +42,6 @@ struct MatchesList: View {
     @State private var resultEntry: LocalVideoEntry? = nil
     @State private var detailsTarget: MatchDetailsTarget? = nil
     @State private var deleteScoreTarget: ScoreMatchCard? = nil
-    /// What an on-device run left on disk for each row, read for the whole list
-    /// at once rather than per row - see `LocalAnalysisRunner.storedClipCounts`
-    /// and `AnalyticsListView`'s own note on the same trap.
-    @State private var localClipCounts: [String: Int] = [:]
-    @State private var storedTrackIds: Set<String> = []
 
     var body: some View {
         content(model)
@@ -73,16 +64,6 @@ struct MatchesList: View {
             for await map in analyze.progress {
                 progressById = map
             }
-        }
-        .onChange(of: model.localEntries.map(\.id)) { _, ids in
-            Task { await refreshStoredResults(ids) }
-        }
-        // Also when a run settles: a track and a set of clips appear on disk
-        // without the entry list moving, so nothing above would notice. Keyed on
-        // which runs have settled rather than on the state map, which moves on
-        // every progress callback - see `settledRuns`.
-        .onChange(of: settledRuns) { _, _ in
-            Task { await refreshStoredResults(model.localEntries.map(\.id)) }
         }
         .sheet(item: $shareTarget) { match in
             ShareSheetView(rally: rally, videoId: match.videoId)
@@ -172,12 +153,7 @@ struct MatchesList: View {
                             },
                             onEditDetails: {
                                 detailsTarget = MatchDetailsTarget(entry: entry, autoOpened: false)
-                            },
-                            localClips: localClipCounts[entry.id],
-                            onOpenLocalClips: { onLocalClips(LocalClipsRoute(entryId: entry.id)) },
-                            onOpenHeatmap: storedTrackIds.contains(entry.id)
-                                ? { onAnalyticsDetail(AnalyticsDetailRoute(entryId: entry.id)) }
-                                : nil
+                            }
                         )
                         .drawerListRow()
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -642,36 +618,3 @@ private struct PendingMatchAction {
 }
 
 
-private extension MatchesList {
-    /// The runs that have stopped, whichever way they stopped.
-    ///
-    /// The runner's own set, rather than one rebuilt from `states` here. That
-    /// scan ran on every redraw of this list, and it ran because a redraw is
-    /// what a progress callback causes: see `LocalAnalysisRunner.settledRuns`
-    /// for why reading the state map at all subscribes the reader to every
-    /// frame of every run.
-    var settledRuns: Set<String> { localAnalysis?.settledRuns ?? [] }
-
-    /// Re-reads what each row's earlier runs left on disk.
-    ///
-    /// Rare - the list appearing, and a run settling - but not cheap:
-    /// `storedClipCounts` parses a sidecar and stats a file per clip for every
-    /// entry, which on a long list is dozens of file operations. Off the main
-    /// actor for that reason, and both accessors are `nonisolated` so it can
-    /// be. The list redraws when the two values land, one hop later, which
-    /// costs nothing. What must not happen is calling this per row or per
-    /// progress tick.
-    func refreshStoredResults(_ ids: [String]) async {
-        guard let localAnalysis else {
-            storedTrackIds = []
-            localClipCounts = [:]
-            return
-        }
-        let runner = localAnalysis
-        let read = await Task.detached(priority: .userInitiated) {
-            (tracks: runner.storedTrackIds(among: ids), counts: runner.storedClipCounts(among: ids))
-        }.value
-        storedTrackIds = read.tracks
-        localClipCounts = read.counts
-    }
-}

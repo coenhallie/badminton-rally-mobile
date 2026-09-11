@@ -64,17 +64,6 @@ fun LazyListScope.localVideoSection(
     onAnalyzeClick: (LocalVideoRow) -> Unit,
     onRemoveRequest: (LocalVideoEntry) -> Unit,
     onEditDetails: (LocalVideoEntry) -> Unit,
-    /**
-     * Null when this video has no stored player track.
-     *
-     * The heatmap used to be reachable only from the banner of the run that
-     * produced it, so it vanished with the process even though the track was on
-     * disk - half an hour of analysis with no way back to it.
-     */
-    onOpenHeatmap: ((LocalVideoEntry) -> Unit)? = null,
-    hasHeatmap: (LocalVideoEntry) -> Boolean = { false },
-    onOpenLocalClips: ((LocalVideoEntry) -> Unit)? = null,
-    localClipCount: (LocalVideoEntry) -> Int = { 0 },
 ) {
     if (rows.isEmpty()) return
     item(key = "header-local") { header("On this phone") }
@@ -94,10 +83,6 @@ fun LazyListScope.localVideoSection(
                 onAnalyze = { onAnalyzeClick(row) },
                 onRemove = { onRemoveRequest(row.entry) },
                 onEditDetails = { onEditDetails(row.entry) },
-                onOpenHeatmap = onOpenHeatmap?.takeIf { hasHeatmap(row.entry) }
-                    ?.let { open -> { open(row.entry) } },
-                localClips = localClipCount(row.entry).takeIf { it > 0 },
-                onOpenLocalClips = onOpenLocalClips?.let { open -> { open(row.entry) } },
             )
         }
     }
@@ -110,20 +95,15 @@ private fun LocalVideoRowItem(
     onAnalyze: () -> Unit,
     onRemove: () -> Unit,
     onEditDetails: () -> Unit,
-    onOpenHeatmap: (() -> Unit)? = null,
-    localClips: Int? = null,
-    onOpenLocalClips: (() -> Unit)? = null,
 ) {
     val entry = row.entry
     var menuOpen by remember { mutableStateOf(false) }
-    // The menu renders when ANY of its four items applies; each is gated on its
-    // own rule, so a mid-pipeline row that can do none shows no menu at all.
-    // The two analysis items count: gating the menu on remove and edit alone
-    // hid the clips and the heatmap on exactly the rows most likely to have
-    // them - an analysed video mid-upload can do neither of the other two, and
-    // its results were then reachable from nowhere.
-    val hasMenu = row.canRemove || row.canEditDetails ||
-        onOpenHeatmap != null || (localClips != null && onOpenLocalClips != null)
+    // The menu renders when either of its two items applies. An entry with cut
+    // rallies no longer renders here at all (Task 8: it draws as its own match
+    // row instead), so the items that only applied to an analysed entry -
+    // "Clips on this phone", "Player heatmap" - moved to the match page's own
+    // overflow (Task 9) and are gone from here outright.
+    val hasMenu = row.canRemove || row.canEditDetails
 
     Column(
         modifier = Modifier
@@ -211,18 +191,6 @@ private fun LocalVideoRowItem(
                         Icon(Icons.Default.MoreVert, contentDescription = "Local video menu")
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        if (localClips != null && onOpenLocalClips != null) {
-                            DropdownMenuItem(
-                                text = { Text("Clips on this phone ($localClips)") },
-                                onClick = { menuOpen = false; onOpenLocalClips() },
-                            )
-                        }
-                        if (onOpenHeatmap != null) {
-                            DropdownMenuItem(
-                                text = { Text("Player heatmap") },
-                                onClick = { menuOpen = false; onOpenHeatmap() },
-                            )
-                        }
                         if (row.canEditDetails) {
                             DropdownMenuItem(
                                 text = { Text("Edit details") },

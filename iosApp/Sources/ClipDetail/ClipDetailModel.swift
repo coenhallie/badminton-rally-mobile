@@ -46,7 +46,11 @@ final class ClipDetailModel {
             return
         }
         self.clip = clip
-        isOwner = clip.ownerId == rally.auth.currentUserId()
+        // A clip on this phone belongs to whoever is holding the phone. Not
+        // routed through auth: currentUserId() is null until supabase-kt
+        // restores the session, and comparing against it in that window
+        // renders a coach's own rallies read-only - no Add note, no delete.
+        isOwner = LocalClipsKt.isLocalClipId(id: clip.id) || clip.ownerId == rally.auth.currentUserId()
         // Siblings tell a per-clip rename apart from the match name that the
         // web app stamps onto every clip of the video.
         let siblings = ((try? await firstCachedClips()) ?? [])

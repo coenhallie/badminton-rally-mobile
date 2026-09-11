@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.badmintontracker.android.cliplist.clipRowTitle
 import com.badmintontracker.android.cliplist.matchTitle
+import com.badmintontracker.shared.local.isLocalClipId
 import com.badmintontracker.shared.model.AnnotationLabel
 import com.badmintontracker.shared.model.RallyAnnotation
 import com.badmintontracker.shared.model.RallyClip
@@ -100,7 +101,11 @@ class ClipDetailViewModel(
                 state.update { it.copy(error = e.userFacingMessage("Couldn't sign clip URL")) }
                 null
             }
-            val isOwner = clip.ownerId == auth.currentUserId()
+            // A clip on this phone belongs to whoever is holding the phone. Not
+            // routed through auth: currentUserId() is null until supabase-kt
+            // restores the session, and comparing against it in that window
+            // renders a coach's own rallies read-only - no Add note, no delete.
+            val isOwner = isLocalClipId(clip.id) || clip.ownerId == auth.currentUserId()
             // Siblings tell a per-clip rename apart from the match name that the
             // web app stamps onto every clip of the video.
             val siblings = clips.observeClips().first().filter { it.videoId == clip.videoId }

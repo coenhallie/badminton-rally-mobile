@@ -1,5 +1,7 @@
 package com.badmintontracker.shared.local
 
+import com.badmintontracker.shared.model.RallyClip
+
 /**
  * One cut rally as it exists on this phone.
  *
@@ -68,3 +70,13 @@ fun localEntryIdOf(clipId: String): String? {
  * sweeps note keys on this, and without it removing "e1" would take "e12" with it.
  */
 fun localClipKeyPrefix(entryId: String): String = "$LOCAL_CLIP_PREFIX$entryId:"
+
+/**
+ * Whether these rallies are ones this phone cut.
+ *
+ * Asked of the clips rather than of the video id, because a local match and the
+ * cloud match of the same video share an id - the entry id becomes videos.id.
+ * Empty is not local: a match page with no rallies yet is a cloud match that has
+ * not finished, and treating it as local would hide its share button.
+ */
+fun List<RallyClip>.isLocalMatch(): Boolean = isNotEmpty() && all { isLocalClipId(it.id) }

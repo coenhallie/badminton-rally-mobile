@@ -46,19 +46,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.badmintontracker.android.BuildConfig
 import com.badmintontracker.android.cliplist.ClipListViewModel
 import com.badmintontracker.android.cliplist.MatchSummaryViewModel
 import com.badmintontracker.android.cliplist.MatchSummarySheet
 import com.badmintontracker.android.cliplist.formatDate
 import com.badmintontracker.android.cliplist.topRallyName
 import com.badmintontracker.android.localanalysis.BackgroundWorkAction
+import com.badmintontracker.android.localvideo.MatchDetailsSheet
 import com.badmintontracker.android.scoring.AttachIntent
 import com.badmintontracker.android.share.ShareSheet
+import com.badmintontracker.android.ui.components.ConfirmDialog
 import com.badmintontracker.android.ui.components.ShuttlButton
 import com.badmintontracker.android.ui.components.ShuttlPillTabs
 import com.badmintontracker.android.ui.components.ShuttlButtonVariant
 import com.badmintontracker.android.ui.components.ThemeToggleButton
 import com.badmintontracker.android.ui.shareText
+import com.badmintontracker.shared.local.isLocalMatch
+import com.badmintontracker.shared.localvideo.LocalVideoEntry
+import com.badmintontracker.shared.localvideo.canEditLocalVideoDetails
+import com.badmintontracker.shared.localvideo.canRemoveLocalVideo
 import com.badmintontracker.shared.model.MatchLabelSummary
 import com.badmintontracker.shared.model.RallyClip
 import com.badmintontracker.shared.prefs.ThemePreferenceRepository
@@ -100,6 +107,32 @@ fun MatchScreen(
     onAddVideo: (AttachIntent) -> Unit,
     onMarkCourt: () -> Unit = {},
     onRetry: () -> Unit = {},
+    /**
+     * The local entry backing this match, when its rallies never left the
+     * phone - null for a cloud or scored match, and for a local one whose
+     * entry has somehow gone missing. Drives the overflow items this page
+     * inherited from the drawer row that used to carry them (§6.2 of the
+     * 2026-09-11 design).
+     */
+    localEntry: LocalVideoEntry? = null,
+    /**
+     * Whether a device run is decoding [localEntry] right now. A device run
+     * never moves the entry's stage, so `canRemoveLocalVideo(stage)` alone is
+     * blind to it - the same reason `LocalVideoRow.canRemove` on the drawer
+     * row is `canRemoveLocalVideo(stage) && !deviceRunning`, not the bare rule.
+     * Without this, re-running "Analyze" as a device run and then tapping
+     * "Remove from app" mid-run deletes the file out from under its own
+     * decoder: `LocalClipsRepository.invalidate` only runs when a run
+     * *finishes* cutting, so the previous run's clips (and this true) persist
+     * for the whole re-run.
+     */
+    localDeviceRunning: Boolean = false,
+    onPlayWholeVideo: (String) -> Unit = {},
+    onOpenHeatmap: (String) -> Unit = {},
+    onOpenLocalClips: (String) -> Unit = {},
+    onAnalyzeLocalVideo: (String) -> Unit = {},
+    onRemoveLocalVideo: (String) -> Unit = {},
+    onLocalDetailsSaved: (id: String, title: String, description: String) -> Unit = { _, _, _ -> },
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val matchState by matchVm.state.collectAsStateWithLifecycle()
@@ -116,6 +149,8 @@ fun MatchScreen(
     // Which of the two video gestures is awaiting its confirm, or null. Both are
     // irreversible, and both are behind the same dialog - see MatchVideoDialog.
     var videoAction by remember { mutableStateOf<MatchVideoAction?>(null) }
+    var removeLocalTarget by remember { mutableStateOf(false) }
+    var editLocalDetails by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     // A summary that goes away while its sheet is open must close the sheet, not
@@ -168,6 +203,9 @@ fun MatchScreen(
     val match = (state.ownedMatches + state.sharedMatches).firstOrNull { it.videoId == videoId }
     val clipsForMatch = sortClips(state.clips.filter { it.videoId == videoId }, sort)
     val log = matchState.log
+    // Asked of the clips, not of the videoId: a local match and the cloud match
+    // of the same video share an id, because the entry id becomes videos.id.
+    val isLocal = clipsForMatch.isLocalMatch()
 
     // Shown only when the match has both. A selector over one facet is a control
     // that does nothing, and a match that has only rallies must look exactly like
@@ -243,7 +281,9 @@ fun MatchScreen(
                             )
                         }
                     }
-                    if (match?.isOwned == true) {
+                    // A match on this phone alone has no server row to grant
+                    // anyone; the share sheet's every outcome would be an error.
+                    if (match?.isOwned == true && !isLocal) {
                         IconButton(onClick = { sheetOpen = true }) {
                             Icon(Icons.Default.Share, contentDescription = "Share match")
                         }
@@ -266,33 +306,78 @@ fun MatchScreen(
                             )
                         }
                     }
-                    if (log != null) {
+                    // A local match has no score log, but still needs the overflow
+                    // for the five affordances promoting its row off the drawer
+                    // took with it - see §6.2 of the 2026-09-11 design.
+                    if (log != null || isLocal) {
                         IconButton(onClick = { overflowOpen = true }) {
                             Icon(Icons.Default.MoreVert, contentDescription = "Match options")
                         }
                         DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Export as text") },
-                                onClick = {
-                                    overflowOpen = false
-                                    shareText(context, log.title, exportMatchText(log))
-                                },
-                            )
-                            // Offered whenever this match has a video and nothing
-                            // is in flight for it - not only when the analysis
-                            // disappointed. A video that found no rallies is the
-                            // likeliest reason to want another one, but gating on
-                            // that would leave the "Finishing up…" dead end with
-                            // no action on it at all. See the 2026-08-29 design.
-                            if (matchState.canRemoveVideo) {
+                            if (log != null) {
                                 DropdownMenuItem(
-                                    text = { Text("Change video") },
-                                    onClick = { overflowOpen = false; videoAction = MatchVideoAction.CHANGE },
+                                    text = { Text("Export as text") },
+                                    onClick = {
+                                        overflowOpen = false
+                                        shareText(context, log.title, exportMatchText(log))
+                                    },
+                                )
+                                // Offered whenever this match has a video and nothing
+                                // is in flight for it - not only when the analysis
+                                // disappointed. A video that found no rallies is the
+                                // likeliest reason to want another one, but gating on
+                                // that would leave the "Finishing up…" dead end with
+                                // no action on it at all. See the 2026-08-29 design.
+                                if (matchState.canRemoveVideo) {
+                                    DropdownMenuItem(
+                                        text = { Text("Change video") },
+                                        onClick = { overflowOpen = false; videoAction = MatchVideoAction.CHANGE },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Remove video") },
+                                        onClick = { overflowOpen = false; videoAction = MatchVideoAction.REMOVE },
+                                    )
+                                }
+                            }
+                            // The five affordances the drawer row lost when a
+                            // device-analysed video was promoted into "My
+                            // matches" (Task 8). videoId is non-null whenever
+                            // isLocal is true - a local match always has clips,
+                            // and every clip carries this match's videoId.
+                            if (isLocal && videoId != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Play the whole video") },
+                                    onClick = { overflowOpen = false; onPlayWholeVideo(videoId) },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Remove video") },
-                                    onClick = { overflowOpen = false; videoAction = MatchVideoAction.REMOVE },
+                                    text = { Text("Player heatmap") },
+                                    onClick = { overflowOpen = false; onOpenHeatmap(videoId) },
                                 )
+                                if (localEntry != null && canEditLocalVideoDetails(localEntry.stage)) {
+                                    DropdownMenuItem(
+                                        text = { Text("Edit details") },
+                                        onClick = { overflowOpen = false; editLocalDetails = true },
+                                    )
+                                }
+                                if (localEntry != null && canRemoveLocalVideo(localEntry.stage) && !localDeviceRunning) {
+                                    DropdownMenuItem(
+                                        text = { Text("Remove from app") },
+                                        onClick = { overflowOpen = false; removeLocalTarget = true },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("Analyze") },
+                                    onClick = { overflowOpen = false; onAnalyzeLocalVideo(videoId) },
+                                )
+                                // The A/B comparison surface Route.LocalClips was
+                                // written for (§8 of the 2026-09-11 design). Its
+                                // only entry point once the drawer item is gone.
+                                if (BuildConfig.DEBUG) {
+                                    DropdownMenuItem(
+                                        text = { Text("Clips on this phone (raw)") },
+                                        onClick = { overflowOpen = false; onOpenLocalClips(videoId) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -395,11 +480,34 @@ fun MatchScreen(
         )
     }
 
-    if (sheetOpen && videoId != null) {
+    if (sheetOpen && videoId != null && !isLocal) {
         ShareSheet(
             videoId = videoId,
             sharesRepository = shares,
             onDismiss = { sheetOpen = false },
+        )
+    }
+
+    if (editLocalDetails && localEntry != null) {
+        MatchDetailsSheet(
+            initialTitle = localEntry.title,
+            initialDescription = localEntry.description,
+            autoOpened = false,
+            onDismiss = { editLocalDetails = false },
+            onSave = { title, description ->
+                onLocalDetailsSaved(localEntry.id, title, description)
+                editLocalDetails = false
+            },
+        )
+    }
+
+    if (removeLocalTarget && localEntry != null) {
+        ConfirmDialog(
+            title = "Remove video?",
+            message = "Remove this video and its notes from the app? The video itself stays on your phone.",
+            confirmLabel = "Remove",
+            onConfirm = { removeLocalTarget = false; onRemoveLocalVideo(localEntry.id) },
+            onDismiss = { removeLocalTarget = false },
         )
     }
 

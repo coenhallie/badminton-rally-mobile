@@ -113,6 +113,16 @@ struct MatchView: View {
     // clip list briefly empties during a refresh, and re-keying on that would
     // silently snap a reader on the rallies facet back to Points mid-read.
     @State private var chosenFacet: Facet
+    // The five affordances the drawer row lost when a device-analysed video was
+    // promoted into "My matches" (Task 8) - see §6.2 of the 2026-09-11 design.
+    @State private var localEntries: [LocalVideoEntry] = []
+    @State private var localPlayerTarget: LocalPlayerRoute? = nil
+    @State private var analyticsDetailTarget: AnalyticsDetailRoute? = nil
+    @State private var localClipsTarget: LocalClipsRoute? = nil
+    @State private var editLocalDetailsTarget: MatchDetailsTarget? = nil
+    // So "Remove from app" can leave this page once the video it was showing
+    // is gone, the same way CourtMarkingView leaves itself when it is done.
+    @Environment(\.dismiss) private var dismiss
 
     init(
         rally: RallyApp,
@@ -166,6 +176,18 @@ struct MatchView: View {
             metadataByVideoId: [:]
         )
         return owned.contains { $0.videoId == effectiveVideoId }
+    }
+
+    // Asked of the clips, not of the videoId: a local match and the cloud match
+    // of the same video share an id, because the entry id becomes videos.id.
+    private var isLocal: Bool { LocalClipsKt.isLocalMatch(clipsForMatch) }
+
+    /// The local entry backing this match, when its rallies never left the
+    /// phone - nil for a cloud or scored match, and for a local one whose
+    /// entry has somehow gone missing.
+    private var localEntry: LocalVideoEntry? {
+        guard let effectiveVideoId else { return nil }
+        return localEntries.first { $0.id == effectiveVideoId }
     }
 
     private var matchName: String? {
@@ -288,7 +310,7 @@ struct MatchView: View {
         }) { sheet in
             switch sheet {
             case .share:
-                if let videoId = effectiveVideoId {
+                if let videoId = effectiveVideoId, !isLocal {
                     ShareSheetView(rally: rally, videoId: videoId)
                 }
             case .summary:
@@ -322,6 +344,38 @@ struct MatchView: View {
             CourtMarkingView(
                 rally: rally, analyze: analyze,
                 localAnalysis: localAnalysis, entryId: route.entryId
+            )
+        }
+        .navigationDestination(item: $localPlayerTarget) { route in
+            LocalPlayerView(
+                rally: rally, analyze: analyze,
+                localAnalysis: localAnalysis, entryId: route.entryId
+            )
+        }
+        // The same screen the Analytics list and Home's own drawer row push,
+        // not a second one: every route to one heatmap renders
+        // AnalyticsDetailView, so there is one resolution of which track to
+        // draw rather than two.
+        .navigationDestination(item: $analyticsDetailTarget) { route in
+            AnalyticsDetailView(rally: rally, localAnalysis: localAnalysis, entryId: route.entryId)
+        }
+        // The A/B comparison surface Route.LocalClips/LocalClipsView was
+        // written for (§8 of the 2026-09-11 design). Its only entry point once
+        // the drawer item is gone.
+        .navigationDestination(item: $localClipsTarget) { route in
+            LocalClipsView(localAnalysis: localAnalysis, entryId: route.entryId)
+        }
+        .sheet(item: $editLocalDetailsTarget) { target in
+            MatchDetailsSheet(
+                entry: target.entry,
+                autoOpened: target.autoOpened,
+                onSave: { title, description in
+                    rally.localVideos.setDetails(
+                        id: target.entry.id,
+                        title: LocalVideoDetailsKt.normalizeTitle(raw: title),
+                        description: LocalVideoDetailsKt.normalizeDescription(raw: description)
+                    )
+                }
             )
         }
         .navigationDestination(item: $scoringTarget) { route in
@@ -422,6 +476,14 @@ struct MatchView: View {
         .task {
             for await latest in rally.clips.observeClips() {
                 allClips = latest
+            }
+        }
+        // Feeds `localEntry`/`isLocal`'s gates (canEditLocalVideoDetails,
+        // canRemoveLocalVideo) and the "Edit details"/"Remove from app" items'
+        // own content, the same store MatchModel watches for a scored match.
+        .task {
+            for await entries in rally.localVideos.entries {
+                localEntries = entries
             }
         }
     }
@@ -565,7 +627,9 @@ struct MatchView: View {
                 }
             }
         }
-        if isOwned, effectiveVideoId != nil {
+        // A match on this phone alone has no server row to grant anyone; the
+        // share sheet's every outcome would be an error.
+        if isOwned, !isLocal, effectiveVideoId != nil {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     activeSheet = .share
@@ -592,27 +656,97 @@ struct MatchView: View {
         // glyph per action: with sort, share and "Add video" already in the bar,
         // three more discrete items would crowd it, and two of them would read as
         // near-identical icons under VoiceOver.
-        if let log = matchModel.log {
+        //
+        // A local match has no score log, but still needs the overflow for the
+        // five affordances promoting its row off the drawer took with it - see
+        // §6.2 of the 2026-09-11 design.
+        if matchModel.log != nil || isLocal {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    ShareLink(item: ScoreTagSummaryKt.exportMatchText(log: log)) {
-                        Label("Export as text", systemImage: "doc.text")
+                    if let log = matchModel.log {
+                        ShareLink(item: ScoreTagSummaryKt.exportMatchText(log: log)) {
+                            Label("Export as text", systemImage: "doc.text")
+                        }
+                        // Offered whenever this match has a video and nothing is
+                        // in flight for it - not only when the analysis
+                        // disappointed. A video that found no rallies is the
+                        // likeliest reason to want another one, but gating on
+                        // that would leave the "Finishing up…" dead end with no
+                        // action on it at all. See the 2026-08-29 design.
+                        if matchModel.canRemoveVideo {
+                            Button("Change video") { videoAction = .change }
+                            Button("Remove video", role: .destructive) { videoAction = .remove }
+                        }
                     }
-                    // Offered whenever this match has a video and nothing is in
-                    // flight for it - not only when the analysis disappointed. A
-                    // video that found no rallies is the likeliest reason to want
-                    // another one, but gating on that would leave the "Finishing
-                    // up…" dead end with no action on it at all. See the
-                    // 2026-08-29 design.
-                    if matchModel.canRemoveVideo {
-                        Button("Change video") { videoAction = .change }
-                        Button("Remove video", role: .destructive) { videoAction = .remove }
+                    // The five affordances the drawer row lost when a
+                    // device-analysed video was promoted into "My matches"
+                    // (Task 8). effectiveVideoId is non-nil whenever isLocal is
+                    // true - a local match always has clips, and every clip
+                    // carries this match's videoId.
+                    if isLocal, let videoId = effectiveVideoId {
+                        Button("Play the whole video") {
+                            localPlayerTarget = LocalPlayerRoute(entryId: videoId)
+                        }
+                        Button("Player heatmap") {
+                            analyticsDetailTarget = AnalyticsDetailRoute(entryId: videoId)
+                        }
+                        if let localEntry, LocalVideoEntryKt.canEditLocalVideoDetails(stage: localEntry.stage) {
+                            Button("Edit details") {
+                                editLocalDetailsTarget = MatchDetailsTarget(entry: localEntry, autoOpened: false)
+                            }
+                        }
+                        // canRemove, not the bare canRemoveLocalVideo: a device
+                        // run never moves the entry's stage, so the stage alone
+                        // is blind to a re-run in flight - see LocalVideoStatus's
+                        // own doc comment, and LocalVideoRowView's identical gate.
+                        if let localEntry,
+                           LocalVideoStatus.canRemove(
+                               stage: localEntry.stage,
+                               device: localAnalysis?.state(for: localEntry.id) ?? .idle
+                           ) {
+                            // No confirm: matches this phone's own row, whose
+                            // "Remove from app" (and its swipe) already commit
+                            // immediately on this platform - see
+                            // LocalVideoRowView/ClipListView.
+                            Button("Remove from app", role: .destructive) {
+                                rally.removeLocalVideo(entryId: videoId)
+                                dismiss()
+                            }
+                        }
+                        Button("Analyze") { analyzeLocalVideo(videoId) }
+                        #if DEBUG
+                        // The A/B comparison surface Route.LocalClips/
+                        // LocalClipsView was written for (§8 of the 2026-09-11
+                        // design). Its only entry point once the drawer item is
+                        // gone.
+                        Button("Clips on this phone (raw)") {
+                            localClipsTarget = LocalClipsRoute(entryId: videoId)
+                        }
+                        #endif
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
                 .accessibilityLabel("Match options")
             }
+        }
+    }
+
+    /// The same guard as Android's `onAnalyzeLocalVideo`, `onAttachedRetry` and
+    /// `LocalPlayerView`'s own "Re-analyze": a cloud run that failed at TRIGGER
+    /// already has this video's four court corners saved, and sending the coach
+    /// back to mark them again both wastes the marking and means the
+    /// coordinator's resume-from-the-failed-step is never reached.
+    private func analyzeLocalVideo(_ id: String) {
+        guard let entry = localEntries.first(where: { $0.id == id }) else {
+            navigationTarget = CourtMarkingRoute(entryId: id)
+            return
+        }
+        switch analyseAction(for: entry) {
+        case .resume(let entryId):
+            analyze.retry(entryId: entryId)
+        case .markCourt(let entryId):
+            navigationTarget = CourtMarkingRoute(entryId: entryId)
         }
     }
 }
