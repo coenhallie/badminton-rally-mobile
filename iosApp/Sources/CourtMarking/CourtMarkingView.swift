@@ -37,10 +37,10 @@ struct CourtMarkingView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var step: SetupStep = .mapping
     @State private var courtFrame: CourtFrame? = nil
-    /// Clips only by default, matching Android: it is the one metric every user
-    /// came for, and pose roughly doubles the wait, so it is opted into rather
-    /// than out of.
-    @State private var metrics: Set<AnalysisMetric> = [.rallyClips]
+    /// Start with full replay when the pose graph is available. Every
+    /// metric remains individually optional in the existing picker.
+    @State private var metrics: Set<AnalysisMetric> = ModelCatalog.path(.pose) == nil
+        ? [.rallyClips] : [.rallyClips, .playerMovement, .skeletonPlayback]
     @State private var throughput: DeviceThroughput = DeviceThroughput(
         baseMsPerFrame: DeviceThroughput.companion.SEED_BASE_MS,
         poseMsPerFrame: DeviceThroughput.companion.SEED_POSE_MS,

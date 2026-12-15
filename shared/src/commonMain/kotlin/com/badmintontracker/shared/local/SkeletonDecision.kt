@@ -13,7 +13,7 @@ enum class SkeletonAction { SAVE, DELETE }
  * started in androidApp, where iOS could not see it.
  *
  * SAVE only when [AnalysisMetric.SKELETON_PLAYBACK] was asked for and the pose
- * pass actually found the near player somewhere: `poses.isNotEmpty()`. Every
+ * pass actually found a player somewhere: `poses.isNotEmpty()`. Every
  * other case is DELETE, including a run that asked for the metric but found
  * nobody - a completed run is the new truth for its entry, so it must not
  * leave an earlier run's skeleton behind it, offered against a track that has

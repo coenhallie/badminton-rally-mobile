@@ -32,15 +32,16 @@ data class PanelCapability(
  * explains.
  */
 val panelCapabilities: List<PanelCapability> = listOf(
+    PanelCapability(AnalyticsPanel.Replay, "3D court", "3D court"),
     PanelCapability(
         panel = AnalyticsPanel.Heatmap,
         cloud = "Both players",
-        device = "The near player",
+        device = "Both players",
     ),
     PanelCapability(
         panel = AnalyticsPanel.Base,
         cloud = "Both players",
-        device = "The near player",
+        device = "Both players",
     ),
     PanelCapability(
         // No longer conditional. The skeleton is drawn over playback, so it
@@ -49,12 +50,12 @@ val panelCapabilities: List<PanelCapability> = listOf(
         // the run itself was what took the video away.
         panel = AnalyticsPanel.Skeleton,
         cloud = "Both players",
-        device = "The near player",
+        device = "Both players",
     ),
     PanelCapability(
         panel = AnalyticsPanel.Drills,
         cloud = "Both players",
-        device = "The near player",
+        device = "Both players",
     ),
 )
 
@@ -99,5 +100,5 @@ val cloudNotes: List<String> = listOf(
 val deviceNotes: List<String> = listOf(
     "Runs here, offline, with no upload.",
     "You pick what it measures, and the estimate above is for this phone.",
-    "Needs the video on this phone, and finds the near player only.",
+    "Needs the video on this phone. Replay shows estimated flights only where tracking is reliable.",
 )

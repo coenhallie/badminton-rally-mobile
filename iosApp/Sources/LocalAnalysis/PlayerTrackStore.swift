@@ -63,6 +63,7 @@ struct PlayerTrackStore {
         /// far player was never found. Defaults to `.local` so every existing
         /// construction site, and every test, keeps meaning what it meant.
         var source: TrackSource = .local
+        var replayData: String? = nil
 
         /// The near player, or nil when the file holds only a far one.
         ///
@@ -114,7 +115,8 @@ struct PlayerTrackStore {
         entryId: String,
         source: TrackSource,
         selections: [PlayerSelection],
-        fps: Double
+        fps: Double,
+        replayData: String? = nil
     ) throws {
         guard AnalysisFiles.isValidEntryId(entryId) else { throw AnalysisFiles.Failure.invalidEntryId(entryId) }
         // Nothing to draw is nothing to offer, matching save(): no file, so
@@ -132,6 +134,8 @@ struct PlayerTrackStore {
                 text += "\(sample.frame),\(sample.courtPosition.x),\(sample.courtPosition.y)\n"
             }
         }
+        // Optional tail after the counted v3 tracks. Replaced atomically with them.
+        if let replayData { text += "replay1 " + replayData + "\n" }
         // .atomic: a partial write must never become visible, which is what
         // makes `has` reading the header alone sound for files this store wrote.
         try text.write(to: target, atomically: true, encoding: .utf8)
@@ -231,7 +235,8 @@ struct PlayerTrackStore {
             ))
             at += 1 + sampleCount
         }
-        return Stored(tracks: tracks, fps: fps)
+        let replay = at < lines.count && lines[at].hasPrefix("replay1 ") ? String(lines[at].dropFirst(8)) : nil
+        return Stored(tracks: tracks, fps: fps, replayData: replay)
     }
 
     private static func parseSample(_ line: Substring) -> PlayerSample? {

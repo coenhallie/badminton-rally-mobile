@@ -187,6 +187,16 @@ final class BasePositionPanelTests: XCTestCase {
         XCTAssertEqual(source.fps, 60.0)
     }
 
+    func testFinishedRunKeepsItsOwnFarSideWithoutBorrowingThePreviousOne() throws {
+        var current = done(samples: 4)
+        current.farTrack = trackWith(samples: 7)
+        let source = try XCTUnwrap(
+            heatmapSource(done: current, stored: stored([(.near, 3), (.far, 2)], fps: 60.0))
+        )
+        XCTAssertEqual(source.tracks.map { $0.track.samples.count }, [4, 7])
+        XCTAssertEqual(source.fps, 25.0)
+    }
+
     func testAStoredLocalTrackStillLosesToAFinishedDeviceRun() throws {
         // The other half: a device run that has just finished IS the newest
         // truth for its own source, and its track is in memory before it is on

@@ -72,16 +72,14 @@ internal fun heatmapSource(
     val fromDisk = stored?.tracks?.filter { it.track.samples.isNotEmpty() }
         ?.takeIf { it.isNotEmpty() }
         ?.let { HeatmapSource(it, stored.fps) }
-    // A device run produces the near player only, so this is always a single
-    // track. The empty check is load-bearing: see the KDoc above and
-    // HeatmapSourceTest.
-    val fromMemory = done?.takeIf { it.playerTrack.samples.isNotEmpty() }
-        ?.let { HeatmapSource(listOf(PlayerTrackStore.SideTrack(CourtSide.NEAR, it.playerTrack)), it.fps) }
-    // Cloud first, matching storedTrack's own rule: it comes from a large model
-    // on a GPU and carries both players, so a near-only device run finishing
-    // beside it must not take the court back. Below that the in-memory run
-    // wins, because it is the newest truth for the local source and lands in
-    // memory before it lands on disk.
+    val fromMemory = done?.let { run ->
+        val tracks = listOfNotNull(
+            run.playerTrack.takeIf { it.samples.isNotEmpty() }?.let { PlayerTrackStore.SideTrack(CourtSide.NEAR, it) },
+            run.farTrack?.takeIf { it.samples.isNotEmpty() }?.let { PlayerTrackStore.SideTrack(CourtSide.FAR, it) },
+        )
+        tracks.takeIf { it.isNotEmpty() }?.let { HeatmapSource(it, run.fps) }
+    }
+    // A completed local run supersedes an older local file, never a cloud run.
     return when {
         stored?.source == TrackSource.CLOUD && fromDisk != null -> fromDisk
         fromMemory != null -> fromMemory

@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalContext
+import com.badmintontracker.android.localanalysis.Model
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -137,14 +139,18 @@ fun CourtMarkingScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     var savedStep by rememberSaveable { mutableStateOf(SetupStep.Mapping) }
-    // Clips only by default: it is the one metric every user came for, and
-    // pose roughly doubles the wait, so it is opted into rather than out of.
+    // Full replay needs both movement and retained joints. Respect explicit
+    // choices on restore, and keep the clips-only path for builds without pose.
+    val assets = LocalContext.current.assets
     var metrics by rememberSaveable(
         saver = listSaver(
             save = { it.value.map(AnalysisMetric::name) },
             restore = { mutableStateOf(it.map(AnalysisMetric::valueOf).toSet()) },
         ),
-    ) { mutableStateOf(setOf(AnalysisMetric.RALLY_CLIPS)) }
+    ) {
+        val hasPose = runCatching { assets.open(Model.POSE.asset).use { true } }.getOrDefault(false)
+        mutableStateOf(if (hasPose) AnalysisMetric.entries.toSet() else setOf(AnalysisMetric.RALLY_CLIPS))
+    }
 
     // A restored step cannot outrank the marking it was reached from. The step
     // survives process death in the saved-state bundle and the twelve points do

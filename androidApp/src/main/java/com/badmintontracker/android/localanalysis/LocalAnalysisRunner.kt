@@ -3,6 +3,7 @@ package com.badmintontracker.android.localanalysis
 import android.content.Context
 import android.net.Uri
 import com.badmintontracker.analysis.player.PlayerTrack
+import com.badmintontracker.analysis.player.CourtSide
 import com.badmintontracker.shared.local.AnalysisMetric
 import com.badmintontracker.shared.local.DeviceThroughputRepository
 import com.badmintontracker.shared.local.SkeletonAction
@@ -71,6 +72,7 @@ sealed interface LocalAnalysisState {
          * near/far gate kept no player), and that is still a result.
          */
         val skeletonSaved: Boolean = false,
+        val farTrack: PlayerTrack? = null,
     ) : LocalAnalysisState {
         /**
          * Whether the run left anything to show: a cut rally, a track or a
@@ -80,7 +82,7 @@ sealed interface LocalAnalysisState {
          * from the match list, which can lag a run.
          */
         val foundSomething: Boolean
-            get() = clips.isNotEmpty() || playerTrack.samples.isNotEmpty() || skeletonSaved
+            get() = clips.isNotEmpty() || playerTrack.samples.isNotEmpty() || farTrack?.samples?.isNotEmpty() == true || skeletonSaved
     }
     data class Failed(val message: String) : LocalAnalysisState
 }
@@ -215,8 +217,9 @@ class LocalAnalysisRunner(
         tracksStore()?.loadClips(entryId).orEmpty()
 
     /** The cloud's skeleton if there is one, else this phone's. See [storedTrack]. */
-    fun storedSkeleton(entryId: String): SkeletonStore.Stored? {
+    fun storedSkeleton(entryId: String, source: TrackSource? = null): SkeletonStore.Stored? {
         val skeletons = skeletonsStore() ?: return null
+        if (source != null) return skeletons.load(entryId, source)
         return skeletons.load(entryId, TrackSource.CLOUD) ?: skeletons.load(entryId, TrackSource.LOCAL)
     }
 
@@ -237,7 +240,7 @@ class LocalAnalysisRunner(
      */
     fun saveCloudAnalysis(entryId: String, outcome: CloudPoseOutcome) {
         val root = currentRoot() ?: return
-        PlayerTrackStore(root).saveAll(entryId, TrackSource.CLOUD, outcome.selections, outcome.fps)
+        PlayerTrackStore(root).saveAll(entryId, TrackSource.CLOUD, outcome.selections, outcome.fps, outcome.replayData)
         SkeletonStore(root).saveAll(
             entryId = entryId,
             source = TrackSource.CLOUD,
@@ -372,8 +375,8 @@ class LocalAnalysisRunner(
                     // Written before the clips are cut, which is minutes of work:
                     // a track that survived the analysis should not be lost to a
                     // failure in the step after it.
-                    if (result.playerTrack.samples.isNotEmpty()) {
-                        tracks.save(entryId, result.playerTrack, result.result.fps)
+                    if (result.selections.any { it.track.samples.isNotEmpty() }) {
+                        tracks.saveAll(entryId, TrackSource.LOCAL, result.selections, result.result.fps, result.replayData)
                     }
 
                     // Kept only for the latest run that asked for it: a run that
@@ -387,11 +390,11 @@ class LocalAnalysisRunner(
                     // save throws, the outer catch turns it into Failed: a skeleton
                     // the coach asked for that could not be written is a failed
                     // run, not a silent omission.
-                    val skeleton = skeletonAction(metrics, result.poses)
+                    val skeleton = skeletonAction(metrics, result.selections.firstOrNull { it.poses.isNotEmpty() }?.poses.orEmpty())
                     when (skeleton) {
                         SkeletonAction.SAVE ->
-                            skeletons.save(
-                                entryId, result.poses, result.result.fps,
+                            skeletons.saveAll(
+                                entryId, TrackSource.LOCAL, result.selections, result.result.fps,
                                 result.videoWidth, result.videoHeight, keypoints.toAnalysis(),
                             )
                         SkeletonAction.DELETE -> skeletons.delete(entryId)
@@ -424,6 +427,7 @@ class LocalAnalysisRunner(
                             playerTrack = result.playerTrack,
                             fps = result.result.fps,
                             skeletonSaved = skeleton == SkeletonAction.SAVE,
+                            farTrack = result.selections.firstOrNull { it.side == CourtSide.FAR }?.track,
                         ),
                     )
                     log("local analysis done: ${clips.size} clips in ${(System.currentTimeMillis() - started) / 1000}s")

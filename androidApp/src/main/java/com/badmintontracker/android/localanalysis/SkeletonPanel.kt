@@ -1,6 +1,11 @@
 package com.badmintontracker.android.localanalysis
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.badmintontracker.analysis.replay.CourtReplay
+import com.badmintontracker.android.ui.components.ShuttlPillTabs
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,6 +51,7 @@ import com.badmintontracker.analysis.player.poseCourtFit
 import com.badmintontracker.analysis.player.poseMetrics
 import com.badmintontracker.analysis.player.poseToleranceS
 import com.badmintontracker.android.clipdetail.PlaybackSettingsSheet
+import com.badmintontracker.android.clipdetail.seekFrames
 import com.badmintontracker.android.clipdetail.TransportBar
 import com.badmintontracker.android.clipdetail.VideoCard
 import com.badmintontracker.android.clipdetail.rememberPlaybackPosition
@@ -117,6 +123,8 @@ fun SkeletonPanel(
     /** Who stands at each end, for the Near | Far toggle and a profile's playing hand; null while the match does not say. */
     sideNames: CourtSideNames?,
     modifier: Modifier = Modifier,
+    replay: CourtReplay? = null,
+    replaySource: TrackSource? = null,
 ) {
     // SkeletonStore.load parses the whole file, and its own KDoc prices a
     // 30-minute match at 11MB of poses - reading and decoding that on the
@@ -126,9 +134,9 @@ fun SkeletonPanel(
     // and once per file: the graph needs the whole series, and a court fit
     // whose marks miss by more than the selector's own gate is dropped rather
     // than turned into a stance in metres that is metres wrong.
-    val load by produceState<SkeletonLoad>(initialValue = SkeletonLoad.Loading, key1 = entryId) {
+    val load by produceState<SkeletonLoad>(initialValue = SkeletonLoad.Loading, key1 = entryId, key2 = replaySource) {
         value = withContext(Dispatchers.IO) {
-            val stored = runner.storedSkeleton(entryId)
+            val stored = runner.storedSkeleton(entryId, replaySource)
             val marks = stored?.marks
             val homography = marks?.let { m ->
                 m.homography()?.takeIf { h ->
@@ -157,9 +165,14 @@ fun SkeletonPanel(
     }
     val source = remember(entryId, videoUri) { videoUri?.let { runner.analysedSource(entryId, it) } }
 
+    val loaded = load as? SkeletonLoad.Loaded
+    if (replay != null && loaded != null && (source == null || loaded.stored == null)) {
+        StandaloneReplay(replay, loaded.stored)
+        return
+    }
     Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         when (val l = load) {
-            SkeletonLoad.Loading -> PanelMessage("Loading skeleton")
+            SkeletonLoad.Loading -> PanelMessage(if (replay == null) "Loading skeleton" else "Loading replay")
             is SkeletonLoad.Loaded -> when {
                 l.stored == null -> PanelMessage(
                     "No skeleton was kept for this video. Run the analysis again with " +
@@ -179,6 +192,7 @@ fun SkeletonPanel(
                     val drawable = l.stored.tracks.filter { it.poses.isNotEmpty() }
                     val shown = drawable.firstOrNull { it.side == side } ?: drawable.first()
                     SkeletonPlayer(
+                        replay = replay,
                         source = source,
                         stored = l.stored,
                         poses = shown.poses,
@@ -220,6 +234,7 @@ internal fun PanelMessage(text: String) {
  */
 @Composable
 private fun SkeletonPlayer(
+    replay: CourtReplay?,
     source: String,
     stored: SkeletonStore.Stored,
     /** The shown side's joints. Not `stored.poses`, which is always the near list. */
@@ -266,6 +281,7 @@ private fun SkeletonPlayer(
     }
     LaunchedEffect(source) {
         player.setMediaItem(MediaItem.fromUri(source))
+        replay?.let { player.seekTo(kotlin.math.ceil(it.openingTime * 1000).toLong()) }
         player.prepare()
         player.playWhenReady = false
     }
@@ -305,6 +321,22 @@ private fun SkeletonPlayer(
     val skipSeconds by prefs.skipSeconds.collectAsStateWithLifecycle()
     var showSettings by remember { mutableStateOf(false) }
 
+    var mode by remember(entryId, replay) { mutableStateOf(if (replay != null) 0 else 1) }
+    val scene = replayScene(stored)
+    if (replay != null) {
+        ShuttlPillTabs(
+            labels = listOf("3D court", "Skeleton", "Both"),
+            selectedIndex = mode,
+            onSelect = { mode = it },
+            secondary = true,
+            groupLabel = "Replay view",
+            modifier = Modifier.padding(horizontal = GUTTER).padding(bottom = 12.dp),
+        )
+        if (mode == 2) {
+            ReplayCourt(scene, replay, positionState.value.positionMs / 1000.0,
+                Modifier.padding(horizontal = GUTTER).fillMaxWidth().aspectRatio(1.25f).clip(RoundedCornerShape(16.dp)))
+        }
+    }
     val error = playbackError
     if (error != null) {
         // In place of the video card: the overlay is inside it and so never
@@ -318,9 +350,11 @@ private fun SkeletonPlayer(
             player = player,
             positionProvider = positionState::value,
             onSettingsTap = { showSettings = true },
-            aspectRatio = stored.videoWidth.toFloat() / stored.videoHeight.toFloat(),
+            aspectRatio = if (mode == 0) 1f else stored.videoWidth.toFloat() / stored.videoHeight.toFloat(),
             overlay = {
-                SkeletonOverlay(
+                if (mode == 0 && replay != null) {
+                    ReplayCourt(scene, replay, positionState.value.positionMs / 1000.0, Modifier.fillMaxSize())
+                } else if (mode == 1) SkeletonOverlay(
                     poseProvider = poseState::value,
                     videoWidth = stored.videoWidth,
                     videoHeight = stored.videoHeight,
@@ -335,6 +369,12 @@ private fun SkeletonPlayer(
         prefs = prefs,
         onSettings = { showSettings = true },
         modifier = Modifier.padding(top = 16.dp),
+        stepFrame = { delta ->
+            if (replay?.hasSourceTimes == true) {
+                val time = replay.stepTime(player.currentPosition / 1000.0, delta)
+                player.seekTo(kotlin.math.ceil(time * 1000).toLong())
+            } else player.seekFrames(delta)
+        },
     )
     if (showSettings) {
         PlaybackSettingsSheet(
@@ -345,7 +385,13 @@ private fun SkeletonPlayer(
             onDismiss = { showSettings = false },
         )
     }
-    if (error == null) {
+    if (replay != null && mode != 1) {
+        ReplayStatus(replay, positionState.value.positionMs / 1000.0) {
+            player.pause()
+            player.seekTo(kotlin.math.ceil(it * 1000).toLong())
+        }
+    }
+    if (error == null && mode == 1) {
         // The frame is the one fact read per frame. The speed used to sit opposite
         // it; it is read out in the transport row now, on every player, and saying
         // it twice a few lines apart would be noise.

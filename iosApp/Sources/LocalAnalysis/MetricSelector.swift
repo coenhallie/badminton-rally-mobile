@@ -148,7 +148,7 @@ extension AnalysisMetric {
         let base: String
         switch self {
         case .rallyClips: base = "Each rally cut into its own playable clip"
-        case .playerMovement: base = "Where the near player spent the match"
+        case .playerMovement: base = "Player movement and 3D replay"
         case .skeletonPlayback: base = "Every joint kept, to draw over the video"
         default: base = ""
         }

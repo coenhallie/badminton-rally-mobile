@@ -31,6 +31,16 @@ class PlayerTrackStoreTest {
     )
 
     @Test
+    fun replay_is_atomic_with_its_track_and_does_not_survive_a_new_run() {
+        val s = store()
+        val both = listOf(PlayerSelection(CourtSide.NEAR,track,emptyList()),PlayerSelection(CourtSide.FAR,track,emptyList()))
+        s.saveAll("e1",TrackSource.LOCAL,both,30.0,"flight")
+        s.load("e1")!!.replayData shouldBe "flight"
+        s.saveAll("e1",TrackSource.LOCAL,both,30.0)
+        s.load("e1")!!.replayData shouldBe null
+    }
+
+    @Test
     fun a_saved_track_is_reported_present() {
         val s = store()
         s.save("e1", track, fps = 30.0)

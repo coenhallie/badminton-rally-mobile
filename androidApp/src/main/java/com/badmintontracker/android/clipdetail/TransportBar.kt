@@ -81,6 +81,7 @@ fun TransportBar(
     modifier: Modifier = Modifier,
     /** True in fullscreen, where the row sits on the frame rather than on the page: the readout has no surface of its own, so it has to be lettered for whatever is behind it. */
     overVideo: Boolean = false,
+    stepFrame: (Int) -> Unit = { player.seekFrames(it) },
 ) {
     val skipSeconds by prefs.skipSeconds.collectAsStateWithLifecycle()
     val speed by prefs.speed.collectAsStateWithLifecycle()
@@ -141,7 +142,7 @@ fun TransportBar(
             horizontalArrangement = Arrangement.spacedBy(metrics.gap.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TransportControls(player, playing, skipSeconds, metrics, ::skip, onSettings)
+            TransportControls(player, playing, skipSeconds, metrics, ::skip, onSettings, stepFrame)
         }
         SpeedReadout(
             text = PlaybackOptions.formatSpeed(speed),
@@ -186,6 +187,7 @@ private fun RowScope.TransportControls(
     metrics: TransportRowMetrics,
     skip: (Int) -> Unit,
     onSettings: () -> Unit,
+    stepFrame: (Int) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
     SkipPill(
@@ -207,10 +209,10 @@ private fun RowScope.TransportControls(
         onTap = {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             if (player.isPlaying) player.pause()
-            player.seekFrames(-1)
+            stepFrame(-1)
         },
         onHoldActivate = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
-        onHoldTick = { player.seekFrames(-3) },
+        onHoldTick = { stepFrame(-3) },
         holdTickPeriodMs = 100L,
     )
     RoundButton(
@@ -237,7 +239,7 @@ private fun RowScope.TransportControls(
         onTap = {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             if (player.isPlaying) player.pause()
-            player.seekFrames(1)
+            stepFrame(1)
         },
         onHoldActivate = {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)

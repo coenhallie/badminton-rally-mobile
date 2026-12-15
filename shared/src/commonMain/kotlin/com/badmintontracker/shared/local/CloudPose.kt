@@ -1,6 +1,7 @@
 package com.badmintontracker.shared.local
 
 import com.badmintontracker.analysis.normalizeFps
+import com.badmintontracker.analysis.replay.reconstructReplay
 import com.badmintontracker.analysis.player.PlayerSelection
 import com.badmintontracker.analysis.player.selectPlayers
 import com.badmintontracker.analysis.raw.RawInference
@@ -22,6 +23,7 @@ import com.badmintontracker.analysis.geometry.CourtKeypoints as AnalysisCourtKey
  * nobody to read one.
  */
 data class CloudPoseOutcome(
+    val replayData: String?,
     /** Both players, NEAR first, each with its track and its joints. */
     val selections: List<PlayerSelection>,
     val fps: Double,
@@ -57,8 +59,10 @@ data class CloudPoseOutcome(
  */
 fun poseOnlyAnalysis(raw: RawInference, keypoints: CourtKeypoints): CloudPoseOutcome {
     val marks = keypoints.toAnalysis()
+    val selections = selectPlayers(raw, marks)
     return CloudPoseOutcome(
-        selections = selectPlayers(raw, marks),
+        replayData = reconstructReplay(raw, marks, selections),
+        selections = selections,
         // The same normalisation every other path applies. A container the
         // prober could not read arrives as a zero, and it divides into every
         // occupancy figure the heatmap draws.

@@ -3,7 +3,10 @@ package com.badmintontracker.shared.local
 import com.badmintontracker.analysis.player.PlayerPose
 import com.badmintontracker.analysis.player.PlayerTrack
 import com.badmintontracker.analysis.player.RejectionReason
-import com.badmintontracker.analysis.player.selectNearPlayer
+import com.badmintontracker.analysis.player.selectPlayers
+import com.badmintontracker.analysis.player.PlayerSelection
+import com.badmintontracker.analysis.player.CourtSide
+import com.badmintontracker.analysis.replay.reconstructReplay
 import com.badmintontracker.analysis.raw.RawInference
 import com.badmintontracker.analysis.rally.ClipWindow
 import com.badmintontracker.analysis.result.AnalysisResult
@@ -18,6 +21,8 @@ import com.badmintontracker.shared.model.CourtKeypoints
 import com.badmintontracker.shared.model.toAnalysis
 
 data class LocalAnalysisOutcome(
+    val selections: List<PlayerSelection>,
+    val replayData: String?,
     val result: AnalysisResult,
     val clipWindows: List<ClipWindow>,
     /**
@@ -159,7 +164,8 @@ class LocalAnalysisCoordinator(
 
         // Empty unless the engine was given a pose model, since Phase 1 frames
         // carry no persons at all.
-        val selection = selectNearPlayer(raw, keypoints.toAnalysis())
+        val selections = selectPlayers(raw, keypoints.toAnalysis())
+        val selection = selections.first { it.side == CourtSide.NEAR }
         val playerTrack = selection.track
         if (playerTrack.rejections.containsKey(RejectionReason.BAD_COURT)) {
             log("near player: the court marks do not fit a court; no positions taken")
@@ -172,6 +178,8 @@ class LocalAnalysisCoordinator(
         logCamera(raw, listOf(playerTrack), log)
 
         return LocalAnalysisOutcome(
+            selections = selections,
+            replayData = reconstructReplay(raw, keypoints.toAnalysis(), selections),
             playerTrack = playerTrack,
             poses = selection.poses,
             videoWidth = header.videoWidth,

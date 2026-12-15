@@ -184,7 +184,7 @@ private fun AnalysisMetric.title(): String = when (this) {
 private fun AnalysisMetric.detail(marginalSeconds: Double, isSelected: Boolean): String {
     val base = when (this) {
         AnalysisMetric.RALLY_CLIPS -> "Each rally cut into its own playable clip"
-        AnalysisMetric.PLAYER_MOVEMENT -> "Where the near player spent the match"
+        AnalysisMetric.PLAYER_MOVEMENT -> "Player movement and 3D replay"
         AnalysisMetric.SKELETON_PLAYBACK -> "Every joint kept, to draw over the video"
     }
     if (!isSelected) return base

@@ -77,6 +77,7 @@ class PlayerTrackStore(private val root: File) {
         source: TrackSource,
         selections: List<PlayerSelection>,
         fps: Double,
+        replayData: String? = null,
     ) {
         requireSafeEntryId(entryId)
         // Nothing to draw is nothing to offer, matching save(): no file, so
@@ -95,6 +96,9 @@ class PlayerTrackStore(private val root: File) {
                         .append(it.courtPosition.y).append('\n')
                 }
             }
+            // Optional single line after the counted tracks. Existing v3 readers
+            // ignore the tail. Atomic replacement binds the replay to this run.
+            replayData?.let { append("replay1 ").append(it).append('\n') }
         }
         file.writeTextAtomically(text)
     }
@@ -181,7 +185,8 @@ class PlayerTrackStore(private val root: File) {
             tracks.add(SideTrack(side, PlayerTrack(samples, framesWithPose, emptyMap())))
             at += 1 + sampleCount
         }
-        return Stored(tracks, fps)
+        val replay = lines.getOrNull(at)?.takeIf { it.startsWith("replay1 ") }?.removePrefix("replay1 ")
+        return Stored(tracks, fps, replayData = replay)
     }
 
     private fun parseSample(line: String): PlayerSample? {
@@ -299,6 +304,7 @@ class PlayerTrackStore(private val root: File) {
          * construction site, and every test, keeps meaning what it meant.
          */
         val source: TrackSource = TrackSource.LOCAL,
+        val replayData: String? = null,
     ) {
         /**
          * The near player, or null when the file holds only a far one.

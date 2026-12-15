@@ -10,6 +10,14 @@ import kotlin.test.Test
 class HeatmapSourceTest {
 
     @Test
+    fun both_players_come_from_the_same_finished_run() {
+        val current = done(walked).copy(farTrack = sat)
+        val source = heatmapSource(current, stored(sat, fps = 60.0))
+        source?.tracks?.map { it.track } shouldBe listOf(walked, sat)
+        source?.fps shouldBe 30.0
+    }
+
+    @Test
     fun a_finished_pose_run_is_drawn_from_memory() {
         val s = heatmapSource(done(walked), stored(sat, fps = 60.0))
         s?.tracks?.map { it.track } shouldBe listOf(walked)

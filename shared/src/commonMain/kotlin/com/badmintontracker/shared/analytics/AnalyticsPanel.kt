@@ -2,6 +2,7 @@ package com.badmintontracker.shared.analytics
 
 /** The tabs an analysed match's detail screen can offer, in the order it offers them. */
 enum class AnalyticsPanel(val label: String) {
+    Replay("Replay"),
     Heatmap("Heatmap"),
     Base("Base"),
     Skeleton("Skeleton"),
@@ -11,9 +12,8 @@ enum class AnalyticsPanel(val label: String) {
 /**
  * Which panels this entry has content for.
  *
- * The heatmap is always offered: it is the screen's own subject and it says
- * for itself when there is no track. The other two are offered only when they
- * would not be empty themselves. Base needs a track with samples and rally
+ * Replay opens first for usable recordings and contains Skeleton when available.
+ * Heatmap remains the fallback for recordings without enough measurements. Base needs a track with samples and rally
  * windows with bounds, which is what the base position is measured from;
  * skeleton needs a stored skeleton AND the video it overlays.
  *
@@ -33,9 +33,11 @@ fun availablePanels(
     hasBoundedClips: Boolean,
     hasSkeleton: Boolean,
     hasVideo: Boolean,
+    hasReplay: Boolean = false,
 ): List<AnalyticsPanel> = buildList {
+    if (hasReplay) add(AnalyticsPanel.Replay)
     add(AnalyticsPanel.Heatmap)
     if (hasTrack && hasBoundedClips) add(AnalyticsPanel.Base)
-    if (hasSkeleton && hasVideo) add(AnalyticsPanel.Skeleton)
+    if (!hasReplay && hasSkeleton && hasVideo) add(AnalyticsPanel.Skeleton)
     if (hasTrack && hasBoundedClips) add(AnalyticsPanel.Drills)
 }

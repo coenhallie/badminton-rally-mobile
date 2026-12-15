@@ -34,7 +34,9 @@ struct AnalysisSection: View {
     var isCoach: Bool = true
     var onSyncDrills: (() -> Void)? = nil
 
-    @State private var chosen: AnalyticsPanel = .heatmap
+    @State private var chosen: AnalyticsPanel?
+    @State private var replay: CourtReplay?
+    @State private var replaySource: TrackSource?
 
     /// What this match has, read once per opening rather than per redraw.
     ///
@@ -75,13 +77,17 @@ struct AnalysisSection: View {
             // A cloud analysis lands on a phone that never held the footage,
             // so the Skeleton panel has nothing to overlay. Same resolution
             // SkeletonPanel uses for the file it plays.
-            hasVideo: rally.localVideos.get(id: analysisId)?.uri != nil
+            hasVideo: rally.localVideos.get(id: analysisId)?.uri != nil,
+            hasReplay: replay != nil
         )
     }
 
     /// The coach's pick held to the panels on offer, the same way the metrics
     /// strip holds its own: a stored skeleton can go while this section is up.
-    private var panel: AnalyticsPanel { panels.contains(chosen) ? chosen : .heatmap }
+    private var panel: AnalyticsPanel {
+        if let chosen, panels.contains(chosen) { return chosen }
+        return panels.first ?? .heatmap
+    }
 
     /// Whether the run for THIS match has stopped, whichever way it stopped.
     ///
@@ -110,59 +116,76 @@ struct AnalysisSection: View {
         let entry = rally.localVideos.get(id: analysisId)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if panels.count > 1 {
-                    ShuttlPillTabs(
-                        labels: panels.map(\.label),
-                        selectedIndex: panels.firstIndex(of: panel) ?? 0,
-                        onSelect: { chosen = panels[$0] },
-                        accessibilityLabel: MatchPageCopy.shared.ANALYSIS_PANELS,
-                        // Secondary: this row is Analysis's own, under the
-                        // page's section row, and must not read as its peer.
-                        secondary: true
-                    )
-                    // No top padding, here or on the heading below: the gap
-                    // under the page's section row is the stack's, below.
-                    .padding(.horizontal, ShuttlGutter.page)
-                    .padding(.bottom, 16)
+                if !diskLoaded {
+                    ProgressView().frame(maxWidth: .infinity)
                 } else {
-                    // Styled as a small uppercase section label, not as a title:
-                    // the label sits under the page's own section row, and two
-                    // treatments of the same thing there reads as two different
-                    // kinds of heading.
-                    Text(MatchPageCopy.shared.HEATMAP_HEADING)
-                        .shuttlType(ShuttlType.labelSmall)
-                        .foregroundStyle(Shuttl.textSecondary)
+                    if panels.count > 1 {
+                        ShuttlPillTabs(
+                            labels: panels.map(\.label),
+                            selectedIndex: panels.firstIndex(of: panel) ?? 0,
+                            onSelect: { chosen = panels[$0] },
+                            accessibilityLabel: MatchPageCopy.shared.ANALYSIS_PANELS,
+                            // Secondary: this row is Analysis's own, under the
+                            // page's section row, and must not read as its peer.
+                            secondary: true
+                        )
+                        // No top padding, here or on the heading below: the gap
+                        // under the page's section row is the stack's, below.
                         .padding(.horizontal, ShuttlGutter.page)
-                        .padding(.bottom, 12)
-                }
-                switch panel {
-                case .heatmap:
-                    heatmap
-                case .skeleton:
-                    if let localAnalysis {
-                        SkeletonPanel(
-                            entryId: analysisId,
-                            videoRelativePath: entry?.uri,
-                            runner: localAnalysis,
-                            prefs: rally.playbackPrefs,
-                            racketArmPrefs: rally.racketArmPrefs,
-                            sideNames: sideNames
+                        .padding(.bottom, 16)
+                    } else {
+                        // Styled as a small uppercase section label, not as a title:
+                        // the label sits under the page's own section row, and two
+                        // treatments of the same thing there reads as two different
+                        // kinds of heading.
+                        Text(MatchPageCopy.shared.HEATMAP_HEADING)
+                            .shuttlType(ShuttlType.labelSmall)
+                            .foregroundStyle(Shuttl.textSecondary)
+                            .padding(.horizontal, ShuttlGutter.page)
+                            .padding(.bottom, 12)
+                    }
+                    switch panel {
+                    case .heatmap:
+                        heatmap
+                    case .replay:
+                        if let replay {
+                            if let localAnalysis, hasSkeleton {
+                                SkeletonPanel(
+                                    entryId: analysisId, videoRelativePath: entry?.uri, runner: localAnalysis,
+                                    prefs: rally.playbackPrefs, racketArmPrefs: rally.racketArmPrefs,
+                                    sideNames: sideNames, replay: replay, replaySource: replaySource
+                                )
+                                .id(analysisId)
+                            } else {
+                                StandaloneReplay(replay: replay)
+                            }
+                        }
+                    case .skeleton:
+                        if let localAnalysis {
+                            SkeletonPanel(
+                                entryId: analysisId,
+                                videoRelativePath: entry?.uri,
+                                runner: localAnalysis,
+                                prefs: rally.playbackPrefs,
+                                racketArmPrefs: rally.racketArmPrefs,
+                                sideNames: sideNames
+                            )
+                        }
+                    case .base:
+                        BasePositionPanel(source: source, windows: windows, sideNames: sideNames)
+                    case .drills:
+                        ExercisesPanel(
+                            source: source,
+                            windows: windows,
+                            sideNames: sideNames,
+                            drillProgress: rally.drillProgress,
+                            matchId: analysisId,
+                            currentUserId: currentUserId,
+                            otherPartyLabel: otherPartyLabel,
+                            isCoach: isCoach,
+                            onSyncDrills: onSyncDrills
                         )
                     }
-                case .base:
-                    BasePositionPanel(source: source, windows: windows, sideNames: sideNames)
-                case .drills:
-                    ExercisesPanel(
-                        source: source,
-                        windows: windows,
-                        sideNames: sideNames,
-                        drillProgress: rally.drillProgress,
-                        matchId: analysisId,
-                        currentUserId: currentUserId,
-                        otherPartyLabel: otherPartyLabel,
-                        isCoach: isCoach,
-                        onSyncDrills: onSyncDrills
-                    )
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -177,6 +200,7 @@ struct AnalysisSection: View {
         // id, which races in SwiftUI): reads disk immediately, then watches the
         // clip cache so cloud runs landing after open bring in the Base panel.
         .task(id: analysisId) {
+            chosen = nil
             diskLoaded = false
             downloadCompleted = false
             downloadError = nil
@@ -237,6 +261,7 @@ struct AnalysisSection: View {
     /// did them.
     private struct Stored {
         let track: PlayerTrackStore.Stored?
+        let replay: CourtReplay?
         let hasSkeleton: Bool
         let clips: [PlayerTrackStore.Clip]
     }
@@ -260,13 +285,18 @@ struct AnalysisSection: View {
         let runner = localAnalysis
         let id = analysisId
         let stored = await Task.detached(priority: .userInitiated) { () -> Stored in
-            Stored(
-                track: runner?.storedTrack(entryId: id),
+            let track = runner?.storedTrack(entryId: id)
+            return Stored(
+                track: track,
+                replay: track?.courtReplay(),
                 hasSkeleton: runner?.hasStoredSkeleton(entryId: id) ?? false,
                 clips: runner?.storedClips(entryId: id) ?? []
             )
         }.value
 
+        guard !Task.isCancelled, id == analysisId else { return }
+        replay = stored.replay
+        replaySource = stored.track?.source
         source = heatmapSource(done: done, stored: stored.track)
         hasSkeleton = stored.hasSkeleton
         // One source for the whole section. A median taken over one run's rally
@@ -443,22 +473,17 @@ func heatmapSource(
         let drawable = stored.tracks.filter { !$0.track.samples.isEmpty }
         if !drawable.isEmpty { fromDisk = HeatmapSource(tracks: drawable, fps: stored.fps) }
     }
-    // A device run produces the near player only, so this is always a single
-    // track. The empty check is load-bearing: see above.
-    var fromMemory: HeatmapSource?
-    if let done, !done.playerTrack.samples.isEmpty {
-        fromMemory = HeatmapSource(
-            tracks: [PlayerTrackStore.SideTrack(side: .near, track: done.playerTrack)],
-            fps: done.fps
-        )
-    }
-    // Cloud first, matching `storedTrack`'s own rule: it comes from a large
-    // model on a GPU and carries both players, so a near-only device run
-    // finishing beside it must not take the court back. Below that the
-    // in-memory run wins, because it is the newest truth for the local source
-    // and lands in memory before it lands on disk.
+    // Never borrow a second player or a clock from a different analysis run.
     if stored?.source == .cloud, let fromDisk { return fromDisk }
-    return fromMemory ?? fromDisk
+    guard let done else { return fromDisk }
+    var tracks = [PlayerTrackStore.SideTrack]()
+    if !done.playerTrack.samples.isEmpty {
+        tracks.append(PlayerTrackStore.SideTrack(side: .near, track: done.playerTrack))
+    }
+    if let far = done.farTrack, !far.samples.isEmpty {
+        tracks.append(PlayerTrackStore.SideTrack(side: .far, track: far))
+    }
+    return tracks.isEmpty ? fromDisk : HeatmapSource(tracks: tracks, fps: done.fps)
 }
 
 /// The rallies a run cut, as the spans the base positions are measured over.

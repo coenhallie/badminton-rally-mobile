@@ -20,7 +20,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import com.badmintontracker.android.localanalysis.courtReplay
+import com.badmintontracker.android.localanalysis.StandaloneReplay
+import com.badmintontracker.analysis.replay.CourtReplay
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,9 +111,11 @@ fun AnalysisSection(
     var reloadTick by remember(analysisId) { mutableIntStateOf(0) }
     val stored by produceState(StoredAnalysis(), analysisId, done, reloadTick) {
         value = withContext(Dispatchers.IO) {
+            val track = localAnalysis.storedTrack(analysisId)
             StoredAnalysis(
                 loaded = true,
-                track = localAnalysis.storedTrack(analysisId),
+                track = track,
+                replay = track?.courtReplay(),
                 clips = if (done?.clips?.isNotEmpty() == true) emptyList() else localAnalysis.storedClips(analysisId),
                 hasSkeleton = localAnalysis.hasStoredSkeleton(analysisId),
             )
@@ -238,9 +242,14 @@ fun AnalysisSection(
     // A cloud analysis lands on a phone that never held the footage, so the
     // skeleton tab has nothing to overlay. The heatmap and base read only the
     // stored track and are unaffected.
-    val panels = availablePanels(hasTrack, hasBoundedClips, hasSkeleton, hasVideo = videoUri != null)
-    var chosen by rememberSaveable { mutableStateOf(AnalyticsPanel.Heatmap) }
-    val panel = if (chosen in panels) chosen else AnalyticsPanel.Heatmap
+    if (!stored.loaded) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LinearProgressIndicator() }
+        return
+    }
+    val replay = stored.replay
+    val panels = availablePanels(hasTrack, hasBoundedClips, hasSkeleton, videoUri != null, replay != null)
+    var chosen by remember(analysisId) { mutableStateOf<AnalyticsPanel?>(null) }
+    val panel = chosen?.takeIf { it in panels } ?: panels.first()
 
     Column(modifier.fillMaxSize()) {
         if (panels.size > 1) {
@@ -284,6 +293,15 @@ fun AnalysisSection(
                 preloadedTrackLoaded = stored.loaded,
                 preloadedTrack = storedTrack,
             )
+            AnalyticsPanel.Replay -> if (replay != null) {
+                if (hasSkeleton) {
+                    SkeletonPanel(
+                        entryId = analysisId, videoUri = videoUri, runner = localAnalysis,
+                        prefs = playbackPrefs, racketArmPrefs = racketArmPrefs, sideNames = sideNames,
+                        replay = replay, replaySource = storedTrack?.source,
+                    )
+                } else StandaloneReplay(replay)
+            }
             AnalyticsPanel.Skeleton -> SkeletonPanel(
                 entryId = analysisId,
                 videoUri = videoUri,
@@ -313,6 +331,7 @@ fun AnalysisSection(
 private data class StoredAnalysis(
     val loaded: Boolean = false,
     val track: PlayerTrackStore.Stored? = null,
+    val replay: CourtReplay? = null,
     val clips: List<ClipCutter.Clip> = emptyList(),
     val hasSkeleton: Boolean = false,
 )

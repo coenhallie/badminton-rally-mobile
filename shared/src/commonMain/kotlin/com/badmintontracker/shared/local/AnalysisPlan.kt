@@ -15,10 +15,10 @@ enum class AnalysisMetric {
     /** Cut the rallies into playable clips. Re-encodes, so it is not free. */
     RALLY_CLIPS,
 
-    /** Where the near player moved: the court heatmap. Needs pose. */
+    /** Both players’ movement and the 3D court. Needs pose. */
     PLAYER_MOVEMENT,
 
-    /** Keep every joint of the near player for overlay playback. Needs pose, and about 11MB per 30 minutes of video. */
+    /** Keep each selected player’s joints for overlay playback. Needs pose. */
     SKELETON_PLAYBACK,
     ;
 

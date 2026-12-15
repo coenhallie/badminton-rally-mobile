@@ -77,6 +77,7 @@ enum LocalAnalysisState: Equatable {
         /// be empty while the skeleton is not (the poses were found but the
         /// near/far gate kept no player), and that is still a result.
         let skeletonSaved: Bool
+        var farTrack: PlayerTrack? = nil
 
         /// Whether the run left anything to show: a cut rally, a track or a
         /// skeleton. A clips-only run on a video with no rally in it finishes
@@ -85,13 +86,13 @@ enum LocalAnalysisState: Equatable {
         /// from the match list, which can lag a run. Mirrors androidApp's
         /// `LocalAnalysisState.Done.foundSomething`.
         var foundSomething: Bool {
-            !clips.isEmpty || !playerTrack.samples.isEmpty || skeletonSaved
+            !clips.isEmpty || !playerTrack.samples.isEmpty || farTrack?.samples.isEmpty == false || skeletonSaved
         }
 
         static func == (lhs: Done, rhs: Done) -> Bool {
             lhs.rallies == rhs.rallies && lhs.totalFrames == rhs.totalFrames
                 && lhs.clips == rhs.clips && lhs.fps == rhs.fps
-                && lhs.skeletonSaved == rhs.skeletonSaved
+                && lhs.skeletonSaved == rhs.skeletonSaved && lhs.farTrack == rhs.farTrack
         }
     }
 }
@@ -294,8 +295,9 @@ final class LocalAnalysisRunner {
     nonisolated func storedClips(entryId: String) -> [PlayerTrackStore.Clip] { tracks.loadClips(entryId: entryId) }
 
     /// The cloud's skeleton if there is one, else this phone's. See `storedTrack`.
-    nonisolated func storedSkeleton(entryId: String) -> SkeletonStore.Stored? {
-        skeletons.load(entryId: entryId, source: .cloud) ?? skeletons.load(entryId: entryId, source: .local)
+    nonisolated func storedSkeleton(entryId: String, source: TrackSource? = nil) -> SkeletonStore.Stored? {
+        if let source { return skeletons.load(entryId: entryId, source: source) }
+        return skeletons.load(entryId: entryId, source: .cloud) ?? skeletons.load(entryId: entryId, source: .local)
     }
 
     /// Header-only, for a screen deciding whether it has a second renderer to
@@ -313,7 +315,7 @@ final class LocalAnalysisRunner {
     nonisolated func saveCloudAnalysis(entryId: String, outcome: CloudPoseOutcome) throws {
         try tracks.saveAll(
             entryId: entryId, source: .cloud,
-            selections: outcome.selections, fps: outcome.fps
+            selections: outcome.selections, fps: outcome.fps, replayData: outcome.replayData
         )
         try skeletons.saveAll(
             entryId: entryId, source: .cloud,
@@ -523,8 +525,11 @@ final class LocalAnalysisRunner {
         // Written before the clips are cut, which is minutes of work: a track
         // that survived the analysis should not be lost to a failure - or a
         // backgrounding - in the step after it.
-        if !result.playerTrack.samples.isEmpty {
-            try tracks.save(entryId: entryId, track: result.playerTrack, fps: result.result.fps)
+        if result.selections.contains(where: { !$0.track.samples.isEmpty }) {
+            try tracks.saveAll(
+                entryId: entryId, source: .local, selections: result.selections,
+                fps: result.result.fps, replayData: result.replayData
+            )
         }
 
         // Kept only for the latest run that asked for it: a run that did not ask
@@ -532,11 +537,11 @@ final class LocalAnalysisRunner {
         // so what the detail offers always belongs to the latest run and a coach
         // who declined it stops paying for it. The rule itself is shared, so the
         // two platforms cannot disagree about it.
-        let skeleton = SkeletonDecisionKt.skeletonAction(metrics: metrics, poses: result.poses)
+        let skeleton = SkeletonDecisionKt.skeletonAction(metrics: metrics, poses: result.selections.first { !$0.poses.isEmpty }?.poses ?? [])
         switch skeleton {
         case .save:
-            try skeletons.save(
-                entryId: entryId, poses: result.poses, fps: result.result.fps,
+            try skeletons.saveAll(
+                entryId: entryId, source: .local, selections: result.selections, fps: result.result.fps,
                 videoWidth: Int(result.videoWidth), videoHeight: Int(result.videoHeight),
                 marks: keypoints.toAnalysis()
             )
@@ -582,7 +587,8 @@ final class LocalAnalysisRunner {
                 elapsedSeconds: elapsed,
                 playerTrack: result.playerTrack,
                 fps: result.result.fps,
-                skeletonSaved: skeleton == .save
+                skeletonSaved: skeleton == .save,
+                farTrack: result.selections.first { $0.side == .far }?.track
             )), for: entryId)
         }
         log("local analysis done: \(clips.count) clips in \(Int(elapsed))s")

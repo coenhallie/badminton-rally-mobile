@@ -92,7 +92,7 @@ final class CloudAnalysisPanelsTests: XCTestCase {
             hasTrack: stored != nil,
             hasBoundedClips: windows.contains { $0.isBounded },
             hasSkeleton: hasSkeleton,
-            hasVideo: hasVideo
+            hasVideo: hasVideo, hasReplay: false
         )
     }
 

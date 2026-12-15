@@ -30,6 +30,7 @@ final class SkeletonPanelModel {
 
     struct Loaded {
         let stored: SkeletonStore.Stored?
+        let scene: ReplayScene?
         /// The resolved court fit from the file's marks; non-nil only when
         /// `courtFit` is `.ok`. It fits the marking frame: a pose is measured
         /// through `poseCourtFit(h:pose:)`, which carries it through that
@@ -160,13 +161,13 @@ final class SkeletonPanelModel {
     /// A court fit whose marks miss by more than the near-player selector's own
     /// gate is dropped rather than turned into a stance in metres that is metres
     /// wrong.
-    func loadSkeleton(videoRelativePath: String?) async {
+    func loadSkeleton(videoRelativePath: String?, source: TrackSource? = nil) async {
         let key = LoadKey(entryId: entryId, videoRelativePath: videoRelativePath)
         if case .loaded = load, loadedKey == key { return }
         let entryId = self.entryId
         let runner = self.runner
         let loaded = await Task.detached(priority: .userInitiated) { () -> Loaded in
-            let stored = runner.storedSkeleton(entryId: entryId)
+            let stored = runner.storedSkeleton(entryId: entryId, source: source)
             let marks = stored?.marks
             let homography = marks?.homography().flatMap { candidate -> [[KotlinDouble]]? in
                 guard let residual = marks?.maxResidualM(h: candidate)?.doubleValue,
@@ -216,6 +217,7 @@ final class SkeletonPanelModel {
             let tolerance = stored.map { PoseLookupKt.poseToleranceS(fps: $0.fps) } ?? 0
             return Loaded(
                 stored: stored,
+                scene: stored?.replayScene(),
                 homography: homography,
                 courtFit: courtFit,
                 seriesBySide: seriesBySide,
@@ -382,7 +384,7 @@ final class SkeletonPanelModel {
         let duration = player.currentItem?.duration
         let limit = (duration?.isNumeric == true) ? CMTimeGetSeconds(duration!) : .greatestFiniteMagnitude
         player.seek(
-            to: CMTime(seconds: min(max(seconds, 0), limit), preferredTimescale: 600),
+            to: CMTime(seconds: min(max(seconds, 0), limit), preferredTimescale: 1_000_000),
             toleranceBefore: .zero,
             toleranceAfter: .zero
         )
@@ -415,6 +417,9 @@ struct SkeletonPanel: View {
     /// Who stands at each end: the toggle's names and a profile's hand.
     let sideNames: CourtSideNames?
 
+    let replay: CourtReplay?
+    let replaySource: TrackSource?
+    @State private var mode: Int
     @State private var model: SkeletonPanelModel
 
     init(
@@ -423,8 +428,13 @@ struct SkeletonPanel: View {
         runner: LocalAnalysisRunner,
         prefs: PlaybackPreferenceRepository,
         racketArmPrefs: RacketArmPreferenceRepository,
-        sideNames: CourtSideNames?
+        sideNames: CourtSideNames?,
+        replay: CourtReplay? = nil,
+        replaySource: TrackSource? = nil
     ) {
+        self.replay = replay
+        self.replaySource = replaySource
+        _mode = State(initialValue: replay == nil ? 1 : 0)
         self.entryId = entryId
         self.videoRelativePath = videoRelativePath
         self.runner = runner
@@ -440,7 +450,10 @@ struct SkeletonPanel: View {
         content
             .onChange(of: sideNames) { _, names in model.sideNames = names }
             .onDisappear { model.player?.pause() }
-            .task(id: videoRelativePath) { await model.loadSkeleton(videoRelativePath: videoRelativePath) }
+            .task(id: videoRelativePath) {
+                await model.loadSkeleton(videoRelativePath: videoRelativePath, source: replaySource)
+                if let replay, !Task.isCancelled { model.seek(toSeconds: replay.openingTime) }
+            }
             .task {
                 for await value in prefs.metricsExpanded {
                     model.expanded = value.boolValue
@@ -452,9 +465,11 @@ struct SkeletonPanel: View {
     private var content: some View {
         switch model.load {
         case .loading:
-            PanelMessage(text: "Loading skeleton")
+            PanelMessage(text: replay == nil ? "Loading skeleton" : "Loading replay")
         case .loaded(let loaded):
-            if let stored = loaded.stored {
+            if let replay, loaded.stored == nil || model.player == nil || model.playbackError != nil {
+                StandaloneReplay(replay: replay, scene: loaded.scene)
+            } else if let stored = loaded.stored {
                 if stored.videoWidth <= 0 || stored.videoHeight <= 0 {
                     // Guards the aspect ratio below, which a non-positive size
                     // would make meaningless. A stored size this broken is
@@ -481,21 +496,44 @@ struct SkeletonPanel: View {
 
     private func player(stored: SkeletonStore.Stored, loaded: SkeletonPanelModel.Loaded) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let replay, let scene = loaded.scene {
+                ShuttlPillTabs(
+                    labels: ["3D court", "Skeleton", "Both"], selectedIndex: mode,
+                    onSelect: { mode = $0 }, accessibilityLabel: "Replay view", secondary: true
+                )
+                .padding(.horizontal, ShuttlGutter.page)
+                .padding(.bottom, 12)
+                if mode == 2 {
+                    SyncedCourt(model: model, scene: scene, replay: replay)
+                        .aspectRatio(1.25, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .padding(.horizontal, ShuttlGutter.page)
+                }
+            }
             ShuttlPlayer(
                 player: model.player,
                 prefs: prefs,
-                step: { model.stepFrames($0) },
+                step: { delta in
+                    if let replay, replay.hasSourceTimes {
+                        let current = Double(model.position.positionMs) / 1000
+                        model.seek(toSeconds: replay.stepTime(seconds: current, delta: Int32(delta)))
+                    } else { model.stepFrames(delta) }
+                },
                 // The video's own stored ratio, so the player fills the card
                 // edge to edge and the overlay's letterbox arithmetic reduces to
                 // the identity.
-                aspectRatio: Double(stored.videoWidth) / Double(stored.videoHeight),
+                aspectRatio: mode == 0 ? 1 : Double(stored.videoWidth) / Double(stored.videoHeight),
                 onPosition: { model.setPosition($0) },
                 overlay: {
-                    SkeletonOverlayHost(
-                        model: model,
-                        videoWidth: Int(stored.videoWidth),
-                        videoHeight: Int(stored.videoHeight)
-                    )
+                    if mode == 0, let scene = loaded.scene, let replay {
+                        SyncedCourt(model: model, scene: scene, replay: replay)
+                    } else if mode == 1 {
+                        SkeletonOverlayHost(
+                            model: model,
+                            videoWidth: Int(stored.videoWidth),
+                            videoHeight: Int(stored.videoHeight)
+                        )
+                    }
                 },
                 errorContent: {
                     if let error = model.playbackError {
@@ -506,35 +544,39 @@ struct SkeletonPanel: View {
             // The frame is the one fact read per frame. Isolated in a leaf view
             // so `ShuttlPlayer`, `ShuttlTransportBar`, `SideToggle`, and
             // `MetricsStrip` do not re-evaluate on every frame tick.
-            SkeletonFooterRow(model: model)
-                .padding(.horizontal, ShuttlGutter.page)
-                .padding(.top, 22)
-            // With the strip rather than above it, so one row of controls does
-            // not become two. Absent on a device run, which only has the near
-            // player.
-            if model.drawableSides.count > 1 {
-                SideToggle(
-                    sides: model.drawableSides,
-                    selected: model.shownSide,
-                    onSelect: { model.setSide($0) },
-                    names: model.sideNames
-                )
-                .padding(.horizontal, ShuttlGutter.page)
-                .padding(.vertical, 8)
-            }
-            SkeletonMetricsHost(model: model, loaded: loaded, prefs: prefs)
-                .padding(.top, 10)
-            SkeletonGraphHost(model: model, fps: stored.fps)
-                .padding(.top, 8)
-            // A court warning is shown here, not only in the expanded detail: a
-            // coach looking for the Stance tile should not have to open the grid
-            // to learn why it is not there.
-            if let warning = SkeletonSummaryKt.courtWarning(courtFit: loaded.courtFit) {
-                Text(warning)
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textTertiary)
+            if let replay, mode != 1 {
+                SyncedStatus(model: model, replay: replay)
+            } else {
+                SkeletonFooterRow(model: model)
                     .padding(.horizontal, ShuttlGutter.page)
-                    .padding(.vertical, 12)
+                    .padding(.top, 22)
+                // With the strip rather than above it, so one row of controls does
+                // not become two. Absent on a device run, which only has the near
+                // player.
+                if model.drawableSides.count > 1 {
+                    SideToggle(
+                        sides: model.drawableSides,
+                        selected: model.shownSide,
+                        onSelect: { model.setSide($0) },
+                        names: model.sideNames
+                    )
+                    .padding(.horizontal, ShuttlGutter.page)
+                    .padding(.vertical, 8)
+                }
+                SkeletonMetricsHost(model: model, loaded: loaded, prefs: prefs)
+                    .padding(.top, 10)
+                SkeletonGraphHost(model: model, fps: stored.fps)
+                    .padding(.top, 8)
+                // A court warning is shown here, not only in the expanded detail: a
+                // coach looking for the Stance tile should not have to open the grid
+                // to learn why it is not there.
+                if let warning = SkeletonSummaryKt.courtWarning(courtFit: loaded.courtFit) {
+                    Text(warning)
+                        .shuttlType(ShuttlType.bodySmall)
+                        .foregroundStyle(Shuttl.textTertiary)
+                        .padding(.horizontal, ShuttlGutter.page)
+                        .padding(.vertical, 12)
+                }
             }
             Spacer(minLength: ShuttlGutter.page)
         }
@@ -543,6 +585,27 @@ struct SkeletonPanel: View {
 
 /// Leaf view that observes `model.cachedPose` and `model.selected` for the
 /// skeleton overlay without invalidating `ShuttlPlayer` or `ShuttlTransportBar`.
+private struct SyncedCourt: View {
+    let model: SkeletonPanelModel
+    let scene: ReplayScene
+    let replay: CourtReplay
+
+    var body: some View {
+        ReplayCourt(scene: scene, replay: replay, seconds: Double(model.position.positionMs) / 1000)
+    }
+}
+
+private struct SyncedStatus: View {
+    let model: SkeletonPanelModel
+    let replay: CourtReplay
+
+    var body: some View {
+        ReplayStatus(replay: replay, seconds: Double(model.position.positionMs) / 1000) {
+            model.seek(toSeconds: $0)
+        }
+    }
+}
+
 private struct SkeletonOverlayHost: View {
     let model: SkeletonPanelModel
     let videoWidth: Int

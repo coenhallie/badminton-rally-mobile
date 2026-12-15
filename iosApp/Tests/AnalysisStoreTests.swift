@@ -54,6 +54,15 @@ final class AnalysisStoreTests: XCTestCase {
         XCTAssertTrue(store.has(entryId: entry))
     }
 
+    func testReplayIsReplacedTogetherWithItsTrack() throws {
+        let store = PlayerTrackStore()
+        let selection = PlayerSelection(side: .near, track: track(samples: 3), poses: [])
+        try store.saveAll(entryId: entry, source: .local, selections: [selection], fps: 30, replayData: "flight")
+        XCTAssertEqual(store.load(entryId: entry)?.replayData, "flight")
+        try store.saveAll(entryId: entry, source: .local, selections: [selection], fps: 30)
+        XCTAssertNil(store.load(entryId: entry)?.replayData)
+    }
+
     func testATrackFromAnOlderFormatIsRefusedRatherThanMisread() throws {
         // v1 tracks were built on a homography that could be metres off and on
         // hip positions two to three metres off. A row offering one would offer

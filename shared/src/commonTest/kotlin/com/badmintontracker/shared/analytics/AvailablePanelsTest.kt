@@ -6,7 +6,15 @@ import kotlin.test.Test
 class AvailablePanelsTest {
 
     @Test
-    fun the_heatmap_is_always_offered_and_always_first() {
+    fun replayOpensFirstAndContainsSkeletonWhenAvailable() {
+        availablePanels(true, true, true, true, hasReplay = true) shouldBe
+            listOf(AnalyticsPanel.Replay, AnalyticsPanel.Heatmap, AnalyticsPanel.Base, AnalyticsPanel.Drills)
+        availablePanels(true, false, false, false, hasReplay = true) shouldBe
+            listOf(AnalyticsPanel.Replay, AnalyticsPanel.Heatmap)
+    }
+
+    @Test
+    fun without_replay_the_heatmap_is_first() {
         availablePanels(hasTrack = false, hasBoundedClips = false, hasSkeleton = false, hasVideo = true) shouldBe
             listOf(AnalyticsPanel.Heatmap)
     }
