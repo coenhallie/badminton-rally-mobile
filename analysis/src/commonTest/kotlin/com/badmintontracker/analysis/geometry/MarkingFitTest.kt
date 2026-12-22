@@ -174,15 +174,18 @@ class MarkingFitTest {
         // marks read more than 7 px, which is when a point is named on screen,
         // it must be the displaced one. 0a654e34 reads 11 px before anything
         // is moved, so it has no single wrong mark to name.
-        val misread = byHand.filter { it.name != "0a654e34" }.flatMap { court ->
+        val noted = byHand.filter { it.name != "0a654e34" }.flatMap { court ->
             displacements.flatMap { px ->
                 displaced(court.marks, court.width, px)
                     .filter { (_, marks) -> assertNotNull(marks.markingErrorPx(court.width)) > 7.0 }
-                    .filter { (mark, marks) -> marks.furthestOffMark() != mark }
-                    .map { (mark, marks) -> "${court.name}: mark $mark moved $px px, named ${marks.furthestOffMark()}" }
+                    .map { (mark, marks) -> Triple("${court.name}: mark $mark moved $px px", mark, marks.furthestOffMark()) }
             }
         }
-        assertEquals(emptyList(), misread)
+        // 726 of the 1440 cases read more than 7 px: none at 15 px, 8 at 20,
+        // 185 at 30, 256 at 45 and 277 at 60. An error that reads low leaves
+        // fewer cases to check, so the count is held near that.
+        assertTrue(noted.size >= 700, "only ${noted.size} cases read more than 7 px")
+        assertEquals(emptyList(), noted.filter { (_, moved, named) -> named != moved })
     }
 
     @Test
