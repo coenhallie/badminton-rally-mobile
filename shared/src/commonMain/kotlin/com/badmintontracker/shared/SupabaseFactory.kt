@@ -1,8 +1,10 @@
 package com.badmintontracker.shared
 
 import com.badmintontracker.shared.auth.HeldSessionManager
+import com.badmintontracker.shared.repo.resumableUploadGuard
 import com.russhwolf.settings.Settings
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.annotations.SupabaseInternal
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.SettingsCodeVerifierCache
 import io.github.jan.supabase.auth.SettingsSessionManager
@@ -14,6 +16,7 @@ import io.github.jan.supabase.storage.resumable.ResumableCache
 import io.github.jan.supabase.storage.resumable.SettingsResumableCache
 import io.ktor.client.engine.HttpClientEngine
 
+@OptIn(SupabaseInternal::class) // for httpConfig
 fun buildSupabaseClient(
     config: SupabaseConfig,
     settings: Settings,
@@ -53,7 +56,9 @@ fun buildSupabaseClient(
         // Without a valid token supabase-kt sends a request with the public key.
         // Row level security then answers as it does to a stranger: reads are
         // empty, which a sync takes for "deleted elsewhere", and writes are
-        // refused for good. Functions stay open, an invite is redeemed signed out.
+        // refused for good. Uploads need the guard, they do not read the setting.
+        // Functions stay open, an invite is redeemed signed out.
+        httpConfig { install(resumableUploadGuard(config.anonKey)) }
         install(Postgrest) {
             requireValidSession = true
         }
