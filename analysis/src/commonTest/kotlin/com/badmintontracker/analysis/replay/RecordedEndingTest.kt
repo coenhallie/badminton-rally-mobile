@@ -2,6 +2,8 @@ package com.badmintontracker.analysis.replay
 
 import com.badmintontracker.analysis.geometry.CourtKeypoints
 import com.badmintontracker.analysis.geometry.Point
+import com.badmintontracker.analysis.player.*
+import com.badmintontracker.analysis.raw.*
 import kotlin.test.*
 
 /** Endings recorded on phones that the solver once rejected as a whole. */
@@ -83,6 +85,37 @@ class RecordedEndingTest {
             if (i == 0) sample.copy(players = listOf(ReplayPoint(-.75, 0.0, 2.78), far)) else sample
         }
         assertReturned(run, 39, view.chain(seen), -1)
+    }
+
+    @Test fun aLastClearIsFollowedPastItsTopWhenTheLightsHideItForAMoment() {
+        val court = CourtKeypoints(
+            Point(616.0,581.0), Point(1009.9,579.8), Point(1873.3,897.3), Point(303.2,1041.8),
+            Point(563.4,658.5), Point(1191.8,646.7), Point(585.0,626.6), Point(1119.3,620.1),
+            Point(531.2,705.9), Point(1294.2,684.4), Point(867.6,623.1), Point(944.7,694.2),
+        )
+        val frames = """
+            1077,549 - - 1109,482 1126,447 1145,413 1162,379 1178,347 1194,317 1209,290
+            1225,264 1239,240 1259,212 - - - 1319,130 1331,119 1344,103 1360,90
+            1373,80 1388,68 1400,62 1414,53 1429,49 1442,45 1455,43 1467,44 1481,45 1491,48
+            1507,52 - - 1545,84 1557,97 1569,114 1580,135 1592,154 1604,177 1615,203
+            1625,230 1631,254 1646,297 1655,327 1665,364 1674,401 1682,438 1690,479 1697,525 1704,566
+            1709,609 1716,657 1722,705 1728,756
+        """.trim().split(Regex("\\s+")).mapIndexed { i, pair ->
+            val at = pair.takeIf { it != "-" }?.split(',')?.map { it.toFloat() }
+            RawFrame(i+1, i/30.0, at?.let { (x,y) -> RawShuttle(x, y, 1f, true) }, emptyList(), emptyList())
+        }
+        val players = CourtSide.entries.map { side ->
+            val feet = frames.mapIndexed { i, f ->
+                PlayerSample(f.frame, if (side == CourtSide.FAR) Point(4.93, 3.01) else Point(4.15, 9.26+.07*i))
+            }
+            PlayerSelection(side, PlayerTrack(feet, feet.size, emptyMap()), emptyList())
+        }
+        val view = assertNotNull(ReplayCamera.calibrate(court, 1920, 1080))
+        val path = view.flights(RawInference(RawHeader(2, 30.0, frames.size, 1920, 1080, "test"), frames), players).single().path
+        assertTrue(path.first().time < .15 && path.first().point.z < 0, "${path.first()}")
+        assertTrue(path.last().point.z > 5, "${path.last()}")
+        val top = path.maxBy { it.point.y }
+        assertTrue(top.point.y > 4 && path.last().time-top.time > .4, "$top to ${path.last()}")
     }
 
     @Test fun aFewFramesBeforeALandingAreNotAFlight() {
