@@ -17,7 +17,7 @@ The mobile app is versioned independently from the web app.
 - **The last shot of a rally.** The 3D replay stopped at the last shot that came
   back. It can now also draw the one that ends the rally, down to the floor or
   into the net. It only does so when the picture shows that the shuttle was hit
-  and came down, so many rallies still end one shot early.
+  and came down, so most rallies still end one shot early.
 - **A warning before an analysis that would disappoint.** A video smaller than
   720 pixels on its short side says so on the step where you choose what to
   analyze, because players and the shuttle are easily missed at that size. When
