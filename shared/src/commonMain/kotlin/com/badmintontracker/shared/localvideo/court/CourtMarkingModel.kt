@@ -2,8 +2,10 @@ package com.badmintontracker.shared.localvideo.court
 
 import com.badmintontracker.analysis.court.COURT_LINE_SEGMENTS
 import com.badmintontracker.analysis.geometry.apply
+import com.badmintontracker.analysis.geometry.furthestOffMark
 import com.badmintontracker.analysis.geometry.homography
 import com.badmintontracker.analysis.geometry.invert3x3
+import com.badmintontracker.analysis.geometry.markingErrorPx
 import com.badmintontracker.shared.model.CourtKeypoints
 import com.badmintontracker.shared.model.toAnalysis
 
@@ -80,6 +82,23 @@ object CourtMarkingSpec {
 
     /** The note when Find court found nothing and the marks on screen stay. */
     const val FIND_FAILED_NOTE = "Couldn't find the court. Your marks are unchanged."
+
+    /**
+     * The marking error, in pixels on a frame 1920 wide, above which the
+     * screen says the points do not fit. An error of 5 px costs the 3D replay
+     * nothing; at 10 px it loses a third of the shuttle, and some courts are
+     * refused.
+     */
+    const val MAX_MARKING_ERROR_PX = 7.0
+
+    /** The note when the marks are too far off to be a court, and the point at [index] is the worst. */
+    fun misfitNote(index: Int): String =
+        "These points don't fit a court. ${fullLabels[index]} looks furthest off: " +
+            "tap it to move it, or use Find court."
+
+    /** The note when no court can be fitted to the marks at all, so no one point is to blame. */
+    const val NO_COURT_NOTE =
+        "These points don't fit a court. Clear them and tap the corners again, or use Find court."
 
     /** The button that runs the court finder on demand. */
     const val FIND_COURT = "Find court"
@@ -164,6 +183,22 @@ data class CourtMarkingState(
 ) {
     val isComplete: Boolean get() = points.size == CourtMarkingSpec.TOTAL
     val nextIndex: Int get() = points.size
+
+    /**
+     * What to say when these marks do not fit a court, or null when they do or
+     * the marking is not complete.
+     *
+     * Worked out once per marking: naming the point takes about a hundred small
+     * fits, and the screens ask on every redraw, which on iOS is every frame
+     * of a pinch.
+     */
+    val misfitNote: String? by lazy {
+        if (!isComplete) return@lazy null
+        val marks = toCourtKeypoints().toAnalysis()
+        val error = marks.markingErrorPx(videoWidth) ?: return@lazy CourtMarkingSpec.NO_COURT_NOTE
+        if (error <= CourtMarkingSpec.MAX_MARKING_ERROR_PX) return@lazy null
+        marks.furthestOffMark()?.let(CourtMarkingSpec::misfitNote) ?: CourtMarkingSpec.NO_COURT_NOTE
+    }
 
     /** Same mapping as desktop handleCanvasClick: display coords -> source pixels. */
     fun place(displayX: Float, displayY: Float, displayWidth: Float, displayHeight: Float): CourtMarkingState {

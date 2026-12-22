@@ -103,17 +103,47 @@ class CourtAutoMarkingTest {
         }
     }
 
+    // --- The one note on screen -------------------------------------------
+
+    /** Twelve marks on one line: complete, and no court at all. */
+    private val misfit = CourtMarkingState(1920, 1080, points = List(12) { CourtPoint(100f + 10 * it, 200f + 10 * it) })
+
     @Test
-    fun a_failed_find_court_over_saved_marks_says_so() {
-        CourtFinderStatus.FIND_FAILED.screenNote(showsSavedMarks = true) shouldBe CourtMarkingSpec.FIND_FAILED_NOTE
+    fun marks_that_do_not_fit_outrank_every_note_but_a_failed_find_court() {
+        val expected = CourtFinderStatus.entries.associateWith {
+            when {
+                it.isBusy -> null
+                it == CourtFinderStatus.FIND_FAILED -> CourtMarkingSpec.FIND_FAILED_NOTE
+                else -> CourtMarkingSpec.NO_COURT_NOTE
+            }
+        }
+        for (saved in listOf(true, false)) {
+            CourtFinderStatus.entries.associateWith { it.screenNote(misfit, showsSavedMarks = saved) } shouldBe expected
+        }
     }
 
     @Test
-    fun saved_marks_are_explained_while_the_finder_has_nothing_to_say() {
-        CourtFinderStatus.IDLE.screenNote(showsSavedMarks = true) shouldBe CourtMarkingSpec.SAVED_MARKS_NOTE
-        CourtFinderStatus.FINDING.screenNote(showsSavedMarks = true) shouldBe CourtMarkingSpec.SAVED_MARKS_NOTE
-        CourtFinderStatus.IDLE.screenNote(showsSavedMarks = false) shouldBe null
-        CourtFinderStatus.FOUND.screenNote(showsSavedMarks = false) shouldBe CourtMarkingSpec.FOUND_NOTE
+    fun the_finders_note_outranks_the_saved_marks_note() {
+        for (status in CourtFinderStatus.entries.filter { it.note != null }) {
+            status.screenNote(empty, showsSavedMarks = true) shouldBe status.note
+            status.screenNote(empty, showsSavedMarks = false) shouldBe status.note
+        }
+    }
+
+    @Test
+    fun saved_marks_are_explained_while_there_is_nothing_else_to_say() {
+        CourtFinderStatus.IDLE.screenNote(empty, showsSavedMarks = true) shouldBe CourtMarkingSpec.SAVED_MARKS_NOTE
+        CourtFinderStatus.IDLE.screenNote(empty, showsSavedMarks = false) shouldBe null
+    }
+
+    @Test
+    fun nothing_is_noted_while_the_finder_works() {
+        for (status in listOf(CourtFinderStatus.FINDING, CourtFinderStatus.ALIGNING)) {
+            for (marking in listOf(empty, misfit)) {
+                status.screenNote(marking, showsSavedMarks = true) shouldBe null
+                status.screenNote(marking, showsSavedMarks = false) shouldBe null
+            }
+        }
     }
 
     // --- What each finder answer does to the marking ------------------------
