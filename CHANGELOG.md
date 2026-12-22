@@ -21,10 +21,10 @@ The mobile app is versioned independently from the web app.
 - **A warning before an analysis that would disappoint.** A video smaller than
   720 pixels on its short side says so on the step where you choose what to
   analyze, because players and the shuttle are easily missed at that size. When
-  the points do not fit a court, or are too far off for the analysis to use, the
-  marking screen says so and names the one that looks furthest off. It also says
-  so when the court was filmed from the side, which the analysis cannot use.
-  These are notes: you can always go on.
+  the points do not fit a court, or the analysis could not use them, the marking
+  screen says so and names the one that looks furthest off. A court filmed from
+  right beside the net gets a note of its own. These are notes: you can always
+  go on.
 - **Labels and notes without a score.** At 0-0, or in a match nobody is
   scoring, tapping a label on the board logs a moment: the label and the time.
   Note writes a longer one, with as many labels as it needs. "Moment added"
