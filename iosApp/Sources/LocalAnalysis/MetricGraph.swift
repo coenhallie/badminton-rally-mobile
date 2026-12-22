@@ -222,12 +222,12 @@ struct MetricGraph: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .lastTextBaseline) {
                 Text("\(label) around this frame")
-                    .shuttlType(ShuttlType.labelMedium)
-                    .foregroundStyle(Shuttl.text)
+                    .volleyaType(VolleyaType.labelMedium)
+                    .foregroundStyle(Volleya.text)
                 Spacer(minLength: 8)
                 Text(MetricsFormatKt.metricRangeLabel(kind: kind))
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textTertiary)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textTertiary)
             }
             MetricPlotView(
                 cachedSeries: cachedSeries,
@@ -248,8 +248,8 @@ struct MetricGraph: View {
         .padding(.top, 18)
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Shuttl.bgSecondary, in: RoundedRectangle(cornerRadius: ShuttlRadius.large))
-        .padding(.horizontal, ShuttlGutter.page)
+        .background(Volleya.bgSecondary, in: RoundedRectangle(cornerRadius: VolleyaRadius.large))
+        .padding(.horizontal, VolleyaGutter.page)
     }
 }
 
@@ -366,7 +366,7 @@ private struct MetricPlotView: View {
                     if index == 0 { path.move(to: at) } else { path.addLine(to: at) }
                 }
                 layer.stroke(
-                    path, with: .color(Shuttl.accent),
+                    path, with: .color(Volleya.accent),
                     style: StrokeStyle(lineWidth: stroke, lineCap: .round, lineJoin: .round)
                 )
             }
@@ -376,7 +376,7 @@ private struct MetricPlotView: View {
                     Path(ellipseIn: CGRect(
                         x: at.x - stroke, y: at.y - stroke, width: stroke * 2, height: stroke * 2
                     )),
-                    with: .color(Shuttl.accent)
+                    with: .color(Volleya.accent)
                 )
             }
         }
@@ -384,7 +384,7 @@ private struct MetricPlotView: View {
         var playheadPath = Path()
         playheadPath.move(to: CGPoint(x: size.width / 2, y: 0))
         playheadPath.addLine(to: CGPoint(x: size.width / 2, y: size.height))
-        context.stroke(playheadPath, with: .color(Shuttl.text), lineWidth: 1)
+        context.stroke(playheadPath, with: .color(Volleya.text), lineWidth: 1)
     }
 
     private func scrubGesture(width: CGFloat, durationS: Double) -> some Gesture {

@@ -1912,7 +1912,7 @@ Expected: PASS, 8 tests.
 
 - [ ] **Step 5: Write the screen**
 
-Create `androidApp/src/main/java/com/badmintontracker/android/scoring/NewMatchScreen.kt`. A single scrolling column in the existing `ShuttlTheme`, matching the spacing and the field styling of the local video details sheet rather than inventing a second form idiom:
+Create `androidApp/src/main/java/com/badmintontracker/android/scoring/NewMatchScreen.kt`. A single scrolling column in the existing `VolleyaTheme`, matching the spacing and the field styling of the local video details sheet rather than inventing a second form idiom:
 
 - A top app bar titled "New match", with a back arrow and a "Create" text action that is disabled while `canCreate` is false.
 - `OutlinedTextField` for the match name, `singleLine`, with a supporting-text line showing `problem` when it is non-null.
@@ -2249,7 +2249,7 @@ and a delete:
 
 In `ClipListView.content(_:)`, replace `ForEach(model.owned, id: \.videoId)` with `ForEach(model.ownedRows)` and switch on the row. The `.video` case keeps its existing `row(match, model: model)` and its swipe action verbatim; the `.score` case gets a new `scoreRow(card)` and a delete swipe routed through `PendingMatchAction`.
 
-`scoreRow` mirrors `row` exactly - same 96 x 54 leading slot filled with `Shuttl.bgTertiary` and a `list.number` SF Symbol instead of an `AsyncImage`, same 12pt `HStack` spacing, same three text lines with the same fonts, kerning and `lineLimit`s. The trailing share button is rendered `.disabled(true)` with the reason as its accessibility label, per §7.1's explicit-disabled-state requirement.
+`scoreRow` mirrors `row` exactly - same 96 x 54 leading slot filled with `Volleya.bgTertiary` and a `list.number` SF Symbol instead of an `AsyncImage`, same 12pt `HStack` spacing, same three text lines with the same fonts, kerning and `lineLimit`s. The trailing share button is rendered `.disabled(true)` with the reason as its accessibility label, per §7.1's explicit-disabled-state requirement.
 
 The empty state loses its video-only wording, matching Android: "No matches yet. Score one or record a video with the + button above."
 

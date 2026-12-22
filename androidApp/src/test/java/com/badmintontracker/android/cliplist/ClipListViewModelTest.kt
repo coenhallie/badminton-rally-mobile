@@ -20,12 +20,17 @@ import com.badmintontracker.shared.repo.VideosRepository
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.Instant
@@ -33,6 +38,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ClipListViewModelTest {
 
     /** No matches scored on this phone; the list under test is the video half. */
@@ -315,5 +321,85 @@ class ClipListViewModelTest {
             s.ownedMatches.first().title shouldBe "Thu League vs Marco"
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun overlapping_refresh_cancels_previous_without_error_or_early_refreshing_false() = runTest(dispatcher) {
+        val firstGate = CompletableDeferred<Unit>()
+        val secondGate = CompletableDeferred<Unit>()
+        var call = 0
+        val clips = FakeClipsRepository().apply {
+            onRefresh = {
+                when (++call) {
+                    1 -> firstGate.await()
+                    2 -> secondGate.await()
+                }
+            }
+        }
+        val vm = newViewModel(clips, FakeAuthRepository(), FakeSharesRepository(), FakeVideosRepository(), emptyScoreLogs())
+
+        vm.state.test {
+            // Let init's refresh() enter firstGate.await().
+            runCurrent()
+            clips.refreshCalls shouldHaveSize 1
+
+            // Start a second refresh while the first is still suspended.
+            vm.refresh()
+            runCurrent()
+            clips.refreshCalls shouldHaveSize 2
+
+            // Unblock the first (now-cancelled) call; refreshing must stay true
+            // and cancellation must never surface as a user-facing error.
+            firstGate.complete(Unit)
+            runCurrent()
+            val mid = expectMostRecentItem()
+            mid.isRefreshing shouldBe true
+            mid.error shouldBe null
+
+            // Complete the second refresh; now refreshing settles to false.
+            secondGate.complete(Unit)
+            advanceUntilIdle()
+            val done = expectMostRecentItem()
+            done.isRefreshing shouldBe false
+            done.error shouldBe null
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun signOut_survives_launching_scope_cancellation_via_NonCancellable() = runTest(dispatcher) {
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val auth = FakeAuthRepository().apply {
+            onSignOut = {
+                started.complete(Unit)
+                gate.await()
+            }
+        }
+        val launchingScope = CoroutineScope(SupervisorJob() + dispatcher)
+        val lv = localVideos()
+        val vm = ClipListViewModel(
+            FakeClipsRepository(), auth, FakeSharesRepository(), FakeVideosRepository(), emptyScoreLogs(),
+            lv, coordinator(lv), LocalAnnotationsRepository(MapSettings()),
+            players = FakePlayersRepository(),
+            deviceStates = MutableStateFlow(emptyMap()),
+            storedResults = { StoredResults() },
+            ioDispatcher = dispatcher,
+            computeDispatcher = dispatcher,
+            signOutScope = launchingScope,
+        )
+
+        vm.signOut()
+        runCurrent()
+        started.isCompleted shouldBe true
+
+        // Cancel the launching scope mid-flight (mirroring NavHost popping Route.Players
+        // when NotAuthenticated emits early). NonCancellable must let auth.signOut() finish.
+        launchingScope.cancel()
+        runCurrent()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        auth.signOutCalls shouldHaveSize 1
     }
 }

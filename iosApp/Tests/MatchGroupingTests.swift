@@ -193,4 +193,12 @@ final class MatchGroupingTests: XCTestCase {
             "Rally #7"
         )
     }
+
+    func testFormatMatchDateFormatsExpectedEnglishPosixDate() {
+        // 2026-01-05T12:00:00Z falls on Jan 5, 2026 in UTC-11..UTC+11.
+        let millis: Int64 = 1_767_614_400_000
+        let formatted = formatMatchDate(millis: millis)
+        XCTAssertTrue(formatted.contains("2026"), "unexpected formatted date: \(formatted)")
+        XCTAssertTrue(formatted.hasPrefix("Jan "), "unexpected formatted date: \(formatted)")
+    }
 }

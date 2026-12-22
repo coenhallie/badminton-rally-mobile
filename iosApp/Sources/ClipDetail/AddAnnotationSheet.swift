@@ -15,41 +15,41 @@ struct AddAnnotationSheet: View {
     @State private var body_ = ""
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 16) {
+            if Courtside.enabled {
+                CourtsideHeading(title: "Add note", icon: "square.and.pencil")
+            } else {
                 Text("Add note")
-                    .shuttlType(ShuttlType.headlineMedium)
-                    .foregroundStyle(Shuttl.textHeading)
+                    .volleyaType(VolleyaType.headlineMedium)
+                    .foregroundStyle(Volleya.textHeading)
                     .accessibilityAddTraits(.isHeader)
-                if !labels.isEmpty {
-                    ChipFlow(spacing: 8) {
-                        ForEach(labels, id: \.id) { label in
-                            chip(label)
-                        }
-                    }
-                }
-                ShuttlTextField("Note (optional)", text: $body_, minLines: 3)
-                HStack(spacing: 12) {
-                    Button("Cancel") { dismiss() }
-                        .buttonStyle(SecondaryPillButtonStyle())
-                    Button("Add") {
-                        onAdd(selected, body_)
-                        dismiss()
-                    }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .disabled(selected == nil && body_.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                .padding(.top, 8)
             }
-            .padding(.horizontal, ShuttlGutter.page)
-            .padding(.top, 24)
-            .padding(.bottom, 16)
+            if !labels.isEmpty {
+                ChipFlow(spacing: 8, rowSpacing: 2) {
+                    ForEach(labels, id: \.id) { label in
+                        chip(label)
+                    }
+                }
+            }
+            VolleyaTextField(selected == nil ? "Note" : "Note (optional)", text: $body_, minLines: 3)
+            HStack(spacing: 12) {
+                Button("Cancel") { dismiss() }
+                    .buttonStyle(SecondaryPillButtonStyle())
+                Button("Add") {
+                    onAdd(selected, body_)
+                    dismiss()
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(selected == nil && body_.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.top, 8)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollDismissesKeyboard(.interactively)
-        .presentationDetents([.medium, .large])
+        .padding(.horizontal, VolleyaGutter.page)
+        .padding(.top, 24)
+        .padding(.bottom, 16)
+        .sizedToContentSheet(defaultHeight: 380, expandable: true)
         .presentationDragIndicator(.visible)
-        .presentationBackground(Shuttl.bgSecondary)
+        .presentationBackground(Volleya.bgSecondary)
     }
 
     private func chip(_ label: AnnotationLabel) -> some View {
@@ -58,12 +58,14 @@ struct AddAnnotationSheet: View {
             selected = isSelected ? nil : label   // tapping selected chip deselects
         } label: {
             Text(label.name)
-                .shuttlType(ShuttlType.labelMedium)
+                .volleyaType(VolleyaType.labelMedium)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Capsule().fill(isSelected ? Shuttl.accent : Shuttl.bgTertiary))
-                .foregroundStyle(isSelected ? Shuttl.onAccent : Shuttl.text)
-                .frame(minHeight: ShuttlTarget.minimum)
+                .multilineTextAlignment(.center)
+                .background(Capsule().fill(isSelected ? Volleya.accent : (Courtside.enabled ? Volleya.bgRaised : Volleya.bgTertiary)))
+                .overlay(Capsule().strokeBorder(isSelected ? .clear : Volleya.borderSecondary))
+                .foregroundStyle(isSelected ? Volleya.onAccent : Volleya.text)
+                .frame(minHeight: VolleyaTarget.minimum)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

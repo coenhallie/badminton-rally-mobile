@@ -2,8 +2,10 @@ package com.badmintontracker.shared.local
 
 import com.badmintontracker.analysis.geometry.Court
 import com.badmintontracker.analysis.geometry.Point
+import com.badmintontracker.analysis.player.BasePositions
 import com.badmintontracker.analysis.player.CourtSide
 import com.badmintontracker.analysis.player.RallyBase
+import com.badmintontracker.analysis.player.behindServiceLine
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -25,15 +27,8 @@ import kotlin.math.sqrt
  * The digits come from [metres], which is [metricText]'s own rounding.
  */
 fun describeBase(p: Point, side: CourtSide): String {
-    val behind: Double
-    val across: Double
-    if (side == CourtSide.NEAR) {
-        behind = p.y - (Court.LENGTH / 2 + Court.SERVICE_LINE)
-        across = p.x - Court.WIDTH_DOUBLES / 2
-    } else {
-        behind = (Court.LENGTH / 2 - Court.SERVICE_LINE) - p.y
-        across = Court.WIDTH_DOUBLES / 2 - p.x
-    }
+    val behind = behindServiceLine(p, side)
+    val across = if (side == CourtSide.NEAR) p.x - Court.WIDTH_DOUBLES / 2 else Court.WIDTH_DOUBLES / 2 - p.x
     val depth = when {
         abs(behind) < HALF_CM -> "on the service line"
         behind > 0 -> "${metres(behind)} behind the service line"
@@ -47,9 +42,17 @@ fun describeBase(p: Point, side: CourtSide): String {
     return "$depth, $lateral"
 }
 
+fun describeTypicalBase(bases: BasePositions, side: CourtSide): String {
+    val overall = bases.overall ?: return "Typical position and recovery target unavailable. No reliable rallies."
+    val count = bases.rallies.count { it.reliable }
+    val sample = if (count == 1) "1 reliable rally" else "$count reliable rallies"
+    return "Typical position across $sample · ${describeBase(overall, side)}"
+}
+
 /** One list row: the rally, where its base was, and how much of the rally that rests on. */
 fun describeRally(base: RallyBase, side: CourtSide): String =
-    "Rally ${base.index} · ${describeBase(base.position, side)} · found in ${(base.coverage * 100).toInt()}% of frames"
+    "Rally ${base.index} · ${describeBase(base.position, side)} · found in ${(base.coverage * 100).toInt()}% of frames" +
+        if (base.reliable) "" else " · Low confidence"
 
 
 /**

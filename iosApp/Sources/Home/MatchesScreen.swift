@@ -1,14 +1,8 @@
 import SwiftUI
 import Shared
 
-/// All matches: the match list, every match whether a player holds it or not,
-/// with its filters, sort and "Shared with me". Pushed from the Players
-/// screen, which holds the gear; this is the list under a back bar with the
-/// background-work indicator, and the same Add button Players and a player's
-/// page carry: its empty state says to score, record or import, and a page
-/// that says so has to offer the way to. It draws the root toast too, as
-/// Players does, so a finished run or a failed refresh is said here.
-/// Mirrors androidApp's AllMatchesScreen.kt.
+/// All matches and shared videos, with filtering, sorting and a toolbar
+/// action that opens the same match sheet as the roster.
 struct MatchesScreen: View {
     let rally: RallyApp
     let analyze: AnalyzeCoordinator
@@ -34,27 +28,19 @@ struct MatchesScreen: View {
             onMatchTap: onMatchTap, onCourtMarking: onCourtMarking,
             heroPaused: heroPaused, onOverlayChange: onOverlayChange,
             playerId: nil,
-            // Clear of the Add button, as a player's Matches tab is.
-            bottomInset: 88,
+            bottomInset: 16,
             filter: $filter,
-            sort: $sort
+            sort: $sort,
+            onAddMatch: onAdd
         )
-        .background(Shuttl.bg)
+        .background(Volleya.bg)
         .navigationTitle(PlayersCopy.shared.ALL_MATCHES)
         .navigationBarTitleDisplayMode(.inline)
-        .shuttlNavigationBarBackground()
+        .volleyaNavigationBarBackground()
         .toolbar {
-            // The chrome indicator, on every bar androidApp puts it on. See
-            // `BackgroundWorkAction`.
+            ToolbarItem(placement: .topBarTrailing) { AddMatchButton(action: onAdd) }
             ToolbarItem(placement: .topBarTrailing) { BackgroundWorkAction() }
         }
-        .overlay(alignment: .bottomTrailing) {
-            AddMatchButton(action: onAdd)
-                .padding(.trailing, 16)
-                .padding(.bottom, 16)
-        }
-        // Above the Add button, as on Players. HomeView ends it when the
-        // coach leaves the list screens; see `RootToasts.listsLeft`.
-        .shuttlToast($toast, bottomInset: 88, endsWhenScreenGoes: false)
+        .volleyaToast($toast, bottomInset: 16, endsWhenScreenGoes: false)
     }
 }

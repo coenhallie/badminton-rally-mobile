@@ -2,6 +2,7 @@ package com.badmintontracker.shared.repo
 
 import com.badmintontracker.shared.model.AnnotationLabel
 import com.badmintontracker.shared.model.RallyAnnotation
+import com.badmintontracker.shared.util.runSuspendCatching
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
@@ -46,21 +47,24 @@ class AnnotationsRepositoryImpl(private val client: SupabaseClient) : Annotation
 
     override suspend fun list(clipId: String): List<RallyAnnotation> =
         client.postgrest.from("rally_annotations")
-            .select {
+            .selectAllPages {
                 filter { eq("clip_id", clipId) }
                 order("timestamp_seconds", Order.ASCENDING)
+                order("id", Order.ASCENDING)
             }
-            .decodeList()
 
     override suspend fun listForClips(clipIds: List<String>): Result<List<RallyAnnotation>> =
-        runCatching {
+        runSuspendCatching {
             // An empty in.() is both pointless and malformed, so short-circuit
             // rather than issue it.
-            if (clipIds.isEmpty()) return@runCatching emptyList()
+            if (clipIds.isEmpty()) return@runSuspendCatching emptyList()
             clipIds.distinct().chunked(CLIP_ID_CHUNK).flatMap { chunk ->
                 client.postgrest.from("rally_annotations")
-                    .select { filter { isIn("clip_id", chunk) } }
-                    .decodeList<RallyAnnotation>()
+                    .selectAllPages<RallyAnnotation> {
+                        filter { isIn("clip_id", chunk) }
+                        order("timestamp_seconds", Order.ASCENDING)
+                        order("id", Order.ASCENDING)
+                    }
             }
         }
 
@@ -69,7 +73,7 @@ class AnnotationsRepositoryImpl(private val client: SupabaseClient) : Annotation
         timestampSeconds: Float,
         body: String,
         label: AnnotationLabel?,
-    ): Result<RallyAnnotation> = runCatching {
+    ): Result<RallyAnnotation> = runSuspendCatching {
         // owner_id is filled server-side via the column's `default auth.uid()`.
         client.postgrest.from("rally_annotations")
             .insert(
@@ -78,7 +82,7 @@ class AnnotationsRepositoryImpl(private val client: SupabaseClient) : Annotation
             .decodeSingle<RallyAnnotation>()
     }
 
-    override suspend fun delete(id: String): Result<Unit> = runCatching {
+    override suspend fun delete(id: String): Result<Unit> = runSuspendCatching {
         client.postgrest.from("rally_annotations").delete { filter { eq("id", id) } }
         Unit
     }

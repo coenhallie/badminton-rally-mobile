@@ -141,4 +141,20 @@ class AnalysisFilesTest {
         playerRoot shouldBe File(temp.root.canonicalFile, "users/player-1")
         signedOut shouldBe null
     }
+
+    @Test
+    fun `accountRoot fails closed when baseDir cannot be created`() {
+        val blockedBase = temp.newFile("not-a-directory")
+
+        AnalysisFiles.accountRoot(blockedBase, "coach-1") shouldBe null
+    }
+
+    @Test
+    fun `accountRoot fails closed when legacy owner marker cannot be written`() {
+        // Place a directory where the marker file must be atomically renamed so
+        // writing .analysis-legacy-owner fails.
+        File(temp.root, ".analysis-legacy-owner").mkdirs()
+
+        AnalysisFiles.accountRoot(temp.root, "coach-1") shouldBe null
+    }
 }

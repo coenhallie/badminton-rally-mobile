@@ -1,9 +1,9 @@
 package com.badmintontracker.shared.localvideo
 
-import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.close
 import io.ktor.utils.io.writeFully
+import io.ktor.utils.io.writer
+import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.addressOf
@@ -14,9 +14,11 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import platform.Foundation.NSData
 import platform.Foundation.NSError
 import platform.Foundation.NSFileHandle
@@ -31,8 +33,23 @@ private const val CHUNK_BYTES = 65_536uL
  * the iOS mirror of Android's contentResolver + skipExactly + toByteReadChannel.
  * Never loads the whole file into memory.
  */
-@OptIn(ExperimentalForeignApi::class)
-fun openLocalVideoChannel(absolutePath: String, offset: Long): ByteReadChannel {
+@OptIn(DelicateCoroutinesApi::class)
+@Throws(Throwable::class)
+fun openLocalVideoChannel(absolutePath: String, offset: Long): ByteReadChannel =
+    openLocalVideoChannel(absolutePath, offset, GlobalScope)
+
+/**
+ * Streams a local video file into a [ByteReadChannel] tied to [scope] using Ktor's
+ * [writer], so cancelling either the channel or [scope] immediately cancels the
+ * producer coroutine and closes the underlying [NSFileHandle].
+ */
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
+@Throws(Throwable::class)
+fun openLocalVideoChannel(
+    absolutePath: String,
+    offset: Long,
+    scope: CoroutineScope,
+): ByteReadChannel {
     require(offset >= 0L) { "offset must be non-negative: $offset" }
     val handle = NSFileHandle.fileHandleForReadingAtPath(absolutePath)
         ?: error("Video file is missing or access was revoked")
@@ -42,27 +59,22 @@ fun openLocalVideoChannel(absolutePath: String, offset: Long): ByteReadChannel {
         handle.closeAndReturnError(error = null)
         throw t
     }
-    val channel = ByteChannel(autoFlush = true)
-    CoroutineScope(Dispatchers.IO).launch {
+    return scope.writer(coroutineContext = Dispatchers.IO, autoFlush = true) {
         try {
-            while (true) {
+            while (!channel.isClosedForWrite && isActive) {
                 val bytes = autoreleasepool {
                     handle.readChunkOrThrow(CHUNK_BYTES)?.toByteArray()
                 }
                 if (bytes == null || bytes.isEmpty()) break
                 channel.writeFully(bytes, 0, bytes.size)
             }
-            channel.close(null)
-        } catch (t: Throwable) {
-            channel.close(t)
         } finally {
             handle.closeAndReturnError(error = null)
         }
-    }
-    return channel
+    }.channel
 }
 
-@OptIn(ExperimentalForeignApi::class)
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 private fun NSFileHandle.seekOrThrow(offset: ULong) = memScoped {
     val err = alloc<ObjCObjectVar<NSError?>>()
     seekToOffset(offset, err.ptr)
@@ -71,7 +83,7 @@ private fun NSFileHandle.seekOrThrow(offset: ULong) = memScoped {
     }
 }
 
-@OptIn(ExperimentalForeignApi::class)
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 private fun NSFileHandle.readChunkOrThrow(length: ULong): NSData? = memScoped {
     val err = alloc<ObjCObjectVar<NSError?>>()
     val data = readDataUpToLength(length, err.ptr)
@@ -81,7 +93,7 @@ private fun NSFileHandle.readChunkOrThrow(length: ULong): NSData? = memScoped {
     data
 }
 
-@OptIn(ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 internal fun ByteArray.toNSData(): NSData = this.usePinned { pinned ->
     NSData.create(bytes = if (isEmpty()) null else pinned.addressOf(0), length = size.toULong())
 }

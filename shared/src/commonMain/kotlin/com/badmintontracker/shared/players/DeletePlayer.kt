@@ -123,12 +123,14 @@ suspend fun refreshPlayersAndForgetVanishedOrMessage(
     currentOwnerId: () -> String?,
 ): String? {
     val owner = currentOwnerId()
+    val tokenBefore = (players as? PlayersRepositoryImpl)?.currentSessionToken()
     // Both before the request, never after: see forgetVanishedPlayers.
     val before = players.players.value
     val referenced = referencedPlayerIds(scoreLogs, localVideos)
     val refreshed = players.refresh()
     refreshed.exceptionOrNull()?.let { return PlayersCopy.failureMessage(it, PlayersCopy.LOAD_FAILED) }
-    if (owner != null && currentOwnerId() == owner) {
+    val tokenAfter = (players as? PlayersRepositoryImpl)?.currentSessionToken()
+    if (owner != null && currentOwnerId() == owner && tokenBefore === tokenAfter) {
         forgetVanishedPlayers(before, referenced, players.players.value, scoreLogs, localVideos, drillProgress)
     }
     return null

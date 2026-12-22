@@ -40,7 +40,7 @@ class JoinInviteViewModelTest {
         }
         val vm = JoinInviteViewModel(repo, FakeAuthRepository())
 
-        vm.onQrScanned("shuttl-invite:k7m4qp9r")
+        vm.onQrScanned("volleya-invite:k7m4qp9r")
         advanceUntilIdle()
 
         vm.state.value.codeInput shouldBe "K7M4-QP9R"
@@ -151,5 +151,77 @@ class JoinInviteViewModelTest {
         vm.onCodeChange("K7M4QP9")
         vm.state.value.preview shouldBe null
         vm.state.value.verifiedCode shouldBe null
+    }
+
+    @Test
+    fun cancel_after_failed_sign_in_link_signs_out_and_emits_cancelled() = runTest {
+        val repo = FakePlayerAccessRepository().apply {
+            nextPreviewResult = Result.success(preview)
+            nextRedeemExistingResult = Result.failure(InviteException(InviteErrorKind.CANNOT_INVITE_SELF))
+        }
+        val auth = FakeAuthRepository().apply {
+            currentUserIdValue = null
+            nextEmailResult = Result.success(Unit)
+        }
+        val vm = JoinInviteViewModel(repo, auth)
+        vm.onCodeChange("K7M4QP9R")
+        vm.verifyCode()
+        advanceUntilIdle()
+
+        vm.switchAuthMode(JoinAuthMode.SIGN_IN)
+        vm.onEmailChange("coach@example.com")
+        vm.onPasswordChange("secret123")
+        vm.submit()
+        advanceUntilIdle()
+
+        vm.state.value.error shouldBe PlayerInviteCopy.errorMessage(InviteErrorKind.CANNOT_INVITE_SELF)
+        auth.signOutCalls.size shouldBe 0
+
+        vm.events.test {
+            vm.cancel()
+            awaitItem() shouldBe JoinInviteEvent.Cancelled
+            cancelAndIgnoreRemainingEvents()
+        }
+        auth.signOutCalls.size shouldBe 1
+        vm.state.value.isSubmitting shouldBe false
+    }
+
+    @Test
+    fun cancel_without_sign_in_emits_cancelled_without_signing_out() = runTest {
+        val repo = FakePlayerAccessRepository()
+        val auth = FakeAuthRepository().apply { currentUserIdValue = null }
+        val vm = JoinInviteViewModel(repo, auth)
+
+        vm.events.test {
+            vm.cancel()
+            awaitItem() shouldBe JoinInviteEvent.Cancelled
+            cancelAndIgnoreRemainingEvents()
+        }
+        auth.signOutCalls.size shouldBe 0
+    }
+
+    @Test
+    fun cancel_while_submitting_is_ignored() = runTest {
+        val repo = FakePlayerAccessRepository().apply {
+            nextPreviewResult = Result.success(preview)
+        }
+        val auth = FakeAuthRepository().apply { currentUserIdValue = null }
+        val vm = JoinInviteViewModel(repo, auth)
+        vm.onCodeChange("K7M4QP9R")
+        vm.verifyCode()
+        advanceUntilIdle()
+
+        vm.onEmailChange("marco@example.com")
+        vm.onPasswordChange("strongpass123")
+
+        vm.events.test {
+            vm.submit()
+            vm.state.value.isSubmitting shouldBe true
+            // Pressing Back while submit() is in flight must be ignored.
+            vm.cancel()
+            awaitItem() shouldBe JoinInviteEvent.Completed
+            cancelAndIgnoreRemainingEvents()
+        }
+        auth.signOutCalls.size shouldBe 0
     }
 }

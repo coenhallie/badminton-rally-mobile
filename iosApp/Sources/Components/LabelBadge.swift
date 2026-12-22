@@ -10,10 +10,10 @@ struct LabelBadge: View {
 
     private var swatch: LabelColor? { LabelColor.companion.from(key: colorKey) }
     private var container: Color {
-        swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Shuttl.bgTertiary
+        swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Volleya.bgTertiary
     }
     private var onContainer: Color {
-        swatch.map { Color(rgb: UInt32($0.foreground & 0xFFFFFF)) } ?? Shuttl.text
+        swatch.map { Color(rgb: UInt32($0.foreground & 0xFFFFFF)) } ?? Volleya.text
     }
 
     var body: some View {
@@ -21,7 +21,7 @@ struct LabelBadge: View {
         // androidApp's LabelBadge: the invariant lives here, not at each call site.
         if !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Text(name)
-                .shuttlType(ShuttlType.labelSmall)
+                .volleyaType(VolleyaType.labelSmall)
                 .foregroundStyle(onContainer)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)

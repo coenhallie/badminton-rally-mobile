@@ -29,7 +29,7 @@ struct RalliesFacet: View {
     var body: some View {
         if let summary, !summary.isEmpty, !clips.isEmpty {
             Button { onSummaryClick() } label: {
-                MatchLabelStripView(summary: summary)
+                MatchLabelStripView(summary: summary).courtsidePanel(inset: 12)
             }
             .buttonStyle(.plain)
             .rallyListRow()
@@ -40,20 +40,24 @@ struct RalliesFacet: View {
             VStack(alignment: .leading, spacing: 4) {
                 if let details {
                     Text(details)
-                        .shuttlType(ShuttlType.titleMedium)
-                        .foregroundStyle(Shuttl.text)
+                        .volleyaType(VolleyaType.titleMedium)
+                        .foregroundStyle(Volleya.text)
                 }
                 if let description {
                     Text(description)
-                        .shuttlType(ShuttlType.titleMedium)
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .volleyaType(VolleyaType.titleMedium)
+                        .foregroundStyle(Volleya.textSecondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .rallyListRow()
         }
+        if Courtside.enabled && !clips.isEmpty {
+            CourtsideHeading(title: clips.count == 1 ? "1 rally" : "\(clips.count) rallies")
+                .rallyListRow()
+        }
         if clips.isEmpty {
-            ShuttlEmptyState(
+            VolleyaEmptyState(
                 systemImage: "video",
                 title: "No rallies yet",
                 message: "Rallies show up here once this match's video has been clipped."

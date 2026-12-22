@@ -1,17 +1,28 @@
 package com.badmintontracker.android.clipdetail
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,12 +43,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlButtonVariant
-import com.badmintontracker.android.ui.components.ShuttlChip
+import com.badmintontracker.android.ui.components.CourtsideHeading
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaButtonVariant
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.components.courtsidePanel
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
 import com.badmintontracker.shared.model.AnnotationLabel
 import com.badmintontracker.shared.model.LabelColor
 import kotlinx.coroutines.launch
@@ -59,27 +78,47 @@ internal fun AnnotationRow(
     onDelete: (() -> Unit)?,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp),
+        modifier = Modifier
+            .courtsideContentWidth()
+            .padding(horizontal = VolleyaSpacing.page, vertical = 4.dp)
+            .courtsidePanel(inset = 0.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            formatTimestamp(timestampSeconds),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = formatTimestamp(timestampSeconds),
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), CircleShape)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
         )
-        Spacer(Modifier.width(12.dp))
-        labelName?.takeIf { it.isNotBlank() }?.let { name ->
-            LabelBadge(name = name, colorKey = labelColor)
-            Spacer(Modifier.width(8.dp))
-        }
-        if (body.isNotBlank()) {
-            Text(body, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        } else {
-            Spacer(Modifier.weight(1f))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            labelName?.takeIf { it.isNotBlank() }?.let { name ->
+                LabelBadge(name = name, colorKey = labelColor)
+            }
+            if (body.isNotBlank()) {
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
         if (onDelete != null) {
             IconButton(onClick = onDelete) {
-                Icon(Icons.Default.Delete, contentDescription = "Delete note")
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = "Delete note",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -116,18 +155,19 @@ internal fun AddAnnotationSheet(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .courtsideContentWidth()
+                .imePadding()
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 16.dp)
-                .imePadding(),
+                .padding(horizontal = VolleyaSpacing.page)
+                .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Add note", style = MaterialTheme.typography.headlineMedium)
+            CourtsideHeading(title = "Add note", icon = VolleyaIcons.PencilSquare)
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 labels.forEach { candidate ->
                     LabelChip(
@@ -147,23 +187,59 @@ internal fun AddAnnotationSheet(
             )
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                ShuttlButton(text = "Cancel", onClick = { hideThen { onDismiss() } }, variant = ShuttlButtonVariant.Secondary)
+                VolleyaButton(text = "Cancel", onClick = { hideThen { onDismiss() } }, variant = VolleyaButtonVariant.Secondary)
                 Spacer(Modifier.width(8.dp))
-                ShuttlButton(text = "Add", onClick = { hideThen { onConfirm(body, label) } }, enabled = canAdd)
+                VolleyaButton(text = "Add", onClick = { hideThen { onConfirm(body, label) } }, enabled = canAdd)
             }
         }
     }
 }
 
-/** A label to pick, chosen in its own swatch so the chip and the badge it becomes share a colour. */
+/**
+ * A label to pick, chosen in its own swatch so the chip and the badge it
+ * becomes share a colour; unselected chips sit on `surfaceContainer` (`raised`)
+ * so they stand clear of the `surfaceVariant` bottom sheet.
+ */
 @Composable
 private fun LabelChip(label: AnnotationLabel, selected: Boolean, onClick: () -> Unit) {
     val swatch = LabelColor.from(label.colorKey)
-    ShuttlChip(
-        text = label.name,
-        selected = selected,
-        onClick = onClick,
-        selectedContainer = swatch?.let { Color(it.background.toInt()) },
-        selectedContent = swatch?.let { Color(it.foreground.toInt()) },
-    )
+    val shape = RoundedCornerShape(VolleyaRadius.pill)
+    val container = if (selected) {
+        swatch?.let { Color(it.background.toInt()) } ?: MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val content = if (selected) {
+        swatch?.let { Color(it.foreground.toInt()) } ?: MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val borderColor = if (selected) Color.Transparent else MaterialTheme.colorScheme.outline
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label.name,
+            style = MaterialTheme.typography.labelMedium,
+            color = content,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .clip(shape)
+                .background(container, shape)
+                .border(1.dp, borderColor, shape)
+                .indication(interaction, LocalIndication.current)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
 }

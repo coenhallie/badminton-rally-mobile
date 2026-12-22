@@ -58,13 +58,17 @@ struct PlayerNameSheet: View {
         let copy = PlayersCopy.shared
 
         VStack(alignment: .leading, spacing: 16) {
-            Text(title)
-                .shuttlType(ShuttlType.headlineMedium)
-                .foregroundStyle(Shuttl.textHeading)
-                .accessibilityAddTraits(.isHeader)
+            if Courtside.enabled {
+                CourtsideHeading(title: title, icon: "person.crop.circle")
+            } else {
+                Text(title)
+                    .volleyaType(VolleyaType.headlineMedium)
+                    .foregroundStyle(Volleya.textHeading)
+                    .accessibilityAddTraits(.isHeader)
+            }
 
             VStack(alignment: .leading, spacing: 6) {
-                ShuttlTextField(copy.NAME_FIELD, text: $name)
+                VolleyaTextField(copy.NAME_FIELD, text: $name)
                     .textContentType(.name)
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
@@ -80,17 +84,17 @@ struct PlayerNameSheet: View {
                 }
                 if let shownError {
                     Text(shownError)
-                        .shuttlType(ShuttlType.bodySmall)
-                        .foregroundStyle(Shuttl.error)
+                        .volleyaType(VolleyaType.bodySmall)
+                        .foregroundStyle(Volleya.error)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
             if showArm {
                 VStack(alignment: .leading, spacing: 6) {
-                    Shuttl.sectionLabel(copy.MENU_PLAYING_HAND)
+                    Volleya.sectionLabel(copy.MENU_PLAYING_HAND)
                         .accessibilityHidden(true)
-                    ShuttlPillTabs(
+                    VolleyaPillTabs(
                         labels: playerHandOptions.map { copy.handOption(racketArm: $0) },
                         selectedIndex: armIndex,
                         onSelect: { armIndex = $0 },
@@ -112,7 +116,7 @@ struct PlayerNameSheet: View {
             }
             .padding(.top, 8)
         }
-        .padding(.horizontal, ShuttlGutter.page)
+        .padding(.horizontal, VolleyaGutter.page)
         .padding(.top, 24)
         .padding(.bottom, 16)
         .sizedToContentSheet(defaultHeight: showArm ? 320 : 240)
@@ -121,8 +125,8 @@ struct PlayerNameSheet: View {
         .presentationDragIndicator(.visible)
         // Not bgSecondary, the sheets' usual fill: that is the pill track's
         // own value, which would leave the unselected pills floating on
-        // nothing. See `ShuttlPalette.bgDialog`.
-        .presentationBackground(Shuttl.bgDialog)
+        // nothing. See `VolleyaPalette.bgDialog`.
+        .presentationBackground(Volleya.bgDialog)
     }
 
     private func save() {
@@ -163,12 +167,16 @@ struct PlayingHandSheet: View {
     var body: some View {
         let copy = PlayersCopy.shared
         VStack(alignment: .leading, spacing: 16) {
-            Text(copy.MENU_PLAYING_HAND)
-                .shuttlType(ShuttlType.headlineMedium)
-                .foregroundStyle(Shuttl.textHeading)
-                .accessibilityAddTraits(.isHeader)
+            if Courtside.enabled {
+                CourtsideHeading(title: copy.MENU_PLAYING_HAND, icon: "hand.raised")
+            } else {
+                Text(copy.MENU_PLAYING_HAND)
+                    .volleyaType(VolleyaType.headlineMedium)
+                    .foregroundStyle(Volleya.textHeading)
+                    .accessibilityAddTraits(.isHeader)
+            }
 
-            ShuttlPillTabs(
+            VolleyaPillTabs(
                 labels: playerHandOptions.map { copy.handOption(racketArm: $0) },
                 selectedIndex: armIndex,
                 onSelect: { armIndex = $0 },
@@ -186,13 +194,13 @@ struct PlayingHandSheet: View {
             }
             .padding(.top, 8)
         }
-        .padding(.horizontal, ShuttlGutter.page)
+        .padding(.horizontal, VolleyaGutter.page)
         .padding(.top, 24)
         .padding(.bottom, 16)
         .sizedToContentSheet(defaultHeight: 240)
         .presentationDragIndicator(.visible)
         // See `PlayerNameSheet`: the sheets' usual fill is the pill track's.
-        .presentationBackground(Shuttl.bgDialog)
+        .presentationBackground(Volleya.bgDialog)
     }
 }
 
@@ -202,7 +210,10 @@ struct PlayingHandSheet: View {
 private struct SizedToContentSheet: ViewModifier {
     @State private var height: CGFloat
 
-    init(defaultHeight: CGFloat = 280) {
+    let expandable: Bool
+
+    init(defaultHeight: CGFloat, expandable: Bool) {
+        self.expandable = expandable
         _height = State(initialValue: defaultHeight)
     }
 
@@ -216,14 +227,13 @@ private struct SizedToContentSheet: ViewModifier {
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
-        .presentationDetents([.height(height)])
+        .presentationDetents(expandable ? [.height(height), .large] : [.height(height)])
     }
 }
 
 extension View {
-    /// See `SizedToContentSheet`. Shared by the player sheets and the attach
-    /// question (`HomeEndPrompt`).
-    func sizedToContentSheet(defaultHeight: CGFloat = 280) -> some View {
-        modifier(SizedToContentSheet(defaultHeight: defaultHeight))
+    /// Forms with growing text or recipient lists can also be pulled to full height.
+    func sizedToContentSheet(defaultHeight: CGFloat = 280, expandable: Bool = false) -> some View {
+        modifier(SizedToContentSheet(defaultHeight: defaultHeight, expandable: expandable))
     }
 }

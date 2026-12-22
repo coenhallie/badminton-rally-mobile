@@ -21,7 +21,7 @@ struct LabelsView: View {
         VStack(spacing: 0) {
             if let errorMessage = model.errorMessage {
                 ErrorBanner(message: errorMessage)
-                    .padding(.horizontal, ShuttlGutter.page)
+                    .padding(.horizontal, VolleyaGutter.page)
                     .padding(.top, 8)
                     .onTapGesture { model.errorMessage = nil }
             }
@@ -29,7 +29,7 @@ struct LabelsView: View {
                 // With the in-list "add" row gone, an empty screen must teach
                 // the action itself rather than leave a first-time user
                 // staring at nothing but a small "+" in the corner.
-                ShuttlEmptyState(
+                VolleyaEmptyState(
                     systemImage: "tag",
                     title: "No labels yet",
                     message: "Create a label to tag notes as you review a match."
@@ -53,7 +53,7 @@ struct LabelsView: View {
                                 await model.create(name, color: color, usage: usage)
                             }
                         )
-                        .listRowBackground(Color.clear)
+                        .drawerListRow(top: 2)
                     }
                     ForEach(model.labels, id: \.id) { label in
                         LabelRow(
@@ -64,7 +64,7 @@ struct LabelsView: View {
                             onRecolor: { color in Task { await model.recolor(label.id, to: color) } },
                             onSetUsage: { usage in Task { await model.setUsage(label.id, to: usage) } }
                         )
-                        .listRowBackground(Color.clear)
+                        .drawerListRow(top: 2)
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             Button(role: .destructive) {
                                 pendingDelete = label
@@ -79,8 +79,8 @@ struct LabelsView: View {
                 .animation(reduceMotion ? nil : .snappy, value: model.expanded)
             }
         }
-        .background(Shuttl.bg)
-        .shuttlNavigationBarBackground()
+        .background(Volleya.bg)
+        .volleyaNavigationBarBackground()
         .navigationTitle("Labels")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -118,8 +118,17 @@ struct LabelsView: View {
     }
 }
 
-/// A collapsed row is just a colour dot and a name: no card, no chevron, no
-/// count. Expanded, it grows the name field and swatch grid from `LabelEditor`.
+private extension View {
+    func labelPanel() -> some View {
+        let shape = RoundedRectangle(cornerRadius: VolleyaRadius.medium, style: .continuous)
+        return self.padding(.horizontal, DrawerList.rowPaddingH)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Volleya.bgSecondary, in: shape)
+            .overlay(shape.strokeBorder(Volleya.text.opacity(0.065)).allowsHitTesting(false))
+    }
+}
+
+/// The collapsed row opens an inline editor. Only its header toggles expansion.
 private struct LabelRow: View {
     let label: AnnotationLabel
     let expanded: Bool
@@ -132,40 +141,58 @@ private struct LabelRow: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 swatchDot(for: LabelColor.companion.from(key: label.colorKey))
-                // A long name must yield to the trailing caption rather than
-                // push it off the row or clip it. lineLimit(1) makes this
-                // Text flexible in HStack's layout pass - it can shrink down
-                // to its truncated minimum - while the caption below, which
-                // takes no lineLimit, stays inflexible and always gets its
-                // full intrinsic width first.
-                Text(label.name)
-                    .shuttlType(ShuttlType.bodyLarge)
-                    .foregroundStyle(Shuttl.text)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer()
-                // Only on rows that are not `both`, so the common case stays
-                // quiet and the caption reads as an exception rather than as a
-                // column. Without it the split is invisible from the list.
                 if let caption = Self.scopeCaption(label.scope) {
-                    Text(caption)
-                        .shuttlType(ShuttlType.bodySmall)
-                        .foregroundStyle(Shuttl.textSecondary)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            name.fixedSize()
+                            Spacer(minLength: 0)
+                            scope(caption)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            name
+                            scope(caption)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    name.frame(maxWidth: .infinity, alignment: .leading)
                 }
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    .volleyaFixedType(VolleyaType.labelMedium).foregroundStyle(Volleya.textSecondary)
+                    .accessibilityHidden(true)
             }
-            .padding(.vertical, 10)
+            .padding(.vertical, 12)
+            .frame(minHeight: 56)
             .contentShape(Rectangle())
             .onTapGesture(perform: onToggle)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
 
             if expanded {
                 LabelEditor(label: label, onRename: onRename, onRecolor: onRecolor, onSetUsage: onSetUsage)
             }
         }
+        .labelPanel()
+    }
+
+    private var name: some View {
+        Text(label.name)
+            .volleyaType(VolleyaType.bodyLarge)
+            .foregroundStyle(Volleya.text)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func scope(_ caption: String) -> some View {
+        Text(caption)
+            .volleyaType(VolleyaType.bodySmall)
+            .foregroundStyle(Volleya.textSecondary)
+            .fixedSize()
     }
 
     private func swatchDot(for swatch: LabelColor?) -> some View {
         Circle()
-            .fill(swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Shuttl.bgTertiary)
+            .fill(swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Volleya.bgTertiary)
             .frame(width: 12, height: 12)
     }
 
@@ -200,7 +227,7 @@ private struct EditorFields: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ShuttlTextField("Name", text: $name)
+            VolleyaTextField("Name", text: $name)
                 .submitLabel(.done)
                 .focused($focused)
                 .onSubmit(onCommit)
@@ -216,13 +243,14 @@ private struct EditorFields: View {
             // `accessibilityLabel` does the same for VoiceOver - the `Picker`
             // this replaced supplied both from one string.
             VStack(alignment: .leading, spacing: 6) {
-                Shuttl.sectionLabel("Use")
+                Volleya.sectionLabel("Use")
                     .accessibilityHidden(true)
-                ShuttlPillTabs(
+                VolleyaPillTabs(
                     labels: LabelUsageTabs.labels,
                     selectedIndex: LabelUsageTabs.index(of: selectedUsage),
                     onSelect: { onSelectUsage(LabelUsageTabs.usage(at: $0)) },
-                    accessibilityLabel: "Use"
+                    accessibilityLabel: "Use",
+                    menuWhenNarrow: true
                 )
             }
             SwatchGrid(selectedKey: selectedKey, onSelect: onSelectColor)
@@ -303,7 +331,7 @@ private struct SwatchGrid: View {
                         .frame(width: 28, height: 28)
                         .overlay(
                             Circle().stroke(
-                                Shuttl.text,
+                                Volleya.text,
                                 lineWidth: swatch.key == selectedKey ? 2 : 0
                             )
                         )
@@ -371,6 +399,8 @@ private struct DraftLabelEditor: View {
             onSelectUsage: { usage = $0 },
             onCommit: commit
         )
+        .padding(.top, 16)
+        .labelPanel()
         .task(id: existingColorKeys) {
             selected = AnnotationLabelsRepositoryImpl.companion.nextUnusedColor(takenKeys: existingColorKeys)
         }

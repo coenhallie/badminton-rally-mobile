@@ -48,12 +48,12 @@ struct PlayerHomeView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                HomeHeader(SignInCopy.shared.WORDMARK, titleRole: ShuttlType.wordmark) {
+                HomeHeader(SignInCopy.shared.WORDMARK, titleRole: VolleyaType.wordmark) {
                     Button { path.append(.settings) } label: {
                         Image(systemName: "gearshape")
-                            .shuttlType(ShuttlType.titleMedium)
-                            .foregroundStyle(Shuttl.textSecondary)
-                            .frame(width: ShuttlTarget.minimum, height: ShuttlTarget.minimum)
+                            .volleyaType(VolleyaType.titleMedium)
+                            .foregroundStyle(Volleya.textSecondary)
+                            .frame(width: VolleyaTarget.minimum, height: VolleyaTarget.minimum)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
@@ -63,9 +63,9 @@ struct PlayerHomeView: View {
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(Shuttl.bg)
+            .background(Volleya.bg)
             .toolbar(.hidden, for: .navigationBar)
-            .shuttlToast($toast, bottomInset: 24, endsWhenScreenGoes: false)
+            .volleyaToast($toast, bottomInset: 24, endsWhenScreenGoes: false)
             .navigationDestination(for: PlayerHomeRoute.self) { route in
                 switch route {
                 case .match(let matchRoute):
@@ -117,7 +117,7 @@ struct PlayerHomeView: View {
     private var content: some View {
         if !accessModel.linkedProfilesLoaded && accessModel.linkedProfiles.isEmpty {
             ProgressView()
-                .tint(Shuttl.accent)
+                .tint(Volleya.accent)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let profile = activeProfile {
             LinkedProfileBody(
@@ -138,7 +138,7 @@ struct PlayerHomeView: View {
             )
         } else {
             ScrollView {
-                ShuttlEmptyState(
+                VolleyaEmptyState(
                     systemImage: "figure.stand",
                     title: PlayerInviteCopy.shared.UNLINKED_TITLE,
                     message: PlayerInviteCopy.shared.UNLINKED_BODY
@@ -221,10 +221,10 @@ struct LinkedProfileView: View {
                 Color.clear
             }
         }
-        .background(Shuttl.bg)
+        .background(Volleya.bg)
         .navigationTitle(PlayerInviteCopy.shared.MY_PROFILE_SECTION)
         .navigationBarTitleDisplayMode(.inline)
-        .shuttlNavigationBarBackground()
+        .volleyaNavigationBarBackground()
         .onChange(of: activeProfile == nil) { _, gone in
             if gone && accessModel.linkedProfilesLoaded { dismiss() }
         }
@@ -253,17 +253,18 @@ private struct LinkedProfileBody: View {
         let summary = PlayerMatchesKt.playerSummary(list: listModel.matchList, playerId: profile.playerId)
         VStack(spacing: 0) {
             profileHeader
-                .padding(.horizontal, ShuttlGutter.page)
+                .padding(.horizontal, VolleyaGutter.page)
                 .padding(.vertical, 8)
 
-            ShuttlPillTabs(
+            VolleyaPillTabs(
                 labels: [PlayersCopy.shared.TAB_PROFILE, PlayersCopy.shared.TAB_MATCHES, PlayersCopy.shared.TAB_DRILLS],
                 selectedIndex: tab,
                 onSelect: { tab = $0 },
                 accessibilityLabel: PlayersCopy.shared.PAGE_SECTIONS,
-                setsCeiling: true
+                setsCeiling: true,
+                menuWhenNarrow: true
             )
-            .padding(.horizontal, ShuttlGutter.page)
+            .padding(.horizontal, VolleyaGutter.page)
             .padding(.top, 4)
 
             ZStack {
@@ -320,19 +321,19 @@ private struct LinkedProfileBody: View {
             PlayerAvatar(name: profile.name, size: PlayerAvatar.rowSize)
             VStack(alignment: .leading, spacing: 2) {
                 Text(profile.name)
-                    .shuttlType(ShuttlType.titleMedium)
-                    .foregroundStyle(Shuttl.textHeading)
+                    .volleyaType(VolleyaType.titleMedium)
+                    .foregroundStyle(Volleya.textHeading)
                     .lineLimit(1)
                 Text(PlayerInviteCopy.shared.coachedBy(coachEmail: profile.coachEmail))
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textSecondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
             if allProfiles.count > 1 {
                 Image(systemName: "chevron.down")
-                    .shuttlType(ShuttlType.labelMedium)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.labelMedium)
+                    .foregroundStyle(Volleya.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -357,8 +358,8 @@ private struct LinkedProfileBody: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                     .background(
-                        Shuttl.bgSecondary,
-                        in: RoundedRectangle(cornerRadius: ShuttlRadius.medium, style: .continuous)
+                        Volleya.bgSecondary,
+                        in: RoundedRectangle(cornerRadius: VolleyaRadius.medium, style: .continuous)
                     )
             }
             .buttonStyle(.plain)
@@ -375,38 +376,34 @@ private struct LinkedProfileBody: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let hand = copy.handLine(racketArm: profile.racketArm) {
                     Text(hand)
-                        .shuttlType(ShuttlType.bodyMedium)
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .volleyaType(VolleyaType.bodyMedium)
+                        .foregroundStyle(Volleya.textSecondary)
                 }
 
-                ShuttlStatTileRow(tiles: [
-                    .init(value: String(summary.matchCount), label: copy.TILE_MATCHES),
-                    .init(value: String(summary.rallyCount), label: copy.TILE_RALLIES),
-                    .init(value: PlayerMatchesKt.lastMatchTile(summary: summary), label: copy.TILE_LAST_MATCH),
-                ])
+                PlayerMatchTiles(summary: summary)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(PlayerInviteCopy.shared.coachedBy(coachEmail: profile.coachEmail))
-                        .shuttlType(ShuttlType.bodyMedium)
-                        .foregroundStyle(Shuttl.textHeading)
+                        .volleyaType(VolleyaType.bodyMedium)
+                        .foregroundStyle(Volleya.textHeading)
                     Text(PlayerInviteCopy.shared.linkedDateLabel(
                         linkedAt: profile.linkedAt, timeZone: .companion.currentSystemDefault()
                     ))
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textSecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
                 .background(
-                    Shuttl.bgSecondary,
-                    in: RoundedRectangle(cornerRadius: ShuttlRadius.large, style: .continuous)
+                    Volleya.bgSecondary,
+                    in: RoundedRectangle(cornerRadius: VolleyaRadius.large, style: .continuous)
                 )
             }
-            .padding(.horizontal, ShuttlGutter.page)
+            .padding(.horizontal, VolleyaGutter.page)
             .padding(.top, MatchPageLayout.sectionGap)
             .padding(.bottom, 24)
         }
         .refreshable { await onRefreshAll() }
-        .background(Shuttl.bg)
+        .background(Volleya.bg)
     }
 }

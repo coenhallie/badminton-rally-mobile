@@ -1,6 +1,8 @@
 package com.badmintontracker.shared.repo
 
 import com.badmintontracker.shared.model.MatchShare
+import com.badmintontracker.shared.util.recoverSuspendCatching
+import com.badmintontracker.shared.util.runSuspendCatching
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
@@ -44,17 +46,17 @@ class SharesRepositoryImpl(private val client: SupabaseClient) : SharesRepositor
         @SerialName("p_video_id") val videoId: String,
     )
 
-    override suspend fun share(videoId: String, email: String): Result<Unit> = runCatching {
+    override suspend fun share(videoId: String, email: String): Result<Unit> = runSuspendCatching {
         client.postgrest.rpc("share_match", ShareArgs(videoId, email))
         Unit
-    }.recoverCatching { throw it.toShareError() }
+    }.recoverSuspendCatching { throw it.toShareError() }
 
-    override suspend fun unshare(videoId: String, userId: String): Result<Unit> = runCatching {
+    override suspend fun unshare(videoId: String, userId: String): Result<Unit> = runSuspendCatching {
         client.postgrest.rpc("unshare_match", UnshareArgs(videoId, userId))
         Unit
     }
 
-    override suspend fun listShares(videoId: String): Result<List<MatchShare>> = runCatching {
+    override suspend fun listShares(videoId: String): Result<List<MatchShare>> = runSuspendCatching {
         client.postgrest.rpc("list_match_shares", ListArgs(videoId))
             .decodeList<MatchShare>()
     }
@@ -63,7 +65,7 @@ class SharesRepositoryImpl(private val client: SupabaseClient) : SharesRepositor
         client.postgrest.rpc("list_received_match_shares")
             .decodeList<ReceivedShare>()
 
-    override suspend fun leaveShare(videoId: String): Result<Unit> = runCatching {
+    override suspend fun leaveShare(videoId: String): Result<Unit> = runSuspendCatching {
         client.postgrest.rpc("leave_shared_match", ListArgs(videoId))
         Unit
     }

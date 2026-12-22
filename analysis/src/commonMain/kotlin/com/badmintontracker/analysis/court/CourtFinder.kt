@@ -9,6 +9,7 @@ import com.badmintontracker.analysis.geometry.calculateHomography
 import com.badmintontracker.analysis.geometry.courtPositions
 import com.badmintontracker.analysis.geometry.homography
 import com.badmintontracker.analysis.geometry.maxResidualM
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -121,7 +122,10 @@ object CourtFinder {
             val tapsFit = corners.map { frames.sourceToFit(it) }
             val fitted = calculateHomography(CourtModel.KEYPOINTS.take(4), tapsFit)
                 ?: return@timed notFound("no hypothesis", mark)
-            h0 = DoubleArray(9) { fitted[it / 3][it % 3] / fitted[2][2] }
+            val denom = fitted[2][2]
+            if (!denom.isFinite() || !(abs(denom) >= 1e-12)) return@timed notFound("no hypothesis", mark)
+            h0 = DoubleArray(9) { fitted[it / 3][it % 3] / denom }
+            if (h0.any { !it.isFinite() }) return@timed notFound("no hypothesis", mark)
             tolerance0 = TAP_TOLERANCE
         }
         accept(frames, ridge, refineCourt(frames.fit, h0, tolerance0), mark)
@@ -170,6 +174,10 @@ private fun rescale(h: DoubleArray, fw: Int, fh: Int, tw: Int, th: Int): DoubleA
         out[6 + c] = h[6 + c]
     }
     val s = out[8]
+    if (!s.isFinite() || !(abs(s) >= 1e-12)) {
+        out.fill(Double.NaN)
+        return out
+    }
     for (i in 0..8) out[i] /= s
     return out
 }
@@ -264,8 +272,13 @@ private fun lineSupport(ridge: RidgeMap, h: DoubleArray): Pair<Int, Int> {
             val mx = s.ax + (s.bx - s.ax) * t
             val my = s.ay + (s.by - s.ay) * t
             val z = h[6] * mx + h[7] * my + h[8]
-            px[i] = (h[0] * mx + h[1] * my + h[2]) / z
-            py[i] = (h[3] * mx + h[4] * my + h[5]) / z
+            if (!z.isFinite() || !(abs(z) >= 1e-12)) {
+                px[i] = Double.NaN
+                py[i] = Double.NaN
+            } else {
+                px[i] = (h[0] * mx + h[1] * my + h[2]) / z
+                py[i] = (h[3] * mx + h[4] * my + h[5]) / z
+            }
         }
         var visible = 0.0
         var on = 0.0
@@ -289,12 +302,14 @@ private fun lineSupport(ridge: RidgeMap, h: DoubleArray): Pair<Int, Int> {
 private fun notFound(reason: String, mark: TimeSource.Monotonic.ValueTimeMark, residualPx: Double? = null) =
     CourtFinding(null, null, reason, residualPx, mark.elapsedNow().inWholeMilliseconds)
 
-/** Runs `body` with a start mark; any throwable becomes a not-found finding. */
-private inline fun timed(body: (TimeSource.Monotonic.ValueTimeMark) -> CourtFinding): CourtFinding {
+/** Runs `body` with a start mark; any non-cancellation exception becomes a not-found finding. */
+internal inline fun timed(body: (TimeSource.Monotonic.ValueTimeMark) -> CourtFinding): CourtFinding {
     val mark = TimeSource.Monotonic.markNow()
     return try {
         body(mark)
-    } catch (e: Throwable) {
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
         notFound("error: ${e.message ?: e::class.simpleName ?: "unknown"}", mark)
     }
 }

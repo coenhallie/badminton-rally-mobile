@@ -79,9 +79,10 @@ fun heatmapToCoord(
     require(labels.size >= count) { "labels scratch smaller than ${width}x$height" }
     require(queue.size >= count) { "queue scratch smaller than ${width}x$height" }
 
-    // -1 unvisited, -2 below threshold, >= 0 label.
+    // -1 unvisited, -2 below threshold or non-finite, >= 0 label.
     for (i in 0 until count) {
-        labels[i] = if (heatmap[offset + i] > threshold) -1 else -2
+        val v = heatmap[offset + i]
+        labels[i] = if (v.isFinite() && v > threshold) -1 else -2
     }
 
     var bestArea = 0
@@ -140,6 +141,9 @@ fun heatmapToCoord(
         label++
     }
 
-    if (bestArea == 0 || bestTotalWeight <= 0.0) return HeatmapCoord.NOT_VISIBLE
-    return HeatmapCoord(bestSumX / bestTotalWeight, bestSumY / bestTotalWeight, visible = true)
+    if (bestArea == 0 || !bestTotalWeight.isFinite() || !(bestTotalWeight > 0.0)) return HeatmapCoord.NOT_VISIBLE
+    val cx = bestSumX / bestTotalWeight
+    val cy = bestSumY / bestTotalWeight
+    if (!cx.isFinite() || !cy.isFinite()) return HeatmapCoord.NOT_VISIBLE
+    return HeatmapCoord(cx, cy, visible = true)
 }

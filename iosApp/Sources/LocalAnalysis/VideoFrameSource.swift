@@ -207,6 +207,7 @@ final class VideoFrameSource {
     /// frames.
     func sampleFramesForBackground<T>(
         indices: [Int],
+        isCancelled: () -> Bool = { false },
         transform: (CVPixelBuffer) throws -> T
     ) throws -> [T] {
         guard !indices.isEmpty else { return [] }
@@ -216,7 +217,7 @@ final class VideoFrameSource {
         let wanted = Set(indices)
         var samples: [T] = []
         samples.reserveCapacity(indices.count)
-        try forEachFrame { frame in
+        try forEachFrame(isCancelled: isCancelled) { frame in
             guard wanted.contains(frame.index) else { return }
             samples.append(try transform(frame.pixelBuffer))
         }
@@ -230,7 +231,12 @@ final class VideoFrameSource {
     /// `maxFrames` stops the pass early. Present for bounded measurement on a
     /// device, not for production use: a partial track silently produces
     /// rallies for part of a match.
-    func forEachFrame(maxFrames: Int = .max, body: (Frame) throws -> Void) throws {
+    func forEachFrame(
+        maxFrames: Int = .max,
+        isCancelled: () -> Bool = { false },
+        body: (Frame) throws -> Void
+    ) throws {
+        if isCancelled() { throw CancellationError() }
         let asset = AVURLAsset(url: url)
         guard let track = try loadVideoTrack(asset) else { throw Failure.noVideoTrack(name) }
 
@@ -265,6 +271,7 @@ final class VideoFrameSource {
 
         var index = 0
         while index < maxFrames {
+            if isCancelled() { throw CancellationError() }
             let hasMore: Bool = try autoreleasepool {
                 guard let sample = output.copyNextSampleBuffer() else { return false }
                 defer { CMSampleBufferInvalidate(sample) }

@@ -262,7 +262,7 @@ while a run is in flight.**
   before clip cutting - minutes of work - so a kill during THAT step keeps them;
   a kill during the analysis itself keeps nothing, because at that point nothing
   has been written.
-- The metric picker's time estimate says "keep Shuttl open" on iOS. It is the
+- The metric picker's time estimate says "keep Volleya open" on iOS. It is the
   same `AnalysisEstimate.describe()` string with one platform sentence after it,
   not a different estimate.
 
@@ -301,7 +301,7 @@ today that become false the moment a track can exist:
 4. The `.dot` legend regains "- tap to view", which was dropped only because
    there was nothing to tap.
 
-**The detail screen** is `AnalyticsDetailScreen`'s port: a `ShuttlPillTabs` row
+**The detail screen** is `AnalyticsDetailScreen`'s port: a `VolleyaPillTabs` row
 (already ported) over Heatmap / Base / Skeleton, each tab offered only when it
 has content.
 

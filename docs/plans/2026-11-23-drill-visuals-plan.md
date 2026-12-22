@@ -4,7 +4,7 @@
 
 **Goal:** Add animated native-Canvas court movement diagrams and articulated badminton pose animations inside every expanded card on the Drills panel across Android and iOS, driven by one shared `:shared` visual specification.
 
-**Architecture:** `shared/exercises/ExerciseVisuals.kt` owns every drill's half-court waypoints, pose keyframes, smoothstep sampling, and left-hand mirroring. Android (`ExerciseVisualView.kt`) and iOS (`ExerciseVisualView.swift`) draw the sampled court and articulated figure natively on Canvas using Shuttl theme tokens, animating only while expanded and honouring Reduce Motion.
+**Architecture:** `shared/exercises/ExerciseVisuals.kt` owns every drill's half-court waypoints, pose keyframes, smoothstep sampling, and left-hand mirroring. Android (`ExerciseVisualView.kt`) and iOS (`ExerciseVisualView.swift`) draw the sampled court and articulated figure natively on Canvas using Volleya theme tokens, animating only while expanded and honouring Reduce Motion.
 
 **Tech Stack:** Kotlin Multiplatform (`:shared`, kotest assertions), Jetpack Compose Canvas (Foundation 1.7.6), SwiftUI Canvas + `TimelineView`, XcodeGen, XCTest.
 
@@ -42,6 +42,6 @@
 - Regenerate: `iosApp/iosApp.xcodeproj`
 
 - [ ] Add Swift bridge test in `ExercisesPanelTests.swift` verifying `ExerciseVisualsKt.visualFor(exerciseId:)`, `samplePose`, and `sampleCourtPoint` work cleanly from Swift for both `.right` and `.left` mirroring.
-- [ ] Implement `ExerciseVisualView.swift` (zero `.font(`, `.shuttlType(...)` everywhere, `TimelineView(.animation(paused: reduceMotion))`, tap-to-step when Reduce Motion is on) and wire into `ExerciseCard` in `ExercisesPanel.swift`.
+- [ ] Implement `ExerciseVisualView.swift` (zero `.font(`, `.volleyaType(...)` everywhere, `TimelineView(.animation(paused: reduceMotion))`, tap-to-step when Reduce Motion is on) and wire into `ExerciseCard` in `ExercisesPanel.swift`.
 - [ ] Run `cd iosApp && xcodegen generate`, `xcodebuild build-for-testing`, `xctest` (`ExercisesPanelTests` + `TypographyAdoptionTests`), install & launch in `iPhone 17 Pro` simulator, and verify visually.
 - [ ] Commit Task 3.

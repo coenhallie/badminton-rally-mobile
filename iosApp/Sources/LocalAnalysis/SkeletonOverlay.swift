@@ -230,7 +230,7 @@ struct SkeletonOverlay: View {
     }
 
     /// The same five colours androidApp draws, stated as literals for the reason
-    /// `ShuttlVideoOverlay`'s are: these sit ON the video, which is dark
+    /// `VolleyaVideoOverlay`'s are: these sit ON the video, which is dark
     /// whatever the app's theme is, so they must not flip with the palette.
     private enum Palette {
         static let limb = Color(red: 0, green: 0.898, blue: 1)

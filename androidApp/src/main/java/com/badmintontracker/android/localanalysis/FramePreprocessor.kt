@@ -1,6 +1,7 @@
 package com.badmintontracker.android.localanalysis
 
 import android.media.Image
+import com.badmintontracker.analysis.player.PoseCrop
 
 /**
  * Decoded frame to the tensor TrackNet expects.
@@ -128,10 +129,19 @@ object FramePreprocessor {
      * sub-pixel shift on every frame feeding every model - exactly the kind of
      * quiet drift section 5.4 warns about.
      */
-    fun resize(src: ByteArray, srcW: Int, srcH: Int, dst: ByteArray, dstW: Int, dstH: Int) {
+    fun resize(
+        src: ByteArray,
+        srcW: Int,
+        srcH: Int,
+        dst: ByteArray,
+        dstW: Int,
+        dstH: Int,
+        dstOffset: Int = 0,
+    ) {
+        require(dstOffset >= 0 && dst.size >= dstOffset + dstW * dstH * 3) { "output buffer too small" }
         val scaleX = srcW.toDouble() / dstW
         val scaleY = srcH.toDouble() / dstH
-        var o = 0
+        var o = dstOffset
         for (row in 0 until dstH) {
             val fy = ((row + 0.5) * scaleY - 0.5).coerceAtLeast(0.0)
             val y0 = fy.toInt().coerceAtMost(srcH - 1)
@@ -210,6 +220,7 @@ object FramePreprocessor {
         fitW: Int,
         fitH: Int,
         matrix: YuvMatrix = YuvMatrix.BT601_LIMITED,
+        region: PoseCrop? = null,
     ) {
         require(canvas.size >= canvasSize * canvasSize * 3) { "output buffer too small" }
         toRgbResizedRegion(
@@ -221,6 +232,7 @@ object FramePreprocessor {
             fitW = fitW,
             fitH = fitH,
             matrix = matrix,
+            region = region,
         )
     }
 
@@ -233,6 +245,7 @@ object FramePreprocessor {
         fitW: Int,
         fitH: Int,
         matrix: YuvMatrix,
+        region: PoseCrop? = null,
     ) {
         if (fitW <= 0 || fitH <= 0) return
         require(offsetX >= 0 && offsetY >= 0 && offsetX + fitW <= dstRowStridePixels) {
@@ -246,10 +259,15 @@ object FramePreprocessor {
         val hasCrop = crop != null && crop.width() > 0 && crop.height() > 0 &&
             crop.left >= 0 && crop.top >= 0 &&
             crop.right <= image.width && crop.bottom <= image.height
-        val cropLeft = if (hasCrop) crop!!.left else 0
-        val cropTop = if (hasCrop) crop!!.top else 0
-        val srcW = if (hasCrop) crop!!.width() else image.width
-        val srcH = if (hasCrop) crop!!.height() else image.height
+        val visibleW = if (hasCrop) crop.width() else image.width
+        val visibleH = if (hasCrop) crop.height() else image.height
+        val cropLeft = (if (hasCrop) crop.left else 0) + (region?.left ?: 0)
+        val cropTop = (if (hasCrop) crop.top else 0) + (region?.top ?: 0)
+        val srcW = region?.width ?: visibleW
+        val srcH = region?.height ?: visibleH
+        if (region != null) {
+            require(region.left in 0..(visibleW-srcW) && region.top in 0..(visibleH-srcH) && srcW > 0 && srcH > 0)
+        }
 
         val kr = matrix.kr
         val kb = matrix.kb

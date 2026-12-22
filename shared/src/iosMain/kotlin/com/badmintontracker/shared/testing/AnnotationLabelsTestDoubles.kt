@@ -4,6 +4,7 @@ import com.badmintontracker.shared.model.AnnotationLabel
 import com.badmintontracker.shared.model.LabelColor
 import com.badmintontracker.shared.model.LabelUsage
 import com.badmintontracker.shared.repo.AnnotationLabelsRepository
+import com.badmintontracker.shared.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -69,11 +70,11 @@ private class InMemoryAnnotationLabelsRepository(
 
     /** The one mutator worth making real: cheap, and a test scoping a label
      *  onto or off the board is a plausible thing to want to assert on. */
-    override suspend fun setUsage(id: String, usage: LabelUsage): Result<Unit> = runCatching {
+    override suspend fun setUsage(id: String, usage: LabelUsage): Result<Unit> = runSuspendCatching {
         state.value = state.value.map { if (it.id == id) it.copy(usage = usage.key) else it }
     }
 
-    override suspend fun delete(id: String): Result<Unit> = runCatching {
+    override suspend fun delete(id: String): Result<Unit> = runSuspendCatching {
         state.value = state.value.filterNot { it.id == id }
     }
 }

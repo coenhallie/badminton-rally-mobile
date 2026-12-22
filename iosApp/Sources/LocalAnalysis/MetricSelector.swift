@@ -42,12 +42,12 @@ struct MetricSelector: View {
 
             HStack {
                 Text("Estimated time")
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textTertiary)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textTertiary)
                 Spacer()
                 Text(selected.isEmpty ? "Nothing selected" : total.describe())
-                    .shuttlType(ShuttlType.titleLarge)
-                    .foregroundStyle(Shuttl.textHeading)
+                    .volleyaType(VolleyaType.titleLarge)
+                    .foregroundStyle(Volleya.textHeading)
             }
             .padding(.top, 18)
 
@@ -58,8 +58,8 @@ struct MetricSelector: View {
                  // it comes from a different PLATFORM, which is why
                  // tools/models/reports/ios-throughput-simulator.md exists.
                  : "First estimate, from a reference phone. It corrects itself after one run.")
-                .shuttlType(ShuttlType.bodySmall)
-                .foregroundStyle(Shuttl.textTertiary)
+                .volleyaType(VolleyaType.bodySmall)
+                .foregroundStyle(Volleya.textTertiary)
 
             // The estimate and the choice above it both price the on-device run.
             // The cloud's cost is someone else's GPU and its worker decides its
@@ -67,16 +67,16 @@ struct MetricSelector: View {
             // would otherwise imply a control over the cloud run that does not
             // exist.
             Text("A cloud run decides its own stages and takes as long as it takes.")
-                .shuttlType(ShuttlType.bodySmall)
-                .foregroundStyle(Shuttl.textTertiary)
+                .volleyaType(VolleyaType.bodySmall)
+                .foregroundStyle(Volleya.textTertiary)
 
             // The one line Android has no need of. iOS has no foreground
             // service, so a run stops when the app does; saying it here, next to
             // the number that says how long it will take, is the only place a
             // coach can act on it.
-            Text("An on-device run needs Shuttl open and the phone unlocked. It pauses if you leave.")
-                .shuttlType(ShuttlType.bodySmall)
-                .foregroundStyle(Shuttl.textTertiary)
+            Text("An on-device run needs Volleya open and the phone unlocked. It pauses if you leave.")
+                .volleyaType(VolleyaType.bodySmall)
+                .foregroundStyle(Volleya.textTertiary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -91,11 +91,11 @@ struct MetricSelector: View {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(metric.title)
-                        .shuttlType(ShuttlType.titleLarge)
-                        .foregroundStyle(Shuttl.textHeading)
+                        .volleyaType(VolleyaType.titleLarge)
+                        .foregroundStyle(Volleya.textHeading)
                     Text(metric.detail(marginalSeconds: marginal, isSelected: isOn))
-                        .shuttlType(ShuttlType.bodySmall)
-                        .foregroundStyle(Shuttl.textTertiary)
+                        .volleyaType(VolleyaType.bodySmall)
+                        .foregroundStyle(Volleya.textTertiary)
                         .multilineTextAlignment(.leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -104,10 +104,10 @@ struct MetricSelector: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Shuttl.bgSecondary, in: RoundedRectangle(cornerRadius: ShuttlRadius.large))
+            .background(Volleya.bgSecondary, in: RoundedRectangle(cornerRadius: VolleyaRadius.large))
             .overlay(
-                RoundedRectangle(cornerRadius: ShuttlRadius.large)
-                    .stroke(isOn ? Shuttl.accent : Shuttl.border, lineWidth: 1)
+                RoundedRectangle(cornerRadius: VolleyaRadius.large)
+                    .stroke(isOn ? Volleya.accent : Volleya.border, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -117,12 +117,12 @@ struct MetricSelector: View {
     private func mark(isOn: Bool) -> some View {
         ZStack {
             Circle()
-                .fill(isOn ? Shuttl.accent : Shuttl.bgSecondary)
-                .overlay(Circle().stroke(isOn ? Color.clear : Shuttl.border, lineWidth: 1))
+                .fill(isOn ? Volleya.accent : Volleya.bgSecondary)
+                .overlay(Circle().stroke(isOn ? Color.clear : Volleya.border, lineWidth: 1))
             if isOn {
                 Image(systemName: "checkmark")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Shuttl.onAccent)
+                    .foregroundStyle(Volleya.onAccent)
             }
         }
         .frame(width: 22, height: 22)

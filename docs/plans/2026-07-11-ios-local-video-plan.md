@@ -18,7 +18,7 @@
 - Exact user-facing copy (byte-for-byte): size cap **"Video is larger than 1GB. Please use a shorter recording."**; playback error **"Couldn't play this video. The file may have been moved or deleted."**; storage note **"Annotations are saved on this phone and are removed if you remove the video from the app."**; menu items **"Record video"**, **"Import video"**, **"Remove from app"**; section header **"On this phone"**; empty state **"No matches yet. Record one with the + button above."**; delete dialog title **"Delete annotation?"**.
 - Size cap constant: `1_073_741_824` bytes (1 GB).
 - iOS files: `Documents/LocalVideos/<uuid>.mp4`; the entry `uri` field stores the path **relative to Documents** (e.g. `LocalVideos/<uuid>.mp4`), never absolute.
-- Recording display name pattern: `shuttl_<epochMillis>.mp4`; recordings are ALSO saved to the Photos library (failure non-fatal).
+- Recording display name pattern: `volleya_<epochMillis>.mp4`; recordings are ALSO saved to the Photos library (failure non-fatal).
 - Version bump happens ONLY in the final task: `Config/Version.xcconfig` → `MARKETING_VERSION = 0.3.0`, `CURRENT_PROJECT_VERSION = 10`.
 - ENVIRONMENT: prefix every xcodebuild/iOS-link Gradle command with `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`; run `xattr -cr iosApp` before each xcodebuild; simulator device `export DEVICE="iPhone 17 Pro"`; test command: `xcodebuild test -project iosApp/iosApp.xcodeproj -scheme iosApp -destination "platform=iOS Simulator,name=$DEVICE" -derivedDataPath iosApp/build/DerivedData CODE_SIGNING_ALLOWED=NO`. Install/launch: `xcrun simctl install booted iosApp/build/DerivedData/Build/Products/Debug-iphonesimulator/iosApp.app && xcrun simctl launch booted com.badmintontracker.ios`. After adding/removing Swift files run `cd iosApp && xcodegen generate && cd ..` and commit the regenerated `iosApp/iosApp.xcodeproj`.
 - Commit hygiene: stage only the files each task names.
@@ -434,7 +434,7 @@ final class LocalVideoIntake {
 
     /// tempURL: file handed over by the picker/camera (consumed by this call).
     /// suggestedName: picker-provided name; recordings pass nil and get the
-    /// shuttl_<epochMillis>.mp4 pattern. isRecording additionally saves to Photos.
+    /// volleya_<epochMillis>.mp4 pattern. isRecording additionally saves to Photos.
     func add(tempURL: URL, suggestedName: String?, isRecording: Bool) async {
         error = nil
         let sizeBytes = (try? FileManager.default
@@ -446,7 +446,7 @@ final class LocalVideoIntake {
         }
 
         let epochMs = Int64(Date().timeIntervalSince1970 * 1000)
-        let displayName = suggestedName ?? "shuttl_\(epochMs).mp4"
+        let displayName = suggestedName ?? "volleya_\(epochMs).mp4"
 
         if isRecording {
             await saveToPhotos(tempURL) // best-effort; in-app copy is authoritative
@@ -532,16 +532,16 @@ git commit -m "feat(ios): local video file store, intake logic, and 1GB cap with
 - Modify: `iosApp/project.yml` (Info.plist usage strings)
 
 **Interfaces:**
-- Consumes: `LocalVideoIntake` (Task 3), `rally.localVideos.entries` (Task 2), `Shuttl` theme + `ErrorBanner` (existing), `LocalVideoLogic.formatDuration(ms:)`, `formatMatchDate(millis:)` (existing, pinned locale).
+- Consumes: `LocalVideoIntake` (Task 3), `rally.localVideos.entries` (Task 2), `Volleya` theme + `ErrorBanner` (existing), `LocalVideoLogic.formatDuration(ms:)`, `formatMatchDate(millis:)` (existing, pinned locale).
 - Produces: `VideoPicker(onPicked: (URL, String?) -> Void)` SwiftUI representable; `CameraRecorder(onRecorded: (URL) -> Void)` representable; `LocalThumbnails` (`@MainActor @Observable`, `image(for entry:) -> UIImage?` + `load(for entry:) async`); `LocalVideoRowView`; `LocalPlayerRoute: Hashable` navigation value. Task 5 consumes `LocalPlayerRoute`.
 
 - [ ] **Step 1: Info.plist usage strings**
 
 In `iosApp/project.yml`, add to `targets.iosApp.info.properties`:
 ```yaml
-        NSCameraUsageDescription: Shuttl uses the camera to record match videos.
-        NSMicrophoneUsageDescription: Shuttl records audio with your match videos.
-        NSPhotoLibraryAddUsageDescription: Shuttl saves your recordings to the Photos library.
+        NSCameraUsageDescription: Volleya uses the camera to record match videos.
+        NSMicrophoneUsageDescription: Volleya records audio with your match videos.
+        NSPhotoLibraryAddUsageDescription: Volleya saves your recordings to the Photos library.
 ```
 
 - [ ] **Step 2: Implement the two representables**
@@ -700,7 +700,7 @@ struct LocalVideoRowView: View {
                     if let image = thumbnails.images[entry.id] {
                         Image(uiImage: image).resizable().aspectRatio(contentMode: .fill)
                     } else {
-                        Shuttl.bgTertiary
+                        Volleya.bgTertiary
                     }
                 }
                 .frame(width: 96, height: 54)
@@ -710,12 +710,12 @@ struct LocalVideoRowView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(entry.displayName)
                         .font(.body.weight(.medium))
-                        .foregroundStyle(Shuttl.text)
+                        .foregroundStyle(Volleya.text)
                         .lineLimit(1)
                     Text(subtitle)
                         .font(.system(size: 11, weight: .medium))
                         .kerning(0.55)
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .foregroundStyle(Volleya.textSecondary)
                 }
                 Spacer()
                 Menu {
@@ -799,14 +799,14 @@ Modify `iosApp/Sources/ClipList/ClipListView.swift`:
                             intake?.remove(entry: entry)
                         }
                     }
-                } header: { Shuttl.sectionLabel("On this phone") }
+                } header: { Volleya.sectionLabel("On this phone") }
             }
 ```
 6. Update the empty state: the condition gains `localEntries.isEmpty` and the copy becomes Android's full string:
 ```swift
             if localEntries.isEmpty && model.owned.isEmpty && model.shared.isEmpty && !model.isRefreshing {
                 Text("No matches yet. Record one with the + button above.")
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .foregroundStyle(Volleya.textSecondary)
             }
 ```
 7. Register the local-player destination next to the existing String one (Task 5 provides the real view; until then add a placeholder at the bottom of this file, which Task 5 deletes):
@@ -850,7 +850,7 @@ git commit -m "feat(ios): record/import intake and On-this-phone library section
 - Test: `iosApp/Tests/FrameStepMathTests.swift`
 
 **Interfaces:**
-- Consumes: `LocalPlayerRoute` navigation (Task 4), `rally.localVideos.get(id:)`, `rally.localAnnotations` (`byVideoId`, `add(videoId:timestampSeconds:body:kind:)`, `delete(videoId:annotationId:)`), `LocalVideoFiles.resolve(relativePath:)` (Task 3), existing `AddAnnotationSheet` (callback `(AnnotationKind?, String) -> Void`), `KindBadge`, `formatTimestamp(_:)`, `Shuttl` theme, `ErrorBanner`, `PrimaryButtonStyle`.
+- Consumes: `LocalPlayerRoute` navigation (Task 4), `rally.localVideos.get(id:)`, `rally.localAnnotations` (`byVideoId`, `add(videoId:timestampSeconds:body:kind:)`, `delete(videoId:annotationId:)`), `LocalVideoFiles.resolve(relativePath:)` (Task 3), existing `AddAnnotationSheet` (callback `(AnnotationKind?, String) -> Void`), `KindBadge`, `formatTimestamp(_:)`, `Volleya` theme, `ErrorBanner`, `PrimaryButtonStyle`.
 - Produces: `FrameStepMath.targetSeconds(currentSeconds:fps:delta:durationSeconds:) -> Double`; final `LocalPlayerView(rally:entryId:)`.
 
 - [ ] **Step 1: Write the failing FrameStepMath tests**
@@ -1100,11 +1100,11 @@ private struct HoldButton: View {
     var body: some View {
         Text(text)
             .font(.body.weight(.semibold))
-            .foregroundStyle(Shuttl.text)
+            .foregroundStyle(Volleya.text)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
-            .background(pressed ? Shuttl.bgSecondary : Shuttl.bgTertiary)
-            .overlay(Rectangle().stroke(Shuttl.borderSecondary, lineWidth: 1))
+            .background(pressed ? Volleya.bgSecondary : Volleya.bgTertiary)
+            .overlay(Rectangle().stroke(Volleya.borderSecondary, lineWidth: 1))
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in
@@ -1196,7 +1196,7 @@ struct LocalPlayerView: View {
                 }
                 Text("Annotations are saved on this phone and are removed if you remove the video from the app.")
                     .font(.footnote)
-                    .foregroundStyle(Shuttl.textTertiary)
+                    .foregroundStyle(Volleya.textTertiary)
             }
             .listStyle(.plain)
         }
@@ -1237,14 +1237,14 @@ struct LocalPlayerView: View {
         HStack(spacing: 12) {
             Text(formatTimestamp(annotation.timestampSeconds))
                 .font(.footnote.monospacedDigit())
-                .foregroundStyle(Shuttl.textSecondary)
+                .foregroundStyle(Volleya.textSecondary)
             if let kind = annotation.kind {
                 KindBadge(kind: kind)
             }
             if !annotation.body.isEmpty {
                 Text(annotation.body)
                     .font(.subheadline)
-                    .foregroundStyle(Shuttl.text)
+                    .foregroundStyle(Volleya.text)
             }
             Spacer()
             Button {

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The tile the "S." mark sits on: ShuttlPalette.textHeading light / bg dark,
-     the same near-black as the SHUTTL. wordmark's ink. -->
+<!-- The tile the "S." mark sits on: VolleyaPalette.textHeading light / bg dark,
+     the same near-black as the Volleya wordmark's ink. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <solid android:color="#0B0C0D"/>

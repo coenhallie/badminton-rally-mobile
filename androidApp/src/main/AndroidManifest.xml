@@ -19,6 +19,13 @@
          ("Sep 20, 14:30 - Amsterdam"). Refusing it costs nothing but the town. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
 
+    <!-- API 26-28 require WRITE_EXTERNAL_STORAGE to insert a recording target
+         into MediaStore.Video.Media.EXTERNAL_CONTENT_URI. Scoped storage on
+         API 29+ grants write access to app-owned MediaStore rows without it. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28"/>
+
     <!-- allowBackup is off deliberately: shared_prefs/rally.xml holds the Supabase
          session (access + refresh token), and cloud backup / device-to-device transfer
          would copy a live refresh token off the device. Nothing else in that file
@@ -36,6 +43,8 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
+        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true">
 
         <activity

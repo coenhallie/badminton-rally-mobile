@@ -3,6 +3,7 @@ package com.badmintontracker.android.cliplist
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,6 +44,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,42 +56,68 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import com.badmintontracker.android.home.MatchesEmptyState
 import com.badmintontracker.android.localvideo.MatchDetailsSheet
-import com.badmintontracker.android.players.AddPlayer
 import com.badmintontracker.android.match.MatchPageGutter
+import com.badmintontracker.android.players.AddPlayer
+import com.badmintontracker.android.players.PlayerHistoryTotals
+import com.badmintontracker.android.players.PlayerTabTopInset
+import com.badmintontracker.android.runSuspendCatching
 import com.badmintontracker.android.share.ShareSheet
 import com.badmintontracker.android.ui.components.ConfirmDialog
-import com.badmintontracker.android.ui.components.ShuttlEmptyState
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.components.CourtsideMatchGlyph
+import com.badmintontracker.android.ui.components.VolleyaEmptyState
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
+import com.badmintontracker.android.ui.theme.VolleyaTheme
+import com.badmintontracker.android.ui.theme.VolleyaTypeExtras
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
 import com.badmintontracker.shared.localvideo.canEditLocalVideoDetails
-import com.badmintontracker.shared.matchlist.rallyRowMeta
 import com.badmintontracker.shared.matchlist.MatchAction
 import com.badmintontracker.shared.matchlist.MatchConfirmation
 import com.badmintontracker.shared.matchlist.MatchDelete
+import com.badmintontracker.shared.matchlist.MatchList
 import com.badmintontracker.shared.matchlist.MatchListCopy
 import com.badmintontracker.shared.matchlist.MatchListFilter
-import com.badmintontracker.shared.matchlist.MatchListSort
-import com.badmintontracker.shared.matchlist.MatchList
 import com.badmintontracker.shared.matchlist.MatchListItem
+import com.badmintontracker.shared.matchlist.MatchListSort
+import com.badmintontracker.shared.matchlist.effectiveFilter
+import com.badmintontracker.shared.matchlist.effectiveSort
+import com.badmintontracker.shared.matchlist.passes
+import com.badmintontracker.shared.matchlist.rallyRowMeta
+import com.badmintontracker.shared.matchlist.showsFilters
+import com.badmintontracker.shared.matchlist.sortMatches
+import com.badmintontracker.shared.matchpage.MatchPageSection
+import com.badmintontracker.shared.matchpage.matchPageSections
+import com.badmintontracker.shared.model.RallyClip
 import com.badmintontracker.shared.players.PlayersCopy
 import com.badmintontracker.shared.players.PlayersTarget
 import com.badmintontracker.shared.players.endsDraft
 import com.badmintontracker.shared.players.forPlayer
 import com.badmintontracker.shared.players.matchPlayers
+import com.badmintontracker.shared.players.playerSummary
 import com.badmintontracker.shared.players.playersTarget
-import com.badmintontracker.shared.matchlist.effectiveFilter
-import com.badmintontracker.shared.matchlist.effectiveSort
-import com.badmintontracker.shared.matchlist.passes
-import com.badmintontracker.shared.matchlist.showsFilters
-import com.badmintontracker.shared.matchlist.sortMatches
-import com.badmintontracker.shared.model.RallyClip
 import com.badmintontracker.shared.repo.MediaRepository
 import com.badmintontracker.shared.repo.SharesRepository
-import kotlinx.datetime.Instant
+import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
+
+/**
+ * Quick-jump pill order for a player's match history row: Analysis, Rallies,
+ * Points, Video (MATCH). Filtered to the sections the match actually holds.
+ * Mirrors iOS `PlayerHistoryRow`.
+ */
+internal fun playerHistorySectionPills(sections: List<MatchPageSection>): List<MatchPageSection> =
+    PLAYER_HISTORY_SECTION_ORDER.filter { it in sections }
+
+private val PLAYER_HISTORY_SECTION_ORDER = listOf(
+    MatchPageSection.ANALYSIS,
+    MatchPageSection.RALLIES,
+    MatchPageSection.POINTS,
+    MatchPageSection.MATCH,
+)
 
 /**
  * The match list: one row per match, wherever its video is, with
@@ -124,6 +157,8 @@ fun ClipListScreen(
     playerId: String? = null,
     /** Empty-state body copy when [playerId] is set and has no matches yet. */
     emptyBody: String = PlayersCopy.MATCHES_EMPTY_BODY,
+    /** Optional section-aware opener for player history quick-jump pills. */
+    onOpenMatchSection: ((MatchListItem, MatchPageSection?) -> Unit)? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     var sheetVideoId by remember { mutableStateOf<String?>(null) }
@@ -160,6 +195,7 @@ fun ClipListScreen(
     val listed = remember(state.matchList, playerId) { listedMatches(state.matchList, playerId) }
     val mine = listed.mine
     val shared = listed.shared
+    val showChips = showsFilters(mine.size)
     // Review focus 5: a filter whose chips have gone would go on hiding
     // matches with nothing on screen to undo it. Reset on the chips going
     // away, not on their being absent: the first frame draws the view model's
@@ -168,7 +204,7 @@ fun ClipListScreen(
     // already stops a filter applying while its chips are hidden; this makes
     // the choice itself forget once they go. The sort sits in the same row
     // and goes with it, on the same rule.
-    val chipsShown by rememberUpdatedState(showsFilters(mine.size))
+    val chipsShown by rememberUpdatedState(showChips)
     LaunchedEffect(Unit) {
         var wereShown = false
         snapshotFlow { chipsShown }.collect { shown ->
@@ -186,6 +222,9 @@ fun ClipListScreen(
     }
     val sharedVisible = remember(shared, appliedSort) {
         sortMatches(shared, appliedSort)
+    }
+    val playerSummaryValue = remember(state.matchList, playerId) {
+        playerId?.let { playerSummary(state.matchList, it) }
     }
 
     // The list's error message and a failed run's result dialog are not drawn
@@ -240,26 +279,46 @@ fun ClipListScreen(
         }
     }
 
-    fun LazyListScope.rows(items: List<MatchListItem>) {
+    fun openSection(item: MatchListItem, section: MatchPageSection?) {
+        if (onOpenMatchSection != null) {
+            onOpenMatchSection(item, section)
+        } else {
+            onOpenMatch(item)
+        }
+    }
+
+    fun LazyListScope.rows(items: List<MatchListItem>, asPlayerHistory: Boolean) {
         items(items, key = { it.key }) { item ->
             val swipe = swipeFor(item)
-            MatchListRow(
-                item = item,
-                media = media,
-                onClick = { onOpenMatch(item) },
-                onAction = { act(item) },
-                menu = menuFor(item),
-                swipeLabel = swipe?.label,
-                refreshGeneration = state.refreshGeneration,
-                onSwiped = {
-                    when (swipe) {
-                        Swipe.CHOOSE -> choiceKey = item.key
-                        Swipe.DELETE, Swipe.LEAVE -> deleteKey = item.key
-                        Swipe.REMOVE -> removeKey = item.key
-                        null -> Unit
-                    }
-                },
-            )
+            val onSwipeTrigger = {
+                when (swipe) {
+                    Swipe.CHOOSE -> choiceKey = item.key
+                    Swipe.DELETE, Swipe.LEAVE -> deleteKey = item.key
+                    Swipe.REMOVE -> removeKey = item.key
+                    null -> Unit
+                }
+            }
+            if (asPlayerHistory) {
+                PlayerHistoryRow(
+                    item = item,
+                    menu = menuFor(item),
+                    onOpen = { section -> openSection(item, section) },
+                    onAction = { act(item) },
+                    swipeLabel = swipe?.label,
+                    onSwiped = onSwipeTrigger,
+                )
+            } else {
+                MatchListRow(
+                    item = item,
+                    media = media,
+                    onClick = { onOpenMatch(item) },
+                    onAction = { act(item) },
+                    menu = menuFor(item),
+                    swipeLabel = swipe?.label,
+                    refreshGeneration = state.refreshGeneration,
+                    onSwiped = onSwipeTrigger,
+                )
+            }
         }
     }
 
@@ -283,17 +342,20 @@ fun ClipListScreen(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                 ) {
                     if (playerId == null) {
-                        MatchesEmptyState(isPaused = heroPaused)
+                        MatchesEmptyState(
+                            isPaused = heroPaused,
+                            modifier = Modifier.padding(bottom = contentPadding.calculateBottomPadding()),
+                        )
                     } else {
                         // Not the hero: it welcomes a coach with no matches at
                         // all, and this is one player with none yet.
-                        ShuttlEmptyState(
-                            icon = ShuttlIcons.Trophy,
+                        VolleyaEmptyState(
+                            icon = VolleyaIcons.Trophy,
                             title = PlayersCopy.NO_MATCHES_YET,
                             body = emptyBody,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 48.dp, bottom = contentPadding.calculateBottomPadding()),
+                                .courtsideContentWidth()
+                                .padding(top = PlayerTabTopInset, bottom = contentPadding.calculateBottomPadding()),
                         )
                     }
                 }
@@ -306,22 +368,48 @@ fun ClipListScreen(
                     // draw. "Shared with me" carries its own label padding, so
                     // the gap above it is the label's plus this spacing.
                     contentPadding = PaddingValues(
-                        top = DrawerList.listTopInset,
-                        bottom = DrawerList.sideMargin + contentPadding.calculateBottomPadding(),
+                        top = if (playerId == null) DrawerList.listTopInset else PlayerTabTopInset,
+                        bottom = contentPadding.calculateBottomPadding(),
                     ),
                     verticalArrangement = Arrangement.spacedBy(DrawerList.rowGap),
                 ) {
-                    item(key = "filters") {
-                        MatchFilterRow(
-                            showChips = showsFilters(mine.size),
-                            selected = applied,
-                            onSelect = { filter = it },
-                            sort = appliedSort,
-                            onSort = { sort = it },
-                            onLegend = { legendOpen = true },
-                        )
+                    if (playerId != null && playerSummaryValue != null && mine.isNotEmpty()) {
+                        item(key = "player-history-totals") {
+                            PlayerHistoryTotals(
+                                summary = playerSummaryValue,
+                                modifier = Modifier
+                                    .courtsideContentWidth()
+                                    .padding(horizontal = DrawerList.sideMargin)
+                                    .padding(bottom = 4.dp),
+                            )
+                        }
                     }
-                    rows(visible)
+                    if (playerId != null && !showChips && mine.isNotEmpty()) {
+                        item(key = "match-history-heading") {
+                            Text(
+                                text = "Match history",
+                                style = VolleyaTypeExtras.sectionTitle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier
+                                    .courtsideContentWidth()
+                                    .padding(horizontal = DrawerList.sideMargin)
+                                    .padding(vertical = VolleyaSpacing.textGap)
+                                    .semantics { heading() },
+                            )
+                        }
+                    } else if (mine.isNotEmpty() || shared.isNotEmpty()) {
+                        item(key = "filters") {
+                            MatchFilterRow(
+                                showChips = showChips,
+                                selected = applied,
+                                onSelect = { filter = it },
+                                sort = appliedSort,
+                                onSort = { sort = it },
+                                onLegend = { legendOpen = true },
+                            )
+                        }
+                    }
+                    rows(visible, asPlayerHistory = playerId != null)
                     if (visible.isEmpty() && mine.isNotEmpty()) {
                         item(key = "filter-empty") {
                             Text(
@@ -329,7 +417,9 @@ fun ClipListScreen(
                                        else MatchListCopy.EMPTY_NOT_ANALYZED,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = DrawerList.sideMargin, vertical = 12.dp),
+                                modifier = Modifier
+                                    .courtsideContentWidth()
+                                    .padding(horizontal = DrawerList.sideMargin, vertical = 12.dp),
                             )
                         }
                     }
@@ -339,7 +429,7 @@ fun ClipListScreen(
                         // matches, and a shared one is neither on this phone
                         // nor waiting on this coach to analyze it. Sorted,
                         // though: the order is the whole list's.
-                        rows(sharedVisible)
+                        rows(sharedVisible, asPlayerHistory = false)
                     }
                 }
             }
@@ -412,6 +502,160 @@ fun ClipListScreen(
             onConfirm = { deleteKey = null; deleteEverywhere(item) },
             onDismiss = { deleteKey = null },
         )
+    }
+}
+
+/**
+ * Courtside player match history card: glyph, title/players/detail/notes,
+ * overflow menu, optional status line, and quick-jump section pills plus
+ * trailing primary action pill. Mirrors iOS `PlayerHistoryRow`.
+ */
+@Composable
+private fun PlayerHistoryRow(
+    item: MatchListItem,
+    menu: List<RowMenuItem>,
+    onOpen: (MatchPageSection?) -> Unit,
+    onAction: () -> Unit,
+    swipeLabel: String?,
+    onSwiped: () -> Unit,
+) {
+    val sections = remember(item) { matchPageSections(item) }
+    val sectionPills = remember(sections) { playerHistorySectionPills(sections) }
+    val actionLabel = MatchListCopy.actionLabel(item.action)
+    val menuInset = if (menu.isEmpty()) 0.dp else DrawerList.rowPaddingH
+
+    DrawerRowContainer(
+        shape = RoundedCornerShape(VolleyaRadius.medium),
+        fill = MaterialTheme.colorScheme.surfaceVariant,
+        borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+        swipeLabel = swipeLabel,
+        onSwiped = { onSwiped(); false },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = DrawerList.rowPaddingV)
+                .padding(start = DrawerList.rowPaddingH, end = DrawerList.rowPaddingH - menuInset),
+            verticalArrangement = Arrangement.spacedBy(VolleyaSpacing.rowGap),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(role = Role.Button) { onOpen(null) },
+                    horizontalArrangement = Arrangement.spacedBy(DrawerList.gap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CourtsideMatchGlyph(sections = sections)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(VolleyaSpacing.textGap),
+                    ) {
+                        MatchIdentity(item)
+                        if (item.noteCount > 0) {
+                            val noteWord = if (item.noteCount == 1) "note" else "notes"
+                            Text(
+                                text = "${item.noteCount} $noteWord",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = VolleyaTheme.extended.violet,
+                            )
+                        }
+                    }
+                }
+                if (menu.isNotEmpty()) {
+                    RowMenu(menu = menu)
+                }
+            }
+
+            item.statusText?.let { status ->
+                Text(
+                    text = status,
+                    modifier = Modifier.padding(end = menuInset),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (item.statusIsError) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+
+            if (sectionPills.isNotEmpty() || actionLabel != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(end = menuInset),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        sectionPills.forEach { section ->
+                            val tint = if (section == MatchPageSection.ANALYSIS) {
+                                VolleyaTheme.extended.violet
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                            val label = if (section == MatchPageSection.MATCH) "Video" else section.label
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clickable(role = Role.Button) { onOpen(section) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 34.dp)
+                                        .clip(CircleShape)
+                                        .background(tint.copy(alpha = 0.11f), CircleShape)
+                                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = tint,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (actionLabel != null) {
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.Button, onClick = onAction),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 34.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = actionLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -495,7 +739,7 @@ private val MONTHS = listOf(
  */
 internal fun formatDate(instant: Instant): String {
     val ldt = instant.toLocalDateTime(TimeZone.currentSystemDefault())
-    return "${MONTHS[ldt.monthNumber - 1]} ${ldt.dayOfMonth}, ${ldt.year}"
+    return "${MONTHS[ldt.month.number - 1]} ${ldt.day}, ${ldt.year}"
 }
 
 @Composable
@@ -508,7 +752,7 @@ internal fun ClipRow(
     val path = clip.thumbnailStoragePath
     val context = LocalPlatformContext.current
     val thumbUrl by produceState<String?>(initialValue = null, clip.id, path) {
-        value = runCatching { media.signedThumbnailUrl(clip) }.getOrNull()
+        value = runSuspendCatching { media.signedThumbnailUrl(clip) }.getOrNull()
     }
     val thumbRequest = remember(thumbUrl, path, context) {
         thumbUrl?.let { url ->
@@ -520,10 +764,11 @@ internal fun ClipRow(
         }
     }
 
-    val thumbShape = RoundedCornerShape(ShuttlRadius.small)
+    val largeFont = LocalDensity.current.fontScale >= 1.3f
+    val thumbShape = RoundedCornerShape(VolleyaRadius.small)
     Row(
         modifier = Modifier
-            .fillMaxWidth()
+            .courtsideContentWidth()
             .clickable(onClick = onClick)
             // The match page's gutter: its Rallies section is where this row lives.
             .padding(horizontal = MatchPageGutter, vertical = 14.dp),
@@ -533,12 +778,12 @@ internal fun ClipRow(
             modifier = Modifier
                 .size(96.dp, 54.dp)
                 .clip(thumbShape)
-                .background(ShuttlTheme.extended.bgTertiary, thumbShape)
+                .background(VolleyaTheme.extended.bgTertiary, thumbShape)
                 .border(1.dp, MaterialTheme.colorScheme.outline, thumbShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                ShuttlIcons.Video,
+                VolleyaIcons.Video,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -556,7 +801,7 @@ internal fun ClipRow(
                 clipRowTitle(clip, matchTitle),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
+                maxLines = if (largeFont) 3 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
             // "15.6s · 3 notes" through the shared line, in the match list's
@@ -566,7 +811,7 @@ internal fun ClipRow(
                     meta,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = if (largeFont) 3 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

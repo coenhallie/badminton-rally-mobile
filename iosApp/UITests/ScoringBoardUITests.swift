@@ -137,7 +137,7 @@ final class ScoringBoardUITests: XCTestCase {
         home.tap()
         home.typeText("5")
         XCTAssertTrue(
-            app.staticTexts["Adds 4 rallies for Home and 2 for Away."].waitForExistence(timeout: 5),
+            app.staticTexts["Adds 4 points for Home and 2 for Away."].waitForExistence(timeout: 5),
             "the editor did not say what saving would do"
         )
         // Held for the screenshot loop that runs beside this test.
@@ -145,7 +145,7 @@ final class ScoringBoardUITests: XCTestCase {
         app.buttons["Save"].firstMatch.tap()
 
         XCTAssertTrue(
-            app.staticTexts["Point 7: 5-2"].waitForExistence(timeout: 5),
+            app.staticTexts["Score correction · 5-2"].waitForExistence(timeout: 5),
             "the board did not take the edited score"
         )
         Thread.sleep(forTimeInterval: 2)

@@ -2,6 +2,7 @@ package com.badmintontracker.android.localvideo.court
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.badmintontracker.android.BuildConfig
 import com.badmintontracker.analysis.court.CourtFinder
 import com.badmintontracker.analysis.court.CourtFinding
 import com.badmintontracker.analysis.court.RgbImage
@@ -80,10 +81,14 @@ object LogcatCourtFinderLog : CourtFinderLog {
     private const val TAG = "CourtFinder"
 
     override fun answered(call: String, finding: CourtFinding) {
-        Log.i(TAG, "$call: reason=${finding.reason} residualPx=${finding.residualPx} millis=${finding.millis}")
+        if (BuildConfig.DEBUG) {
+            Log.i(TAG, "$call: reason=${finding.reason} residualPx=${finding.residualPx} millis=${finding.millis}")
+        }
     }
 
     override fun failed(call: String, error: Throwable) {
-        Log.w(TAG, "$call threw; falling back to manual marking", error)
+        if (BuildConfig.DEBUG) {
+            Log.w(TAG, "$call threw; falling back to manual marking", error)
+        }
     }
 }

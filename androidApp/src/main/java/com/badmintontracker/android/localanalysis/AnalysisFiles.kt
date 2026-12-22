@@ -105,11 +105,13 @@ object AnalysisFiles {
                 .getOrNull()
                 ?.takeIf { it.isNotEmpty() }
             if (legacyOwner == null) {
-                runCatching {
-                    baseDir.mkdirs()
+                val claimed = runCatching {
+                    if (!baseDir.isDirectory && !baseDir.mkdirs()) {
+                        error("could not create account root directory")
+                    }
                     marker.writeTextAtomically(uid)
-                }
-                return baseDir
+                }.isSuccess
+                return if (claimed) baseDir else null
             }
             if (legacyOwner == uid) return baseDir
             return resolveContainedChild(File(baseDir, "users"), uid)

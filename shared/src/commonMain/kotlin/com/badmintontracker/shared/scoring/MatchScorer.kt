@@ -59,8 +59,11 @@ class MatchScorer(
      * An ordinal rather than "the last point", because a comment written at the
      * interval belongs to a rally three points ago.
      */
-    fun tagPoint(ordinal: Int, tags: List<PointTag>, comment: String?) =
+    fun tagPoint(ordinal: Int, tags: List<PointTag>, comment: String?) {
+        val point = state()?.points?.getOrNull(ordinal) ?: return
+        if (point.correctionId != null) return
         edit { it.tagPoint(ordinal, tags, comment) }
+    }
 
     /**
      * One tap on a label with no rally to put it on: a moment of its own, now.
@@ -112,9 +115,9 @@ class MatchScorer(
         // Cut at the rally the board shows rather than the log's last point: a
         // log from elsewhere can run past the end of the match, and the fold
         // ignores what is past it, so that point is not the one being named.
-        val after = log.events.dropPointsFrom(last.ordinal)
+        val after = log.events.undoPointAt(last.ordinal)
         repo.replaceEvents(scoreLogId, after)
-        return UndoneRally(last.wonBy, last.scoreAfter, before = log.events, after = after)
+        return UndoneRally(last.wonBy, last.scoreAfter, before = log.events, after = after, isCorrection = last.correctionId != null)
     }
 
     /**
@@ -227,6 +230,7 @@ data class UndoneRally(
     val scoreAfter: SideScore,
     val before: List<ScoreEvent>,
     val after: List<ScoreEvent>,
+    val isCorrection: Boolean = false,
 )
 
 /**
@@ -234,4 +238,4 @@ data class UndoneRally(
  * thing. [players] names a side a profile holds; see [sideName].
  */
 fun ScoreLog.undoneNotice(undone: UndoneRally, players: List<Player>): String =
-    "Point to ${sideName(undone.side, players)} undone"
+    if (undone.isCorrection) "Score correction undone" else "Point to ${sideName(undone.side, players)} undone"

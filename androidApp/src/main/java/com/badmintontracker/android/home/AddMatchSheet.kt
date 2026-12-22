@@ -8,16 +8,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.components.CourtsideGlyph
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.home.HomeCopy
 
 /**
  * The three ways a match starts, behind the "Add match" button: each with
- * its glyph and the one line that tells it from the other two.
+ * its Courtside glyph, detail line, and trailing chevron.
  *
  * Mirrors iosApp's AddMatchSheet.swift. The actions are unchanged from the
  * three item menu this replaces; only the way in is different.
@@ -33,8 +36,8 @@ fun AddMatchSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        // Pinned to the token that matches iOS's Shuttl.bgSecondary rather
-        // than left to M3's surfaceContainerLow. ShuttlColors.kt now sets that
+        // Pinned to the token that matches iOS's Volleya.bgSecondary rather
+        // than left to M3's surfaceContainerLow. VolleyaColors.kt now sets that
         // role to the same value, but a sheet's colour is a design decision
         // worth stating at the sheet, not an accident of a role's default.
         // (The scrim is left
@@ -50,32 +53,51 @@ fun AddMatchSheet(
                 .navigationBarsPadding()
                 .padding(bottom = 24.dp),
         ) {
-            Row_(ShuttlIcons.CirclePlus, HomeCopy.ADD_NEW_MATCH, HomeCopy.ADD_NEW_MATCH_DETAIL, onNewMatch)
+            Row_(
+                icon = VolleyaIcons.CirclePlus,
+                tint = MaterialTheme.colorScheme.primary,
+                title = HomeCopy.ADD_NEW_MATCH,
+                detail = HomeCopy.ADD_NEW_MATCH_DETAIL,
+                onClick = onNewMatch,
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row_(ShuttlIcons.Video, HomeCopy.ADD_RECORD_VIDEO, HomeCopy.ADD_RECORD_VIDEO_DETAIL, onRecord)
+            Row_(
+                icon = VolleyaIcons.Video,
+                tint = VolleyaTheme.extended.violet,
+                title = HomeCopy.ADD_RECORD_VIDEO,
+                detail = HomeCopy.ADD_RECORD_VIDEO_DETAIL,
+                onClick = onRecord,
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row_(ShuttlIcons.Download, HomeCopy.ADD_IMPORT_VIDEO, HomeCopy.ADD_IMPORT_VIDEO_DETAIL, onImport)
+            Row_(
+                icon = VolleyaIcons.Download,
+                tint = MaterialTheme.colorScheme.primary,
+                title = HomeCopy.ADD_IMPORT_VIDEO,
+                detail = HomeCopy.ADD_IMPORT_VIDEO_DETAIL,
+                onClick = onImport,
+            )
         }
     }
 }
 
 @Composable
-private fun Row_(icon: ImageVector, title: String, detail: String, onClick: () -> Unit) {
+private fun Row_(
+    icon: ImageVector,
+    tint: Color,
+    title: String,
+    detail: String,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 14.dp),
+            .padding(horizontal = VolleyaSpacing.page, vertical = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = ShuttlTheme.extended.accentDark,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
+        CourtsideGlyph(icon = icon, tint = tint)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
@@ -87,5 +109,11 @@ private fun Row_(icon: ImageVector, title: String, detail: String, onClick: () -
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        Icon(
+            imageVector = VolleyaIcons.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(14.dp),
+        )
     }
 }

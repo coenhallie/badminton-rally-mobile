@@ -110,28 +110,29 @@ struct MatchDetailsSheet: View {
                             draft: $draft, players: roster, onAddPlayer: onAddPlayer, uploading: !playersEditable
                         )
                         if detailsEditable {
-                            ShuttlTextField("Match name", text: $title, maxLength: titleCap)
-                            ShuttlTextField("Description", text: $description, maxLength: descriptionCap, minLines: 3)
+                            VolleyaTextField("Match name", text: $title, maxLength: titleCap)
+                            VolleyaTextField("Description", text: $description, maxLength: descriptionCap, minLines: 3)
                                 .focused($descriptionFocused)
                                 .revealedAboveKeyboard(focused: descriptionFocused, in: proxy)
                         }
                         if let problem {
                             Text(problem)
-                                .shuttlType(ShuttlType.bodySmall)
-                                .foregroundStyle(Shuttl.error)
+                                .volleyaType(VolleyaType.bodySmall)
+                                .foregroundStyle(Volleya.error)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .padding(.horizontal, ShuttlGutter.page)
+                    .courtsidePanel()
+                    .padding(.horizontal, VolleyaGutter.page)
                     .padding(.top, 8)
                     .padding(.bottom, 24)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(Shuttl.bgDialog)
+            .background(Courtside.enabled ? Courtside.canvas : Volleya.bgDialog)
             .navigationTitle("Match details")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Shuttl.bgDialog, for: .navigationBar)
+            .toolbarBackground(Volleya.bgDialog, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(autoOpened ? "Skip" : "Cancel") { dismiss() }
@@ -146,6 +147,6 @@ struct MatchDetailsSheet: View {
                 }
             }
         }
-        .presentationBackground(Shuttl.bgDialog)
+        .presentationBackground(Volleya.bgDialog)
     }
 }

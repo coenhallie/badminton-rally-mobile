@@ -6,7 +6,7 @@
 
 **Architecture:** Stage 0 measures: the worker's real loop runs locally per corpus video, a JVM scorer reads its pose file through the phone's real selection and scores both sides against audited references. Stage 1 adds a zoom pass to the worker (follow a small player, re-find a lost one by searching its half of the court), plus filter changes kept only on evidence. Stage 2 (conditional) replaces the phone's per-frame pick with a per-side path.
 
-**Tech Stack:** Python 3 + ultralytics + OpenCV (badminton-tracker `backend/`), Kotlin Multiplatform JVM tests (`:analysis`), the local corpus at `~/shuttl-corpus/`.
+**Tech Stack:** Python 3 + ultralytics + OpenCV (badminton-tracker `backend/`), Kotlin Multiplatform JVM tests (`:analysis`), the local corpus at `~/volleya-corpus/`.
 
 **Spec:** `docs/plans/2026-09-29-two-player-tracking-design.md`
 
@@ -36,10 +36,10 @@
 
 **Files:**
 - Modify: `badminton-tracker/backend/scripts/run_phase2_locally.py`
-- Corpus (not in a repo): `~/shuttl-corpus/d71b0798-c4ec-4038-bd3f-6967429c36f8/{source.mov,video.json}`
+- Corpus (not in a repo): `~/volleya-corpus/d71b0798-c4ec-4038-bd3f-6967429c36f8/{source.mov,video.json}`
 
 - [ ] Copy aSASa into the corpus: `source.mov` from `/tmp/asasa/hall-20s.mov`; `video.json` = `{"id": "d71b0798-...", "manual_court_keypoints": <the emulator entry's keypoints, including marked_at_s>}`.
-- [ ] Add `--video-id` (default `IMG_5892`); defaults become `~/shuttl-corpus/<id>/source.*` (first of `source.mov`, `source.mp4`), marks from `marks_ideal.json` else `video.json`, out `~/shuttl-corpus/<id>/cloud-local/poses.raw`. Explicit `--video/--marks/--out` still win.
+- [ ] Add `--video-id` (default `IMG_5892`); defaults become `~/volleya-corpus/<id>/source.*` (first of `source.mov`, `source.mp4`), marks from `marks_ideal.json` else `video.json`, out `~/volleya-corpus/<id>/cloud-local/poses.raw`. Explicit `--video/--marks/--out` still win.
 - [ ] Write `cloud-local/run.json` beside the pose file: `{"video_id", "frames", "seconds", "seconds_per_frame", "git_sha", "max_frames"}`, `git_sha` from `git rev-parse --short HEAD` in badminton-tracker.
 - [ ] Run for `IMG_5892` (unchanged default) and aSASa; `743d7fb1` with `--max-frames 1500` (iteration) and full (baseline). Each baseline pose file is kept as `cloud-local/baseline.raw` and `baseline-run.json`.
 - [ ] Commit (badminton-tracker): `feat(scripts): the local Phase 2 harness runs any corpus video and records its cost`.
@@ -51,7 +51,7 @@
 - Create: `analysis/src/jvmMain/kotlin/com/badmintontracker/analysis/compare/CorpusRunExport.kt` + Gradle task `exportCorpusRun`
 
 **Interfaces:**
-- Produces: `~/shuttl-corpus/<id>/cloud-local/frames.json` (from the Kotlin export: per pose-file frame `k`: `timestamp`, `camera` 3x3 or null, and the phone's selection per side `{frame, x, y, personIndex}`); `~/shuttl-corpus/<id>/players_reference.json`:
+- Produces: `~/volleya-corpus/<id>/cloud-local/frames.json` (from the Kotlin export: per pose-file frame `k`: `timestamp`, `camera` 3x3 or null, and the phone's selection per side `{frame, x, y, personIndex}`); `~/volleya-corpus/<id>/players_reference.json`:
   `{"video_id", "frames", "sides": {"NEAR": {"empty": bool, "positions": {"<i>": [x, y]}, "candidates": {"<i>": [[x, y, conf, inside_lines], ...]}}, "FAR": {...}}, "audit": [{"frame", "side", "action": "clear"|"choose", "candidate", "note"}]}`
 
 - [ ] `CorpusRunExport` (JVM main): args `<corpusDir> [poses file]`; decodes the pose file, reads marks, runs `selectPlayers`, writes `frames.json`. Camera per frame = `raw.camera?.at(frame.timestamp)` exactly as `selectPlayers` reads it (null when not followed or lost).
@@ -79,7 +79,7 @@
 **Files:**
 - Create: `tools/models/device_style_poses.py`
 
-- [ ] Runs `pose_dump.py`'s decode (`posen.960.fp16.onnx`) over every frame, keeps every person, encodes a RawInference through badminton-tracker's `raw_inference_codec.encode` with frames numbered from 1, the cloud-local file's header and its camera, into `~/shuttl-corpus/<id>/device-style/poses.raw`.
+- [ ] Runs `pose_dump.py`'s decode (`posen.960.fp16.onnx`) over every frame, keeps every person, encodes a RawInference through badminton-tracker's `raw_inference_codec.encode` with frames numbered from 1, the cloud-local file's header and its camera, into `~/volleya-corpus/<id>/device-style/poses.raw`.
 - [ ] `TwoPlayerCorpusTest` adds a device-style Near row per video.
 - [ ] Commit (mobile): `feat(tools): a device-style pose file, every person the nano graph finds`.
 

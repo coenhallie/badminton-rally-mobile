@@ -4,9 +4,13 @@ import com.badmintontracker.analysis.normalizeFps
 import com.badmintontracker.analysis.replay.reconstructReplay
 import com.badmintontracker.analysis.player.PlayerSelection
 import com.badmintontracker.analysis.player.selectPlayers
+import com.badmintontracker.analysis.rally.ClipWindow
+import com.badmintontracker.analysis.rally.Rally
 import com.badmintontracker.analysis.raw.RawInference
+import com.badmintontracker.shared.repo.CloudClipTiming
 import com.badmintontracker.shared.model.CourtKeypoints
 import com.badmintontracker.shared.model.toAnalysis
+import kotlin.math.nextUp
 import com.badmintontracker.analysis.geometry.CourtKeypoints as AnalysisCourtKeypoints
 
 /**
@@ -57,11 +61,16 @@ data class CloudPoseOutcome(
  *   here so exactly one conversion site exists, matching
  *   [LocalAnalysisCoordinator.analyse].
  */
-fun poseOnlyAnalysis(raw: RawInference, keypoints: CourtKeypoints): CloudPoseOutcome {
+fun poseOnlyAnalysis(raw: RawInference, keypoints: CourtKeypoints): CloudPoseOutcome =
+    poseOnlyAnalysis(raw, keypoints, emptyList())
+
+internal fun poseOnlyAnalysis(
+    raw: RawInference, keypoints: CourtKeypoints, clips: List<CloudClipTiming>,
+): CloudPoseOutcome {
     val marks = keypoints.toAnalysis()
     val selections = selectPlayers(raw, marks)
     return CloudPoseOutcome(
-        replayData = reconstructReplay(raw, marks, selections),
+        replayData = reconstructReplay(raw, marks, selections, raw.cloudWindows(clips)),
         selections = selections,
         // The same normalisation every other path applies. A container the
         // prober could not read arrives as a zero, and it divides into every
@@ -71,4 +80,23 @@ fun poseOnlyAnalysis(raw: RawInference, keypoints: CourtKeypoints): CloudPoseOut
         videoHeight = raw.header.videoHeight,
         marks = marks,
     )
+}
+
+/** Clip times are on the original recording. The replay solver uses zero-based
+ * frame offsets even for one-based cloud poses and variable-rate footage. */
+internal fun RawInference.cloudWindows(clips: List<CloudClipTiming>): List<ClipWindow> {
+    if (clips.isEmpty() || frames.isEmpty()) return emptyList()
+    fun lowerBound(time: Double): Int {
+        val index = frames.binarySearch { it.timestamp.compareTo(time) }
+        return if (index >= 0) index else -index - 1
+    }
+    return clips.distinct().sortedBy { it.start }.mapIndexedNotNull { i, clip ->
+        val (start, end) = clip
+        if (!start.isFinite() || !end.isFinite() || start < 0 || start >= end) return@mapIndexedNotNull null
+        val first = lowerBound(start)
+        // The video can end a frame duration beyond its last presentation time.
+        val last = lowerBound(end.nextUp()) - 1
+        if (last <= first) return@mapIndexedNotNull null
+        ClipWindow(Rally(i + 1, first, last, start, end, end - start), start, end)
+    }
 }

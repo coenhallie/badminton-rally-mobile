@@ -5,6 +5,7 @@ import com.badmintontracker.shared.players.PlayersRepository
 import com.badmintontracker.shared.players.playerNameProblem
 import com.badmintontracker.shared.players.sortedPlayers
 import com.badmintontracker.shared.prefs.RacketArm
+import com.badmintontracker.shared.util.runSuspendCatching
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,7 +34,7 @@ private class InMemoryPlayersRepository(
         return Result.success(Unit)
     }
 
-    override suspend fun create(name: String, racketArm: RacketArm?): Result<Player> = runCatching {
+    override suspend fun create(name: String, racketArm: RacketArm?): Result<Player> = runSuspendCatching {
         playerNameProblem(name)?.let { throw IllegalArgumentException(it) }
         val row = Player(
             id = "player-${++nextId}",
@@ -47,16 +48,16 @@ private class InMemoryPlayersRepository(
         row
     }
 
-    override suspend fun rename(id: String, name: String): Result<Unit> = runCatching {
+    override suspend fun rename(id: String, name: String): Result<Unit> = runSuspendCatching {
         playerNameProblem(name)?.let { throw IllegalArgumentException(it) }
         state.value = sortedPlayers(state.value.map { if (it.id == id) it.copy(name = name.trim()) else it })
     }
 
-    override suspend fun setRacketArm(id: String, racketArm: RacketArm?): Result<Unit> = runCatching {
+    override suspend fun setRacketArm(id: String, racketArm: RacketArm?): Result<Unit> = runSuspendCatching {
         state.value = state.value.map { if (it.id == id) it.copy(racketArm = racketArm) else it }
     }
 
-    override suspend fun delete(id: String): Result<Unit> = runCatching {
+    override suspend fun delete(id: String): Result<Unit> = runSuspendCatching {
         state.value = state.value.filterNot { it.id == id }
     }
 

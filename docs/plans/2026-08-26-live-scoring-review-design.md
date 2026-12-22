@@ -364,7 +364,7 @@ scoring rules, date. A match now exists with no video, which is the inversion
 described in §7.1 below.
 
 **The scoring surface.** Landscape, one large tap target per side, in our own
-`ShuttlTheme` rather than a copy of the competitor's red/blue. Serving side and
+`VolleyaTheme` rather than a copy of the competitor's red/blue. Serving side and
 service court shown, because the engine knows them. Net view is the same view
 rotated. Undo, reset game, switch ends, score history, coin toss. Keep the
 screen awake for the duration, reusing the idle-timer pattern already in

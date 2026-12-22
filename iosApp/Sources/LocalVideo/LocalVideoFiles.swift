@@ -13,20 +13,30 @@ enum LocalVideoFiles {
         documents.appendingPathComponent(folderName, isDirectory: true)
     }
 
-    static func resolve(relativePath: String) -> URL {
-        let base = documents.standardizedFileURL
-        let basePath = base.path.hasSuffix("/") ? base.path : base.path + "/"
+    static func resolve(relativePath: String, documents baseDocuments: URL = documents) -> URL {
+        let storeDir = baseDocuments.appendingPathComponent(folderName, isDirectory: true)
+        let invalid = storeDir.appendingPathComponent("_invalid_path_")
         guard !relativePath.isEmpty,
+              !relativePath.contains("\0"),
+              !relativePath.contains("\\"),
               !relativePath.hasPrefix("/"),
               !relativePath.split(separator: "/").contains("..")
         else {
-            return directory.appendingPathComponent("_invalid_path_")
+            return invalid
         }
-        let candidate = base.appendingPathComponent(relativePath).standardizedFileURL
-        guard candidate.path.hasPrefix(basePath) && candidate.path.count > basePath.count else {
-            return directory.appendingPathComponent("_invalid_path_")
+        let canonicalStore = storeDir.resolvingSymlinksInPath().standardizedFileURL
+        let storePrefix = canonicalStore.path.hasSuffix("/") ? canonicalStore.path : canonicalStore.path + "/"
+        let rawCandidate = baseDocuments.appendingPathComponent(relativePath)
+        if (try? FileManager.default.destinationOfSymbolicLink(atPath: rawCandidate.path)) != nil {
+            return invalid
         }
-        return candidate
+        let canonicalCandidate = rawCandidate.resolvingSymlinksInPath().standardizedFileURL
+        guard canonicalCandidate.path.hasPrefix(storePrefix),
+              canonicalCandidate.path.count > storePrefix.count
+        else {
+            return invalid
+        }
+        return canonicalCandidate
     }
 
     /// Moves (or copies, if moving across volumes fails) the temp file into the
@@ -76,5 +86,20 @@ enum LocalVideoFiles {
             try? FileManager.default.removeItem(at: store.appendingPathComponent(name))
         }
         return orphans.count
+    }
+
+    /// Removes stale `import-*.mp4` and `photos-*.mp4` temporary video copies
+    /// left behind if the app was terminated mid-import or mid-Photos-export.
+    @discardableResult
+    static func sweepTempVideos(in tempDir: URL = FileManager.default.temporaryDirectory) -> Int {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: tempDir.path)) ?? []
+        var removed = 0
+        for name in names where (name.hasPrefix("import-") || name.hasPrefix("photos-")) && name.hasSuffix(".mp4") {
+            let target = tempDir.appendingPathComponent(name)
+            if (try? FileManager.default.removeItem(at: target)) != nil {
+                removed += 1
+            }
+        }
+        return removed
     }
 }

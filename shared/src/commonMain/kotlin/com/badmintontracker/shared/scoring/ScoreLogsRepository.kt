@@ -4,16 +4,20 @@ import com.badmintontracker.shared.players.MatchPlayers
 import com.badmintontracker.shared.players.forgetting
 import com.badmintontracker.shared.players.holds
 import com.badmintontracker.shared.players.matchPlayers
+import com.badmintontracker.shared.repo.rpcAllPages
 import com.badmintontracker.shared.repo.selectAllPages
 import com.badmintontracker.shared.util.SyncLock
+import com.badmintontracker.shared.util.backupCorrupt
 import com.badmintontracker.shared.util.randomUuid
+import com.badmintontracker.shared.util.runSuspendCatching
 import com.badmintontracker.shared.util.withLock
 import com.russhwolf.settings.Settings
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
-import io.github.jan.supabase.postgrest.rpc
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -100,7 +104,11 @@ class ScoreLogsRepository internal constructor(
      * its own clock, and a courtside phone's clock is not something to arbitrate on.
      */
     @Serializable
-    private data class StoredLog(val log: ScoreLog, val dirty: Boolean)
+    private data class StoredLog(
+        val log: ScoreLog,
+        val dirty: Boolean,
+        val rejected: Boolean = false,
+    )
 
     @Serializable
     private data class CachedLogs(
@@ -129,6 +137,9 @@ class ScoreLogsRepository internal constructor(
      */
     private var loadedOwner: String? = currentOwnerId()
 
+    // Two sessions for the same account must not share pending callbacks.
+    private class Session(val owner: String)
+    private var session = loadedOwner?.let(::Session)
     private var stored: List<StoredLog>
 
     /**
@@ -332,13 +343,13 @@ class ScoreLogsRepository internal constructor(
         // session is between states would otherwise make every match on the phone
         // permanently unreadable, which is far worse than whatever the write was
         // recording.
-        val owner = currentOwnerId() ?: loadedOwner
+        val owner = loadedOwner
         // With nobody to write for, memory is all this touches. `stored` is the
         // empty list a cold start reads before the session is back, and a payload
         // with no owner is one loadStored refuses anyway, so writing it could only
         // ever replace a readable cache with an unreadable one.
         if (owner != null) {
-            settings.putString(KEY_CACHE, json.encodeToString(
+            settings.putString("$KEY_CACHE:$owner", json.encodeToString(
                 CachedLogs.serializer(), CachedLogs(owner, sorted, pendingDeletes.toList()),
             ))
         }
@@ -349,40 +360,60 @@ class ScoreLogsRepository internal constructor(
     private fun adopt(owner: String?) {
         val loaded = load(owner)
         loadedOwner = owner
+        session = owner?.let(::Session)
         stored = loaded.logs
         pendingDeletes = loaded.pendingDeletes
         linkedState.value = loadLinked(owner)
     }
 
+    // The v1 cache used one slot for the whole device. Only its original
+    // owner may migrate it. Keep the old bytes if the copy cannot be verified.
+    private fun <T : Any> accountCache(
+        key: String, owner: String, decode: (String) -> T, belongs: (T) -> Boolean,
+    ): T? {
+        val scoped = "$key:$owner"
+        val current = settings.getStringOrNull(scoped)
+        val activeKey = if (current != null) scoped else key
+        val bytes = current ?: settings.getStringOrNull(key) ?: return null
+        val decoded = runCatching { decode(bytes) }.getOrElse {
+            settings.backupCorrupt(activeKey, bytes)
+            return null
+        }
+        val value = decoded.takeIf(belongs) ?: return null
+        if (current == null) {
+            settings.putString(scoped, bytes)
+            if (settings.getStringOrNull(scoped) == bytes) settings.remove(key)
+        }
+        return value
+    }
+
     private fun load(owner: String?): Loaded {
         val nothing = Loaded(emptyList(), emptySet())
-        val cached = settings.getStringOrNull(KEY_CACHE)
-            ?.let { runCatching { json.decodeFromString(CachedLogs.serializer(), it) }.getOrNull() }
-            ?: return nothing
-        // A cache written by another account, or by a build before this scoping
-        // existed, is discarded rather than shown. Better an empty list than one
-        // coach's match names in another coach's app.
-        val usable = owner != null && owner == cached.ownerId
-        if (!usable) return nothing
+        if (owner == null) return nothing
+        val cached = accountCache(KEY_CACHE, owner,
+            { json.decodeFromString(CachedLogs.serializer(), it) }, { it.ownerId == owner },
+        ) ?: return nothing
         return Loaded(cached.logs.sortedByDescending { it.log.createdAt }, cached.pendingDeletes.toSet())
     }
 
-    /**
-     * Reads the cache again if the signed-in account has changed since it was last
-     * read, in either direction: a session that has finished restoring makes the
-     * matches on this phone readable, and one that has gone away takes them off the
-     * screen rather than leaving one coach's match names up for the next.
-     *
-     * Called at the top of [sync], which both platforms' match lists run on entry,
-     * so recovery costs neither of them a new call site. Public because that is not
-     * a guarantee to rely on forever.
-     */
     private fun loadLinked(owner: String?): List<ScoreLog> {
         if (owner == null) return emptyList()
-        val cached = settings.getStringOrNull(KEY_LINKED_CACHE)
-            ?.let { runCatching { json.decodeFromString(CachedLinkedLogs.serializer(), it) }.getOrNull() }
-            ?: return emptyList()
-        return if (cached.ownerId == owner) cached.logs.sortedByDescending { it.createdAt } else emptyList()
+        val cached = accountCache(KEY_LINKED_CACHE, owner,
+            { json.decodeFromString(CachedLinkedLogs.serializer(), it) }, { it.ownerId == owner },
+        ) ?: return emptyList()
+        return cached.logs.sortedByDescending { it.createdAt }
+    }
+
+    /** Called under the store lock at every boundary that can change owners. */
+    private fun active(request: Session) = session === request && currentOwnerId() == request.owner
+
+    private fun beginRequest(): Session? = lock.withLock {
+        val owner = currentOwnerId()
+        if (owner != loadedOwner) {
+            adopt(owner)
+            state.value = stored.map { it.log }
+        }
+        session
     }
 
     /**
@@ -390,35 +421,29 @@ class ScoreLogsRepository internal constructor(
      * `list_linked_score_logs()`. Never touches the writable [logs] cache.
      */
     suspend fun refreshLinkedLogs(): Result<Unit> {
-        reloadForCurrentOwner()
+        val request = beginRequest() ?: return Result.failure(IllegalStateException("Not signed in."))
         val postgrest = client?.postgrest ?: return Result.failure(
             IllegalStateException("Not signed in.")
         )
-        val requestOwner = currentOwnerId() ?: return Result.failure(
-            IllegalStateException("Not signed in.")
-        )
-        return runCatching {
-            val rows = postgrest.rpc("list_linked_score_logs")
-                .decodeList<ScoreLog>()
-                .sortedByDescending { it.createdAt }
+        return runSuspendCatching {
+            val rows = postgrest.rpcAllPages<ScoreLog>("list_linked_score_logs") {
+                check(lock.withLock { active(request) }) { "Account changed during refresh" }
+                order("created_at", Order.DESCENDING)
+                order("id", Order.ASCENDING)
+            }.sortedByDescending { it.createdAt }
             lock.withLock {
-                if (currentOwnerId() != requestOwner) return@withLock
+                if (!active(request)) return@withLock
                 linkedState.value = rows
                 settings.putString(
-                    KEY_LINKED_CACHE,
-                    json.encodeToString(CachedLinkedLogs.serializer(), CachedLinkedLogs(requestOwner, rows)),
+                    "$KEY_LINKED_CACHE:${request.owner}",
+                    json.encodeToString(CachedLinkedLogs.serializer(), CachedLinkedLogs(request.owner, rows)),
                 )
             }
         }
     }
 
     fun reloadForCurrentOwner() {
-        lock.withLock {
-            val owner = currentOwnerId()
-            if (owner == loadedOwner) return@withLock
-            adopt(owner)
-            state.value = stored.map { it.log }
-        }
+        beginRequest()
     }
 
     /**
@@ -431,43 +456,105 @@ class ScoreLogsRepository internal constructor(
      * writer this release does not have. L3 replaces this rule outright, and the
      * log being append-only is what will let it replay rather than reconcile.
      */
-    suspend fun sync(): Result<Unit> = syncMutex.withLock {
-        // Before anything is read off `stored`, and before the early return below,
-        // so a cold start recovers its matches whether or not there is any signal.
-        reloadForCurrentOwner()
+    suspend fun sync(): Result<Unit> {
+        // Capture the caller before waiting behind another sync. Even queued
+        // work belongs to the account that requested it.
+        val request = beginRequest() ?: return Result.failure(IllegalStateException("Not signed in."))
+        return syncMutex.withLock { syncFor(request) }
+    }
+
+    private suspend fun syncFor(request: Session): Result<Unit> {
         val postgrest = client?.postgrest ?: return Result.failure(
             IllegalStateException("Not signed in.")
         )
-        runCatching {
-            // Deletes first, so the pull below already reflects them. One that
-            // fails fails the sync: it is the same network the push needs, and the
-            // ids stay pending and are filtered out of the merge either way.
-            val pending = lock.withLock { pendingDeletes.toList() }
-            if (pending.isNotEmpty()) {
-                postgrest.from(TABLE).delete { filter { isIn("id", pending) } }
-                settleAll(pending)
+        return runSuspendCatching {
+            // Deletes first, chunked to stay well under URL length limits, so the
+            // pull below already reflects them.
+            val pending = lock.withLock {
+                if (!active(request)) return@runSuspendCatching
+                pendingDeletes.toList()
             }
-            val dirty = lock.withLock { stored.filter { it.dirty }.map { it.log } }
+            for (chunk in pending.chunked(DELETE_CHUNK)) {
+                if (!lock.withLock { active(request) }) return@runSuspendCatching
+                postgrest.from(TABLE).delete { filter { isIn("id", chunk) } }
+                settle(request, chunk)
+            }
+
+            val dirty = lock.withLock {
+                if (!active(request)) return@runSuspendCatching
+                stored.filter { it.dirty && !it.rejected }.map { it.log }
+            }
+            val dirtyById = dirty.associateBy { it.id }
+            val pushedById = mutableMapOf<String, ScoreLog>()
+            val rejectedIds = mutableSetOf<String>()
             if (dirty.isNotEmpty()) {
-                // Strip owner_id so newly created logs (ownerId == null) and edited synced
-                // logs (ownerId != null) serialize with identical JSON keys (PostgREST PGRST102).
-                postgrest.from(TABLE).upsert(dirty.map { it.copy(ownerId = null) })
+                try {
+                    for (chunk in dirty.chunked(UPSERT_CHUNK)) {
+                        if (!lock.withLock { active(request) }) return@runSuspendCatching
+                        // Strip owner_id so newly created logs (ownerId == null) and edited synced
+                        // logs (ownerId != null) serialize with identical JSON keys (PostgREST PGRST102).
+                        val wire = chunk.map { it.copy(ownerId = null) }
+                        try {
+                            postgrest.from(TABLE).upsert(wire)
+                            chunk.forEach { pushedById[it.id] = it }
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (e: Throwable) {
+                            if (!e.isPermanentScoreLogRejection()) throw e
+                            if (chunk.size == 1) {
+                                rejectedIds += chunk.single().id
+                            } else {
+                                for (row in chunk) {
+                                    if (!lock.withLock { active(request) }) return@runSuspendCatching
+                                    try {
+                                        postgrest.from(TABLE).upsert(listOf(row.copy(ownerId = null)))
+                                        pushedById[row.id] = row
+                                    } catch (ce: CancellationException) {
+                                        throw ce
+                                    } catch (rowErr: Throwable) {
+                                        if (rowErr.isPermanentScoreLogRejection()) {
+                                            rejectedIds += row.id
+                                        } else {
+                                            throw rowErr
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    if (rejectedIds.isNotEmpty()) {
+                        lock.withLock {
+                            if (active(request)) {
+                                val marked = stored.map { item ->
+                                    if (item.log.id in rejectedIds && item.dirty && item.log == dirtyById[item.log.id]) {
+                                        item.copy(rejected = true)
+                                    } else item
+                                }
+                                persist(marked)
+                            }
+                        }
+                    }
+                }
             }
+
+            if (!lock.withLock { active(request) }) return@runSuspendCatching
             // Paged, because everything below reads "not in this list" as "deleted
             // elsewhere": a pull PostgREST had cut off at max_rows would remove the
             // matches past the cut from the phone.
             val remote = postgrest.from(TABLE).selectAllPages<ScoreLog> {
+                check(lock.withLock { active(request) }) { "Account changed during sync" }
                 order("created_at", Order.DESCENDING)
                 order("id", Order.ASCENDING)
             }
 
-            val syncedIds = lock.withLock {
+            val knownIds: Set<String>? = lock.withLock {
+                if (!active(request)) return@withLock null
                 // Compared by content, not by id. A row that is still byte for byte
                 // what we pushed is settled and takes the server's copy; a row that
                 // has changed since - the coach scored while the request was on the
                 // wire - is still ahead of the server and keeps its local version.
                 // Comparing ids instead would silently un-score that rally.
-                val pushedById = dirty.associateBy { it.id }
                 val localById = stored.associateBy { it.log.id }
                 val merged = remote.filterNot { it.id in pendingDeletes }.map { row ->
                     val local = localById[row.id]
@@ -482,12 +569,32 @@ class ScoreLogsRepository internal constructor(
                 // because the pull did not contain it.
                 val unacknowledged = stored.filter { it.dirty && it.log.id !in remoteIds }
                 persist(merged + unacknowledged)
-                stored.map { it.log.id }.toSet()
+                if (active(request)) stored.map { it.log.id }.toSet() else null
             }
-            // After persist, never before: a consumer acting on this set must not be
-            // able to observe one that this repository has not committed to yet.
-            onSynced(syncedIds)
+            // Invoke onSynced OUTSIDE lock to prevent AB-BA lock-order deadlocks
+            // with downstream stores (e.g. localVideos.lock).
+            if (knownIds != null && lock.withLock { active(request) }) {
+                onSynced(knownIds)
+            }
         }
+    }
+
+    private fun Throwable.isPermanentScoreLogRejection(): Boolean {
+        val text = buildString {
+            append(message.orEmpty())
+            if (this@isPermanentScoreLogRejection is RestException) {
+                append(' ').append(error)
+                append(' ').append(description.orEmpty())
+            }
+        }.lowercase()
+        return text.contains("42501") ||
+            text.contains("23503") ||
+            text.contains("23514") ||
+            text.contains("22p02") ||
+            text.contains("row-level security") ||
+            text.contains("foreign key") ||
+            text.contains("check constraint") ||
+            text.contains("belongs to another coach")
     }
 
     /**
@@ -498,27 +605,23 @@ class ScoreLogsRepository internal constructor(
      * of the next pull and has [sync] send the delete again.
      */
     suspend fun delete(id: String): Result<Unit> {
+        val request = beginRequest() ?: return Result.failure(IllegalStateException("Not signed in."))
         lock.withLock {
+            if (!active(request)) return Result.failure(IllegalStateException("Account changed"))
             pendingDeletes = pendingDeletes + id
             persist(stored.filterNot { it.log.id == id })
         }
         val postgrest = client?.postgrest ?: return Result.failure(
             IllegalStateException("Not signed in.")
         )
-        return runCatching {
+        return runSuspendCatching {
             postgrest.from(TABLE).delete { filter { eq("id", id) } }
-            settle(id)
+            settle(request, listOf(id))
         }
     }
 
-    /** The server has confirmed this delete; stop remembering it. */
-    private fun settle(id: String) = lock.withLock {
-        pendingDeletes = pendingDeletes - id
-        persist(stored)
-    }
-
-    /** The server has confirmed these batched deletes; stop remembering them in one write. */
-    private fun settleAll(ids: Collection<String>) = lock.withLock {
+    private fun settle(request: Session, ids: Collection<String>) = lock.withLock {
+        if (!active(request)) return@withLock
         pendingDeletes = pendingDeletes - ids.toSet()
         persist(stored)
     }
@@ -529,5 +632,7 @@ class ScoreLogsRepository internal constructor(
         const val KEY_CACHE = "score_logs_cache"
         const val KEY_LINKED_CACHE = "linked_score_logs_cache_v1"
         const val TABLE = "score_logs"
+        private const val DELETE_CHUNK = 100
+        private const val UPSERT_CHUNK = 100
     }
 }

@@ -3864,7 +3864,7 @@ Keep the existing KDoc on this function verbatim above the new one. Every paragr
 
 - [ ] **Step 4: Add the toggle to both panels**
 
-In `HeatmapPanel`, when `source.tracks.size > 1`, draw a `ShuttlPillTabs` above `CourtHeatmapView` labelled from the sides ("Near", "Far"), holding the choice in `rememberSaveable`. With one track, draw nothing extra - the panel is exactly what it is today.
+In `HeatmapPanel`, when `source.tracks.size > 1`, draw a `VolleyaPillTabs` above `CourtHeatmapView` labelled from the sides ("Near", "Far"), holding the choice in `rememberSaveable`. With one track, draw nothing extra - the panel is exactly what it is today.
 
 `CourtHeatmapView(track = ..., fps = ...)` is unchanged: it takes one track, and which one is the panel's decision.
 

@@ -2134,7 +2134,7 @@ The fields:
                         model.commitMomentDraft()
                     }
                 }
-                    .tint(Shuttl.accent)
+                    .tint(Volleya.accent)
 ```
 
   Remove `.disabled(point == nil)`.
@@ -2163,8 +2163,8 @@ Replace `tagChip`. The flash is a press-in plus a white wash: the chip's size ne
         action: @escaping () -> Void
     ) -> some View {
         let swatch = LabelColor.companion.from(key: label.colorKey)
-        let container = swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Shuttl.bgTertiary
-        let onContainer = swatch.map { Color(rgb: UInt32($0.foreground & 0xFFFFFF)) } ?? Shuttl.text
+        let container = swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Volleya.bgTertiary
+        let onContainer = swatch.map { Color(rgb: UInt32($0.foreground & 0xFFFFFF)) } ?? Volleya.text
         let lit = flashing == label.id
 
         Button {
@@ -2177,7 +2177,7 @@ Replace `tagChip`. The flash is a press-in plus a white wash: the chip's size ne
             }
         } label: {
             Text(selected ? "✓ \(label.name)" : label.name)
-                .shuttlType(ShuttlType.titleMedium)
+                .volleyaType(VolleyaType.titleMedium)
                 .foregroundStyle(onContainer)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -2305,11 +2305,11 @@ In `pointRow`, the tags `HStack(spacing: 6)` becomes `ChipFlow(spacing: 6)`. Add
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 Text(MomentsKt.clockTime(at: moment.loggedAt))
-                    .shuttlType(ShuttlType.titleMedium)
-                    .foregroundStyle(Shuttl.text)
+                    .volleyaType(VolleyaType.titleMedium)
+                    .foregroundStyle(Volleya.text)
                 Text("Moment")
-                    .shuttlType(ShuttlType.bodyLarge)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.bodyLarge)
+                    .foregroundStyle(Volleya.textSecondary)
             }
             if !moment.tags.isEmpty {
                 ChipFlow(spacing: 6) {
@@ -2319,7 +2319,7 @@ In `pointRow`, the tags `HStack(spacing: 6)` becomes `ChipFlow(spacing: 6)`. Add
                 }
             }
             if let comment = moment.comment, !comment.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(comment).shuttlType(ShuttlType.bodySmall).foregroundStyle(Shuttl.textSecondary)
+                Text(comment).volleyaType(VolleyaType.bodySmall).foregroundStyle(Volleya.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

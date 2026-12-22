@@ -1,6 +1,89 @@
 import Shared
 import SwiftUI
 
+/// A profile can be mapped only to a unique known end. Names may be
+/// duplicated and a home player can start at either end.
+enum AnalysisFocus {
+    static func side(for id: String?, names: CourtSideNames?) -> CourtSide? {
+        guard let id, let names, names.nearPlayerId != names.farPlayerId else { return nil }
+        if names.nearPlayerId == id { return .near }
+        if names.farPlayerId == id { return .far }
+        return nil
+    }
+
+    static func openingPanel(_ panels: [AnalyticsPanel], playerSide: CourtSide?, tracked: [CourtSide]) -> AnalyticsPanel {
+        if panels.contains(.replay) { return .replay }
+        if let playerSide {
+            if tracked.contains(playerSide), panels.contains(.heatmap) { return .heatmap }
+            if panels.contains(.skeleton) { return .skeleton }
+        }
+        return panels.first ?? .heatmap
+    }
+
+    // A skeleton has its own measurements. A missing position track must
+    // never suppress that panel or the whole-match replay.
+    static func missingPosition(for side: CourtSide, tracked: [CourtSide], panel: AnalyticsPanel) -> Bool {
+        !tracked.isEmpty && !tracked.contains(side) && [.heatmap, .base, .drills].contains(panel)
+    }
+}
+
+/// A match owns the selection, never a report or the app's global preferences.
+/// Player ids survive an assignment correction. An unlinked end has no id.
+@Observable @MainActor final class MatchReview {
+    private var videoId: String?
+    private var origin: String?
+    private(set) var playerId: String?
+    private(set) var end: CourtSide?
+    var panel: AnalyticsPanel?
+    var scope: HeatmapScope = .rallies
+    var mode: ReplayDisplay = .court
+    var byEnd = false
+    // The current time is sampled by the next player on mount, not by the
+    // surrounding screen at playback frequency.
+    @ObservationIgnored private(set) var seconds: Double?
+
+    func begin(video: String, player: String?) {
+        guard videoId != video || origin != player else { return }
+        videoId = video
+        origin = player
+        playerId = player
+        end = nil
+        panel = nil
+        scope = .rallies
+        mode = .court
+        byEnd = false
+        seconds = nil
+    }
+
+    func select(_ side: CourtSide, names: CourtSideNames?) {
+        let id = CourtSideNamesKt.profilePlayerId(side: side, names: names)
+        playerId = AnalysisFocus.side(for: id, names: names) == side ? id : nil
+        end = playerId == nil ? side : nil
+    }
+
+    func startingSide(_ names: CourtSideNames?) -> CourtSide? {
+        end ?? AnalysisFocus.side(for: playerId, names: names)
+    }
+
+    func remember(seconds value: Double, video: String) {
+        guard video == videoId, value.isFinite, value >= 0 else { return }
+        seconds = value
+    }
+}
+
+private struct FocusedAnalysisPlayerKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    @Entry var matchReview: MatchReview? = nil
+
+    var focusedAnalysisPlayer: String? {
+        get { self[FocusedAnalysisPlayerKey.self] }
+        set { self[FocusedAnalysisPlayerKey.self] = newValue }
+    }
+}
+
 /// The Analysis section: what one analysed match has to show, on the match
 /// page's Analysis toggle. Port of androidApp's `AnalysisSection`.
 ///
@@ -27,6 +110,9 @@ struct AnalysisSection: View {
     /// Who stands at each end (`courtSideNames`); nil while the match does not
     /// say which end Home was at.
     let sideNames: CourtSideNames?
+    var focusedPlayerId: String? = nil
+    var isDoubles = false
+    var onLinkPlayer: (() -> Void)? = nil
     var hasCloudPose: Bool = false
     var onCloudPoseInstalled: (() -> Void)? = nil
     var currentUserId: String? = nil
@@ -34,7 +120,13 @@ struct AnalysisSection: View {
     var isCoach: Bool = true
     var onSyncDrills: (() -> Void)? = nil
 
+    let review: MatchReview
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     @State private var chosen: AnalyticsPanel?
+    @State private var seek: Double?
+    @State private var reloadVersion = 0
+    @State private var pendingEnds: String?
     @State private var replay: CourtReplay?
     @State private var replaySource: TrackSource?
 
@@ -48,7 +140,33 @@ struct AnalysisSection: View {
     @State private var source: HeatmapSource? = nil
     /// Held by side rather than by index, so a reload that reordered or dropped
     /// a side cannot silently swap which player the court is showing.
-    @State private var side: CourtSide = .near
+    @State private var sideOverride: CourtSide?
+    @State private var showWholeMatch = false
+
+    private var byEnd: Bool { Courtside.enabled ? review.byEnd : showWholeMatch }
+    private var playerNames: CourtSideNames? { Courtside.enabled && isDoubles ? nil : sideNames }
+    private var focus: String? {
+        guard !isDoubles, Courtside.enabled || !byEnd else { return nil }
+        return Courtside.enabled ? review.playerId : focusedPlayerId
+    }
+    private var startingSide: CourtSide? {
+        if Courtside.enabled { return review.startingSide(playerNames) }
+        return AnalysisFocus.side(for: focus, names: sideNames)
+    }
+    private var replayTime: Double? { Courtside.enabled ? review.seconds : seek }
+
+    private var focusWarning: String? {
+        guard !byEnd else { return nil }
+        let selectedEnd = Courtside.enabled && !isDoubles && review.end != nil
+        guard focusedPlayerId != nil || focus != nil || selectedEnd else { return nil }
+        if isDoubles { return "Tracking in this doubles match is grouped by court end." }
+        guard let startingSide else { return "This recording doesn’t identify the player’s starting end." }
+        if AnalysisFocus.missingPosition(for: startingSide, tracked: trackedSides, panel: panel) {
+            return "No court position was recorded for this player. Only the opposite end was tracked."
+        }
+        return nil
+    }
+
     /// The coach's pick, resolved against what is on offer in `heatmap`, so
     /// clips landing a beat after the section opens bring the toggle in on its
     /// default rather than on a stale choice.
@@ -84,9 +202,13 @@ struct AnalysisSection: View {
 
     /// The coach's pick held to the panels on offer, the same way the metrics
     /// strip holds its own: a stored skeleton can go while this section is up.
+    private var trackedSides: [CourtSide] { source?.tracks.map(\.side) ?? [] }
+
     private var panel: AnalyticsPanel {
-        if let chosen, panels.contains(chosen) { return chosen }
-        return panels.first ?? .heatmap
+        if let selected = Courtside.enabled ? review.panel : chosen, panels.contains(selected) { return selected }
+        // Changing the inspected player must never change the active report.
+        let original = AnalysisFocus.side(for: focusedPlayerId, names: playerNames)
+        return AnalysisFocus.openingPanel(panels, playerSide: Courtside.enabled ? original : startingSide, tracked: trackedSides)
     }
 
     /// Whether the run for THIS match has stopped, whichever way it stopped.
@@ -114,93 +236,114 @@ struct AnalysisSection: View {
 
     var body: some View {
         let entry = rally.localVideos.get(id: analysisId)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if !diskLoaded {
-                    ProgressView().frame(maxWidth: .infinity)
-                } else {
-                    if panels.count > 1 {
-                        ShuttlPillTabs(
-                            labels: panels.map(\.label),
-                            selectedIndex: panels.firstIndex(of: panel) ?? 0,
-                            onSelect: { chosen = panels[$0] },
-                            accessibilityLabel: MatchPageCopy.shared.ANALYSIS_PANELS,
-                            // Secondary: this row is Analysis's own, under the
-                            // page's section row, and must not read as its peer.
-                            secondary: true
-                        )
-                        // No top padding, here or on the heading below: the gap
-                        // under the page's section row is the stack's, below.
-                        .padding(.horizontal, ShuttlGutter.page)
-                        .padding(.bottom, 16)
+        VStack(spacing: 0) {
+            if Courtside.enabled, diskLoaded, panels.count > 1 {
+                CourtsideTabs(
+                    labels: panels.map(\.label), icons: [],
+                    selected: panels.firstIndex(of: panel) ?? 0,
+                    title: MatchPageCopy.shared.ANALYSIS_PANELS
+                ) { review.panel = panels[$0] }
+                .padding(.horizontal, VolleyaGutter.page)
+                .padding(.bottom, VolleyaSpacing.rowGap)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if !diskLoaded {
+                        ProgressView().frame(maxWidth: .infinity)
                     } else {
-                        // Styled as a small uppercase section label, not as a title:
-                        // the label sits under the page's own section row, and two
-                        // treatments of the same thing there reads as two different
-                        // kinds of heading.
-                        Text(MatchPageCopy.shared.HEATMAP_HEADING)
-                            .shuttlType(ShuttlType.labelSmall)
-                            .foregroundStyle(Shuttl.textSecondary)
-                            .padding(.horizontal, ShuttlGutter.page)
-                            .padding(.bottom, 12)
-                    }
-                    switch panel {
-                    case .heatmap:
-                        heatmap
-                    case .replay:
-                        if let replay {
-                            if let localAnalysis, hasSkeleton {
-                                SkeletonPanel(
-                                    entryId: analysisId, videoRelativePath: entry?.uri, runner: localAnalysis,
-                                    prefs: rally.playbackPrefs, racketArmPrefs: rally.racketArmPrefs,
-                                    sideNames: sideNames, replay: replay, replaySource: replaySource
+                        if !Courtside.enabled {
+                            if panels.count > 1 {
+                                VolleyaPillTabs(
+                                    labels: panels.map(\.label),
+                                    selectedIndex: panels.firstIndex(of: panel) ?? 0,
+                                    onSelect: { seek = nil; chosen = panels[$0] },
+                                    accessibilityLabel: MatchPageCopy.shared.ANALYSIS_PANELS,
+                                    secondary: true
                                 )
-                                .id(analysisId)
+                                .padding(.horizontal, VolleyaGutter.page)
+                                .padding(.bottom, 16)
                             } else {
-                                StandaloneReplay(replay: replay)
+                                Text(MatchPageCopy.shared.HEATMAP_HEADING)
+                                    .volleyaType(VolleyaType.labelSmall)
+                                    .foregroundStyle(Volleya.textSecondary)
+                                    .padding(.horizontal, VolleyaGutter.page)
+                                    .padding(.bottom, 12)
                             }
                         }
-                    case .skeleton:
-                        if let localAnalysis {
-                            SkeletonPanel(
-                                entryId: analysisId,
-                                videoRelativePath: entry?.uri,
-                                runner: localAnalysis,
-                                prefs: rally.playbackPrefs,
-                                racketArmPrefs: rally.racketArmPrefs,
-                                sideNames: sideNames
-                            )
+                        if let warning = focusWarning {
+                            VStack(spacing: 14) {
+                                Text(warning).volleyaType(VolleyaType.bodyMedium)
+                                Button("View match by court end") {
+                                    if Courtside.enabled {
+                                        review.byEnd = true
+                                        review.select(trackedSides.first ?? .near, names: nil)
+                                    } else {
+                                        showWholeMatch = true
+                                    }
+                                }
+                                .buttonStyle(CompactPillButtonStyle(fullTarget: true))
+                                if !isDoubles, startingSide == nil, let onLinkPlayer {
+                                    Button("Edit player assignments", action: onLinkPlayer)
+                                        .buttonStyle(CompactPillButtonStyle(secondary: true, fullTarget: true))
+                                }
+                            }
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, VolleyaGutter.page)
+                        } else {
+                            if focusedPlayerId != nil, trackedSides.count == 1, let end = trackedSides.first,
+                               panel == .base || panel == .drills || (panel == .heatmap && !Courtside.enabled) {
+                                Text("Position tracking · " + CourtSideNamesKt.sideToggleLabel(side: end, names: playerNames))
+                                    .volleyaType(VolleyaType.labelMedium)
+                                    .foregroundStyle(Volleya.textSecondary)
+                                    .padding(.horizontal, VolleyaGutter.page)
+                                    .padding(.bottom, 8)
+                            }
+                            if panel == .replay, hasCloudPose, replaySource == .cloud, replay?.hasClipTiming == false {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    if downloading {
+                                        ProgressView(value: Double(downloadProgress), total: 1)
+                                    } else {
+                                        if let message = downloadError ?? (downloadCompleted ? PlayerInviteCopy.shared.NO_REPLAY_TIMING : nil) {
+                                            Text(message).volleyaType(VolleyaType.bodyMedium)
+                                        }
+                                        Button(PlayerInviteCopy.shared.REFRESH_REPLAY) {
+                                            downloadError = nil
+                                            downloadCompleted = false
+                                            downloadAttempt += 1
+                                        }
+                                        .buttonStyle(CompactPillButtonStyle(secondary: true, fullTarget: true))
+                                    }
+                                }
+                                .padding(.horizontal, VolleyaGutter.page)
+                                .padding(.bottom, 8)
+                            }
+                            panelContent(entry: entry)
                         }
-                    case .base:
-                        BasePositionPanel(source: source, windows: windows, sideNames: sideNames)
-                    case .drills:
-                        ExercisesPanel(
-                            source: source,
-                            windows: windows,
-                            sideNames: sideNames,
-                            drillProgress: rally.drillProgress,
-                            matchId: analysisId,
-                            currentUserId: currentUserId,
-                            otherPartyLabel: otherPartyLabel,
-                            isCoach: isCoach,
-                            onSyncDrills: onSyncDrills
-                        )
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, Courtside.enabled ? 0 : MatchPageLayout.sectionGap)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // The page's `sectionGap`, inside the scroll rather than above it
-            // as the other sections take it: a pill row at the scroll view's
-            // top edge lost the upper half of its 44pt target, since nothing
-            // outside a scroll view's bounds takes a touch.
-            .padding(.top, MatchPageLayout.sectionGap)
+            .id(Courtside.enabled ? panel : nil)
         }
-        .background(Shuttl.bg)
+        .padding(.top, Courtside.enabled ? MatchPageLayout.sectionGap : 0)
+        .environment(\.matchReview, Courtside.enabled ? review : nil)
+        .background(Volleya.bg)
+        .environment(\.focusedAnalysisPlayer, focus)
+        .environment(\.replaySides, playerNames)
+        .environment(\.courtStudy, source?.study)
+        .environment(\.rallyNotebook, rally.rallyReviews.forVideo(video: analysisId, cloud: replaySource == .cloud))
         // One task keyed on `analysisId` (never two `.task(id:)` with the same
         // id, which races in SwiftUI): reads disk immediately, then watches the
         // clip cache so cloud runs landing after open bring in the Base panel.
         .task(id: analysisId) {
+            review.begin(video: analysisId, player: focusedPlayerId)
             chosen = nil
+            sideOverride = nil
+            showWholeMatch = false
+            seek = nil
+            pendingEnds = nil
             diskLoaded = false
             downloadCompleted = false
             downloadError = nil
@@ -219,21 +362,34 @@ struct AnalysisSection: View {
             hasSource: source != nil,
             attempt: downloadAttempt
         )) {
-            guard diskLoaded, source == nil, hasCloudPose, !downloading, !downloadCompleted, downloadError == nil else { return }
+            let refresh = replaySource == .cloud && downloadAttempt > 0
+            guard diskLoaded, source == nil || refresh, hasCloudPose, !downloading, !downloadCompleted, downloadError == nil else { return }
             downloading = true
             downloadProgress = 0
             let runner = localAnalysis
             let videoId = analysisId
             do {
-                let err = try await AnalyzeCoordinatorIosKt.installCloudPoseOrMessage(
+                #if DEBUG
+                let isDebug = true
+                #else
+                let isDebug = false
+                #endif
+                let err = try await AnalyzeCoordinatorIosKt.installCloudPoseWithOwnerOrMessage(
                     rally: rally,
                     videoId: videoId,
+                    debugLog: isDebug,
                     onProgress: { frac in
                         let v = frac.floatValue
                         Task { @MainActor in downloadProgress = v }
                     },
-                    saveCloudAnalysis: { id, outcome in
-                        try? runner?.saveCloudAnalysis(entryId: id, outcome: outcome)
+                    saveCloudAnalysis: { ownerId, id, outcome in
+                        KotlinBoolean(
+                            value: runner?.saveCloudAnalysis(
+                                ownerId: ownerId,
+                                entryId: id,
+                                outcome: outcome
+                            ) == true
+                        )
                     }
                 )
                 guard !Task.isCancelled else {
@@ -257,6 +413,78 @@ struct AnalysisSection: View {
         .onChange(of: runSettled) { _, _ in Task { await reload() } }
     }
 
+    @ViewBuilder private func panelContent(entry: LocalVideoEntry?) -> some View {
+        switch panel {
+        case .heatmap:
+            if Courtside.enabled { heatmap }
+            if let study = source?.study, let book = rally.rallyReviews.forVideo(
+                video: analysisId, cloud: replaySource == .cloud
+            ) {
+                PlayReviewButton(study: study, book: book, replay: replay, canEdit: isCoach) {
+                    Task { await reload() }
+                }
+                .id(ObjectIdentifier(study))
+            }
+            if !Courtside.enabled { heatmap }
+        case .replay:
+            if let replay {
+                if let localAnalysis, hasSkeleton {
+                    SkeletonPanel(
+                        entryId: analysisId, videoRelativePath: entry?.uri, runner: localAnalysis,
+                        prefs: rally.playbackPrefs, racketArmPrefs: rally.racketArmPrefs,
+                        sideNames: playerNames, replay: replay, replaySource: replaySource, initialTime: replayTime
+                    )
+                    .id(replay.hasClipTiming)
+                } else {
+                    StandaloneReplay(replay: replay, initialTime: replayTime, videoId: analysisId)
+                }
+            }
+        case .skeleton:
+            if let localAnalysis {
+                SkeletonPanel(
+                    entryId: analysisId,
+                    videoRelativePath: entry?.uri,
+                    runner: localAnalysis,
+                    prefs: rally.playbackPrefs,
+                    racketArmPrefs: rally.racketArmPrefs,
+                    sideNames: playerNames, initialTime: Courtside.enabled ? replayTime : nil
+                )
+            }
+        case .base:
+            BasePositionPanel(source: source, windows: windows, sideNames: playerNames,
+                onSwitch: { index in
+                    guard let study = source?.study else { return }
+                    let next = study.toggled(index: index)
+                    pendingEnds = next
+                    rally.rallyReviews.forVideo(video: analysisId, cloud: replaySource == .cloud)?.saveChanges(value: next)
+                    Task { await reload() }
+                },
+                onReview: { time in
+                    if Courtside.enabled {
+                        review.remember(seconds: time, video: analysisId)
+                        review.panel = .replay
+                    } else {
+                        seek = time
+                        chosen = .replay
+                    }
+                })
+                .id(Courtside.enabled ? startingSide : nil)
+        case .drills:
+            ExercisesPanel(
+                source: source,
+                windows: windows,
+                sideNames: playerNames,
+                drillProgress: rally.drillProgress,
+                matchId: analysisId,
+                isDoubles: isDoubles, onLinkPlayer: onLinkPlayer,
+                currentUserId: currentUserId,
+                otherPartyLabel: otherPartyLabel,
+                isCoach: isCoach,
+                onSyncDrills: onSyncDrills
+            )
+        }
+    }
+
     /// What the three stored reads produced, carried back from the task that
     /// did them.
     private struct Stored {
@@ -273,6 +501,8 @@ struct AnalysisSection: View {
     /// pose-less one whose empty track has to fall through to a stored one; see
     /// `heatmapSource`.
     private func reload() async {
+        reloadVersion += 1
+        let version = reloadVersion
         let done: LocalAnalysisState.Done? = {
             if case .done(let done) = localAnalysis?.state(for: analysisId) ?? .idle { return done }
             return nil
@@ -294,19 +524,31 @@ struct AnalysisSection: View {
             )
         }.value
 
-        guard !Task.isCancelled, id == analysisId else { return }
-        replay = stored.replay
-        replaySource = stored.track?.source
-        source = heatmapSource(done: done, stored: stored.track)
-        hasSkeleton = stored.hasSkeleton
-        // One source for the whole section. A median taken over one run's rally
-        // boundaries and plotted from another run's track is two answers on one
-        // court, so whichever run `heatmapSource` drew also supplies the windows.
-        windows = CloudRallyWindowsKt.rallyWindowsFor(
-            preferCloud: stored.track?.source == .cloud,
-            cloud: CloudRallyWindowsKt.cloudRallyWindows(clips: cloudClips, videoId: id),
+        guard !Task.isCancelled, id == analysisId, version == reloadVersion else { return }
+        let cloud = stored.track?.source == .cloud
+        let clipBounds = CloudRallyWindowsKt.rallyWindowsFor(
+            preferCloud: cloud, cloud: CloudRallyWindowsKt.cloudRallyWindows(clips: cloudClips, videoId: id),
             device: rallyWindows(done: done?.clips ?? [], stored: stored.clips)
         )
+        let notebook = rally.rallyReviews.forVideo(video: id, cloud: cloud)
+        let edits = notebook?.playEdits() ?? ""
+        let ends = notebook?.endChanges() ?? pendingEnds ?? ""
+        let resolved = heatmapSource(done: done, stored: stored.track)
+        let updated = await Task.detached(priority: .userInitiated) { () -> HeatmapSource? in
+            guard var input = resolved else { return nil }
+            input.study = CourtAnalysis(
+                near: input.tracks.first { $0.side == .near }?.track,
+                far: input.tracks.first { $0.side == .far }?.track,
+                fps: input.fps, replay: stored.replay, storedWindows: clipBounds, cloud: cloud, changes: ends, edits: edits
+            )
+            return input
+        }.value
+        guard !Task.isCancelled, id == analysisId, version == reloadVersion else { return }
+        replay = stored.replay
+        replaySource = stored.track?.source
+        source = updated
+        hasSkeleton = stored.hasSkeleton
+        windows = updated?.study?.windows ?? clipBounds
     }
 
     /// One match's court heatmap, or an honest line saying why there is none.
@@ -314,70 +556,108 @@ struct AnalysisSection: View {
     /// In memory if the run is still loaded, from disk otherwise - `reload`
     /// resolves which. A pose run costs minutes to half an hour, so losing its
     /// result to a termination and asking for another one is not an option.
+    private func heatmapControls(
+        sides: [CourtSide], side: CourtSide, scopes: [HeatmapScope], scope: HeatmapScope
+    ) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 8))
+        let names = playerNames
+        let title: (HeatmapScope) -> String = { $0 == .rallies ? "Rallies only" : $0.label }
+        return layout {
+            CourtsidePlayerSwitch(sides: sides, selected: side, names: names) {
+                review.select($0, names: names)
+            }
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            if scopes.count > 1 {
+                CourtsideMenu(
+                    options: scopes, selected: scope, name: "Heatmap range",
+                    identifier: "heatmap.scope", title: title, select: { review.scope = $0 }
+                ) {
+                    HStack(spacing: VolleyaSpacing.rowGap) {
+                        Text(title(scope))
+                        Image(systemName: "chevron.down").foregroundStyle(Volleya.textSecondary)
+                    }
+                    .volleyaType(VolleyaType.tab)
+                    .foregroundStyle(Volleya.text)
+                    .frame(minHeight: 44)
+                }
+                .layoutPriority(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, VolleyaGutter.page)
+        .padding(.bottom, VolleyaSpacing.rowGap)
+    }
+
     @ViewBuilder
     private var heatmap: some View {
         if let source {
+            let side = sideOverride ?? startingSide ?? .near
             let shown = source.tracks.first { $0.side == side } ?? source.tracks[0]
             let scopes = HeatmapScopeKt.heatmapScopes(windows: windows)
-            let shownScope = scopes.contains(scope) ? scope : scopes[0]
+            let selectedScope = Courtside.enabled ? review.scope : scope
+            let shownScope = scopes.contains(selectedScope) ? selectedScope : scopes[0]
             VStack(spacing: 0) {
-                if source.tracks.count > 1 {
-                    SideToggle(
-                        sides: source.tracks.map(\.side),
-                        selected: shown.side,
-                        onSelect: { side = $0 },
-                        names: sideNames
-                    )
-                    // The court's gutter, as on Base and Skeleton: at 16pt this
-                    // row stood wider than the section and panel rows above it
-                    // and jumped sideways on every switch to Base.
-                    .padding(.horizontal, ShuttlGutter.page)
-                    .padding(.vertical, 8)
-                }
-                if scopes.count > 1 {
-                    // Under Near | Far rather than beside it, so that row keeps
-                    // the full width it has on Base and does not change size on
-                    // a switch between the two.
-                    ShuttlPillTabs(
-                        labels: scopes.map(\.label),
-                        selectedIndex: scopes.firstIndex(of: shownScope) ?? 0,
-                        onSelect: { scope = scopes[$0] },
-                        accessibilityLabel: "Which part of the match",
-                        secondary: true
-                    )
-                    .padding(.horizontal, ShuttlGutter.page)
-                    .padding(.top, source.tracks.count > 1 ? 0 : 8)
-                    .padding(.bottom, 8)
+                if Courtside.enabled {
+                    heatmapControls(sides: trackedSides, side: shown.side, scopes: scopes, scope: shownScope)
+                } else {
+                    if source.tracks.count > 1 {
+                        SideToggle(
+                            sides: source.tracks.map(\.side),
+                            selected: shown.side,
+                            onSelect: { sideOverride = $0 },
+                            names: sideNames
+                        )
+                        // The court's gutter, as on Base and Skeleton: at 16pt this
+                        // row stood wider than the section and panel rows above it
+                        // and jumped sideways on every switch to Base.
+                        .padding(.horizontal, VolleyaGutter.page)
+                        .padding(.vertical, 8)
+                    }
+                    if scopes.count > 1 {
+                        VolleyaPillTabs(
+                            labels: scopes.map(\.label),
+                            selectedIndex: scopes.firstIndex(of: shownScope) ?? 0,
+                            onSelect: { scope = scopes[$0] },
+                            accessibilityLabel: "Which part of the match",
+                            secondary: true
+                        )
+                        .padding(.horizontal, VolleyaGutter.page)
+                        .padding(.top, source.tracks.count > 1 ? 0 : 8)
+                        .padding(.bottom, 8)
+                    }
                 }
                 CourtHeatmapView(
-                    track: shown.track,
+                    track: source.study?.player(side: shown.side)?.track ?? shown.track,
                     fps: source.fps,
                     rallies: shownScope == .rallies
                         ? RallyFrames.companion.of(windows: windows, fps: source.fps)
-                        : nil
+                        : nil,
+                    study: source.study, side: shown.side
                 )
             }
         } else if downloading || (hasCloudPose && !downloadCompleted && downloadError == nil) {
             VStack(spacing: 12) {
                 Text(PlayerInviteCopy.shared.ANALYSIS_DOWNLOADING)
-                    .shuttlType(ShuttlType.bodyMedium)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.bodyMedium)
+                    .foregroundStyle(Volleya.textSecondary)
                 if downloadProgress > 0 {
                     ProgressView(value: Double(downloadProgress), total: 1.0)
-                        .tint(Shuttl.accent)
+                        .tint(Volleya.accent)
                 } else {
                     ProgressView()
-                        .tint(Shuttl.accent)
+                        .tint(Volleya.accent)
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, ShuttlGutter.page)
+            .padding(.horizontal, VolleyaGutter.page)
             .padding(.vertical, 32)
         } else if let downloadError {
             VStack(spacing: 14) {
                 Text(downloadError)
-                    .shuttlType(ShuttlType.bodyMedium)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.bodyMedium)
+                    .foregroundStyle(Volleya.textSecondary)
                     .multilineTextAlignment(.center)
                 Button(PlayerInviteCopy.shared.ANALYSIS_RETRY) {
                     self.downloadError = nil
@@ -387,7 +667,7 @@ struct AnalysisSection: View {
                 .buttonStyle(CompactPillButtonStyle(secondary: true, fullTarget: true))
             }
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, ShuttlGutter.page)
+            .padding(.horizontal, VolleyaGutter.page)
             .padding(.vertical, 32)
         } else if downloadCompleted {
             PanelMessage(text: "No pose data was found for this match.")
@@ -409,6 +689,7 @@ struct AnalysisSection: View {
 struct HeatmapSource {
     let tracks: [PlayerTrackStore.SideTrack]
     let fps: Double
+    var study: CourtAnalysis? = nil
 }
 
 /// The two ends of the court, shown only where both were found.
@@ -429,16 +710,21 @@ struct SideToggle: View {
     let names: CourtSideNames?
 
     var body: some View {
-        ShuttlPillTabs(
-            labels: sides.map { CourtSideNamesKt.sideToggleLabel(side: $0, names: names) },
-            selectedIndex: max(0, sides.firstIndex(of: selected) ?? 0),
-            onSelect: { onSelect(sides[$0]) },
-            accessibilityLabel: "Which player",
-            // Secondary: the row belongs to the panel it sits in, under the
-            // Analysis section's own panel row.
-            secondary: true,
-            singleLine: true
-        )
+        if Courtside.enabled {
+            CourtsidePlayerSwitch(sides: sides, selected: selected, names: names, select: onSelect)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VolleyaPillTabs(
+                labels: sides.map { CourtSideNamesKt.sideToggleLabel(side: $0, names: names) },
+                selectedIndex: max(0, sides.firstIndex(of: selected) ?? 0),
+                onSelect: { onSelect(sides[$0]) },
+                accessibilityLabel: "Which player",
+                // Secondary: the row belongs to the panel it sits in, under the
+                // Analysis section's own panel row.
+                secondary: true,
+                singleLine: true
+            )
+        }
     }
 }
 
@@ -502,5 +788,165 @@ func heatmapSource(
 func rallyWindows(done: [PlayerTrackStore.Clip], stored: [PlayerTrackStore.Clip]) -> [RallyWindow] {
     (done.isEmpty ? stored : done).map {
         RallyWindow(index: Int32($0.index), startSeconds: $0.startSeconds, endSeconds: $0.endSeconds)
+    }
+}
+
+private struct PlayReviewButton: View {
+    let study: CourtAnalysis
+    let book: RallyNotebook
+    let replay: CourtReplay?
+    let canEdit: Bool
+    let saved: () -> Void
+    @State private var review: PlayReview?
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let review, !review.choices.isEmpty || !review.unmatched.isEmpty {
+                let count = review.unmatched.count
+                Button { open = true } label: {
+                    HStack {
+                        if Courtside.enabled { Image(systemName: "slider.horizontal.3") }
+                        Text(count == 0 ? review.title : "\(review.title) · \(count) unmatched")
+                        if Courtside.enabled { Spacer(); Image(systemName: "chevron.right") }
+                    }
+                    .frame(minHeight: 44)
+                    .courtsidePanel(inset: 12)
+                }
+                    .padding(.vertical, Courtside.enabled ? 12 : 0)
+                    .padding(.horizontal, VolleyaGutter.page)
+                    .sheet(isPresented: $open) {
+                        PlayReviewSheet(review: review) {
+                            open = false
+                            saved()
+                        }
+                    }
+            }
+        }
+        .task {
+            let result = await Task.detached(priority: .userInitiated) { [study, book, replay, canEdit] in
+                PlayReview(study: study, book: book, replay: replay, canEdit: canEdit)
+            }.value
+            if !Task.isCancelled { review = result }
+        }
+    }
+}
+
+private struct PlayReviewSheet: View {
+    let review: PlayReview
+    let saved: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var choice: PlayChoice?
+    @State private var from: UnmatchedCall?
+    @State private var to: CallCandidate?
+    @State private var failed = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let choice {
+                    PlayTimeFields(review: review, choice: choice, saved: saved)
+                } else {
+                    if !review.unmatched.isEmpty {
+                        Section("Unmatched calls") {
+                            Text("Review the old time and choose an available replay rally. Each move requires confirmation.")
+                            ForEach(review.unmatched, id: \.key) { old in
+                                Text(old.label).volleyaType(VolleyaType.titleMedium)
+                                if old.candidates.isEmpty {
+                                    Text("No nearby unlabelled rally. This call stays saved.")
+                                }
+                                ForEach(old.candidates, id: \.key) { candidate in
+                                    Button(candidate.label) { from = old; to = candidate }
+                                }
+                            }
+                        }
+                    }
+                    if !review.choices.isEmpty {
+                        Section("Play times") {
+                            ForEach(review.choices, id: \.index) { row in
+                                Button(row.label) { choice = row }
+                            }
+                        }
+                    }
+                }
+                if failed { Text("Could not save. Reopen the match and try again.").foregroundStyle(.red) }
+            }
+            .scrollContentBackground(Courtside.enabled ? .hidden : .automatic)
+            .background(Courtside.enabled ? Courtside.canvas : Color.clear)
+            .navigationTitle(choice?.label ?? review.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(choice == nil ? "Close" : "Back") {
+                        if choice == nil { dismiss() } else { choice = nil }
+                    }
+                }
+            }
+            .alert("Move saved call?", isPresented: Binding(get: { to != nil }, set: { if !$0 { to = nil } }),
+                   presenting: to) { target in
+                Button("Move call") {
+                    if let from, review.move(from: from.key, to: target.key) { saved() }
+                    else { failed = true }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { target in
+                Text("\(from?.label ?? "")\nMove to \(target.label)?")
+            }
+        }
+    }
+}
+
+private struct PlayTimeFields: View {
+    let review: PlayReview
+    let choice: PlayChoice
+    let saved: () -> Void
+    @State private var start = ""
+    @State private var end = ""
+    @State private var reset = false
+    @State private var preview: PlayPreview?
+    @State private var failed = false
+
+    private struct Input: Equatable {
+        let start: String
+        let end: String
+        let reset: Bool
+    }
+    @State private var computed: Input?
+
+    var body: some View {
+        let input = Input(start: start, end: end, reset: reset)
+        Section {
+            Text(review.explanation)
+            if !reset {
+                LabeledContent("Start in seconds") {
+                    TextField("Start", text: $start).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                }
+                LabeledContent("End in seconds") {
+                    TextField("End", text: $end).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                }
+            }
+            if let label = choice.resetLabel {
+                Button(reset ? "Keep editing" : label) { reset.toggle() }
+            }
+            if let preview, computed == input {
+                Text(CourtSummaryKt.playPreviewText(preview: preview)).volleyaType(VolleyaType.titleMedium)
+                Button(reset ? "Confirm reset" : "Apply times") {
+                    if review.applyPreview(preview: preview) { saved() } else { failed = true }
+                }
+            } else {
+                Text("Change the times within the recording. Keep rallies and changes of ends separate.")
+            }
+            if failed { Text("Could not save. Reopen the match and try again.").foregroundStyle(.red) }
+        } header: {
+            Text(choice.label)
+        }
+        .onAppear { start = choice.start; end = choice.end }
+        .task(id: input) {
+            let id = choice.index
+            let result = await Task.detached(priority: .userInitiated) { [review] in
+                review.preview(index: id, start: input.start, end: input.end, reset: input.reset)
+            }.value
+            if !Task.isCancelled { preview = result; computed = input }
+        }
     }
 }

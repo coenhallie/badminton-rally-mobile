@@ -14,7 +14,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.players.initials
 
 /** A player's row avatar. */
@@ -38,7 +38,7 @@ fun PlayerAvatar(name: String, size: Dp, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .size(size)
-            .background(ShuttlTheme.extended.sideHome, CircleShape)
+            .background(VolleyaTheme.extended.sideHome, CircleShape)
             .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
@@ -49,7 +49,7 @@ fun PlayerAvatar(name: String, size: Dp, modifier: Modifier = Modifier) {
                 lineHeight = letterSize,
                 fontWeight = FontWeight.Bold,
             ),
-            color = ShuttlTheme.extended.playerInitials,
+            color = VolleyaTheme.extended.playerInitials,
             maxLines = 1,
         )
     }

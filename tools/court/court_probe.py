@@ -2,7 +2,7 @@
 
 The Kotlin detector in :analysis (com.badmintontracker.analysis.court) is a port
 of this file; design docs/plans/2026-09-27-court-auto-detect-design.md. It is a
-development tool: it builds and checks the corpus in ~/shuttl-corpus/court-detect
+development tool: it builds and checks the corpus in ~/volleya-corpus/court-detect
 and is the oracle a divergence in the port is traced against, stage by stage.
 
     python3 tools/court/court_probe.py FRAME.png [...]   # detect, print, write FRAME_court.png

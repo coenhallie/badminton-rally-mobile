@@ -77,7 +77,7 @@ second.
 A Python reference implementation (`tools/court/court_probe.py`, OpenCV) was
 iterated on real frames until it worked, then frozen, then run on frames it had
 never seen. The frames, their labels and the reference answers are in
-`~/shuttl-corpus/court-detect/` (built by `tools/court/build_court_corpus.py`).
+`~/volleya-corpus/court-detect/` (built by `tools/court/build_court_corpus.py`).
 
 **The corpus.** 81 frames from 12 videos, labelled by eye from overlay contact
 sheets: 54 show a whole court, 27 do not.
@@ -411,7 +411,7 @@ not changed: the cloud reads them literally.
    distractor lines, occluders). Keypoints within 0.1 px median and 0.5 px
    worst of the truth; blank, noise-only and random-line images return not
    found.
-2. **Corpus, host** (`jvmTest`, runs when `~/shuttl-corpus/court-detect` exists):
+2. **Corpus, host** (`jvmTest`, runs when `~/volleya-corpus/court-detect` exists):
    - every one of the 81 labels reproduced (found and accepted exactly on the 54
      courts);
    - a port check, against the reference implementation's keypoints: median
@@ -553,7 +553,7 @@ one, the ruling.
 - **Find court is on its own full-width row under Undo | Clear**, not
   "beside" them (§5.1). Ruling: at 360 dp (the Galaxy S23's class) a third of
   the row leaves the label 50.7 dp where "Find court" needs 74.3 dp, and
-  `ShuttlButton` clips silently. iOS mirrors it.
+  `VolleyaButton` clips silently. iOS mirrors it.
 - **An edit cancels an in-flight finder call** and resets the status. Ruling
   (parity for iOS): an edit is a tap that changes the points, Undo or Clear; a
   tap that only selects is not. Without it, a tap during "Finding the
@@ -776,7 +776,7 @@ at least partly the renderer's 3x supersampling (0.158 px at 3x, 0.091 px at
 Four tapped corners 10 px off (`cams[2]`): within 0.5 px. JVM and iOS agree
 to about 1e-12.
 
-### Corpus test (host JVM), `~/shuttl-corpus/court-detect`
+### Corpus test (host JVM), `~/volleya-corpus/court-detect`
 
 `CourtCorpusTest`, `ANALYSIS_REQUIRE_CORPUS=1`, 81 frames from 12 videos:
 

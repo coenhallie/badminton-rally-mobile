@@ -175,4 +175,18 @@ final class VideoFrameSourceTests: XCTestCase {
     func testAnEmptySourceSizeBuildsNoCameraFollower() {
         XCTAssertNil(CameraFollower(markingTimeS: 0.1, sourceWidth: 0, sourceHeight: 1080, log: { _ in }))
     }
+
+    func testForEachFrameStopsImmediatelyWhenCancelled() throws {
+        let source = VideoFrameSource(url: try writeVideo(frames: 20))
+        var seen = 0
+        do {
+            try source.forEachFrame(isCancelled: { seen >= 3 }) { _ in
+                seen += 1
+            }
+            XCTFail("expected CancellationError")
+        } catch is CancellationError {
+            // expected
+        }
+        XCTAssertEqual(seen, 3)
+    }
 }

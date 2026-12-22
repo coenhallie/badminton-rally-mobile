@@ -20,11 +20,11 @@
 - **`CHANGELOG.md` is generator-owned.** Never hand-edit it.
 - **`iosApp/Sources/Info.plist` is generated** by XcodeGen from `iosApp/project.yml`. Edit `project.yml` and run `xcodegen generate --spec iosApp/project.yml --project iosApp`. New Swift files need this to be compiled at all, and an uncompiled file is not a build error - it shows up only as tests that quietly stop running.
 - **Start from a clean working tree.** `git status --porcelain` must show only the user's untracked `docs/2026-08-28-what-to-build-next-for-the-coach.pdf`.
-- **The wordmark is "SHUTTL."** The mock's "Rally" is placeholder. Do not rename anything.
+- **The wordmark is "Volleya."** The mock's "Rally" is placeholder. Do not rename anything.
 - **The accent is a fill colour, never a text colour.** Accent-coloured text uses `accentDark`.
 - **`textMuted` is for display sizes only, and only on `bg`.** It does not clear 3.0:1 on `bgTertiary` (2.920 light / 2.939 dark). Text on a raised surface uses `textTertiary`.
 - **Every new test must be proven able to fail.** Break the thing it guards, watch it go red, restore, watch it go green, and put the failing output in your report. Phase 1 shipped two tests that could not fail; both were found this way.
-- **A control's colour must come from a token, not from the platform.** Phase 1's greps searched for literal hex and were structurally blind to `.buttonStyle(.borderedProminent)`, `.tint`, `ButtonDefaults`, and asset colour sets, which resolve colour from the system. Every new control in this phase must set its colour explicitly from `Shuttl` / `MaterialTheme`. The DoD greps for these forms, not just literals.
+- **A control's colour must come from a token, not from the platform.** Phase 1's greps searched for literal hex and were structurally blind to `.buttonStyle(.borderedProminent)`, `.tint`, `ButtonDefaults`, and asset colour sets, which resolve colour from the system. Every new control in this phase must set its colour explicitly from `Volleya` / `MaterialTheme`. The DoD greps for these forms, not just literals.
 
 ### Exact copy
 
@@ -348,14 +348,14 @@ and state restored after a process death has been seen to arrive stale."
 
 ## Task 2: iOS typography adoption
 
-Phase 1 built the type scale but iOS has exactly ONE `.shuttlType` call site against 84 `.font(...)` sites, so `matches` and `share` currently render Archivo and the system font side by side. Android does not have this problem: all 15 M3 slots were put on Archivo centrally. This task closes the gap before Home is built, so Home is not the only screen in the app that looks finished.
+Phase 1 built the type scale but iOS has exactly ONE `.volleyaType` call site against 84 `.font(...)` sites, so `matches` and `share` currently render Archivo and the system font side by side. Android does not have this problem: all 15 M3 slots were put on Archivo centrally. This task closes the gap before Home is built, so Home is not the only screen in the app that looks finished.
 
 **Files:**
 - Modify: every iOS view with a `.font(...)` call. Enumerate them first with the grep in Step 1.
 - Test: `iosApp/Tests/TypographyAdoptionTests.swift`
 
 **Interfaces:**
-- Consumes: `ShuttlType` roles and `View.shuttlType(_:)` from phase 1.
+- Consumes: `VolleyaType` roles and `View.volleyaType(_:)` from phase 1.
 - Produces: nothing new. Later tasks simply inherit a consistent typeface.
 
 - [ ] **Step 1: Enumerate the sites**
@@ -369,14 +369,14 @@ Map each `.font(.system(size:weight:))` or `.font(.body)` etc. to the nearest ro
 
 | Existing | Role |
 | --- | --- |
-| `.largeTitle`, `.system(size: 34+)` | `ShuttlType.headlineLarge` |
-| `.title`, `.system(size: 26...33)` | `ShuttlType.headlineMedium` |
-| `.headline`, `.system(size: 16...17, weight: .semibold)` | `ShuttlType.titleLarge` |
-| `.subheadline`, `.system(size: 15)` | `ShuttlType.titleMedium` |
-| `.body`, `.system(size: 16)` | `ShuttlType.bodyLarge` |
-| `.callout`, `.system(size: 14)` | `ShuttlType.bodyMedium` |
-| `.footnote`, `.caption`, `.system(size: 11...12)` | `ShuttlType.bodySmall` |
-| `.system(size: 11, weight: .medium)` + `kerning` | `ShuttlType.labelSmall` |
+| `.largeTitle`, `.system(size: 34+)` | `VolleyaType.headlineLarge` |
+| `.title`, `.system(size: 26...33)` | `VolleyaType.headlineMedium` |
+| `.headline`, `.system(size: 16...17, weight: .semibold)` | `VolleyaType.titleLarge` |
+| `.subheadline`, `.system(size: 15)` | `VolleyaType.titleMedium` |
+| `.body`, `.system(size: 16)` | `VolleyaType.bodyLarge` |
+| `.callout`, `.system(size: 14)` | `VolleyaType.bodyMedium` |
+| `.footnote`, `.caption`, `.system(size: 11...12)` | `VolleyaType.bodySmall` |
+| `.system(size: 11, weight: .medium)` + `kerning` | `VolleyaType.labelSmall` |
 
 **Do NOT convert these**, and say in your report that you did not:
 - Anything inside a `Canvas` (`CourtMarkingView`, `SchematicCourtGuide`) - those size text against a scaled drawing context, not the type scale.
@@ -436,7 +436,7 @@ final class TypographyAdoptionTests: XCTestCase {
         }
         XCTAssertEqual(
             offenders.sorted(), [],
-            "these views still set a font directly instead of using .shuttlType(...): \(offenders.sorted())"
+            "these views still set a font directly instead of using .volleyaType(...): \(offenders.sorted())"
         )
     }
 }
@@ -448,7 +448,7 @@ Expected: FAIL, listing every unconverted view by name. That list is your work q
 
 - [ ] **Step 4: Convert the sites**
 
-Work file by file, smallest first. For each, replace `.font(X)` with `.shuttlType(ShuttlType.<role>)` per the mapping table. `.shuttlType` applies font, kerning and leading together, so remove any adjacent `.kerning(...)` that the role now supplies - leaving both would double the tracking.
+Work file by file, smallest first. For each, replace `.font(X)` with `.volleyaType(VolleyaType.<role>)` per the mapping table. `.volleyaType` applies font, kerning and leading together, so remove any adjacent `.kerning(...)` that the role now supplies - leaving both would double the tracking.
 
 Change ONLY the font expression. No padding, frame, colour or structural change.
 
@@ -660,7 +660,7 @@ The mock collapses today's three-item "+" menu into one button. The three action
 - Create: `androidApp/src/main/java/com/badmintontracker/android/home/AddMatchSheet.kt`
 
 **Interfaces:**
-- Consumes: `ShuttlType`, `ShuttlRadius`, `Shuttl` / `MaterialTheme` tokens.
+- Consumes: `VolleyaType`, `VolleyaRadius`, `Volleya` / `MaterialTheme` tokens.
 - Produces: iOS `struct AddMatchSheet: View` taking `onNewMatch: () -> Void`, `onRecord: () -> Void`, `onImport: () -> Void`. Android `@Composable fun AddMatchSheet(onNewMatch: () -> Unit, onRecord: () -> Unit, onImport: () -> Unit, onDismiss: () -> Unit)`. Tasks 7 and 8 present them.
 
 There is no unit test here: the sheet is three rows that call three closures, with no logic to assert. Its verification is the visual check in Task 9 and the fact that the three actions still reach the same code paths they do today. Say so in your report rather than inventing a test that asserts a closure was stored.
@@ -688,26 +688,26 @@ struct AddMatchSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             row("New match", systemImage: "plus.circle", action: onNewMatch)
-            Divider().overlay(Shuttl.border)
+            Divider().overlay(Volleya.border)
             row("Record video", systemImage: "video", action: onRecord)
-            Divider().overlay(Shuttl.border)
+            Divider().overlay(Volleya.border)
             row("Import video", systemImage: "square.and.arrow.down", action: onImport)
         }
         .padding(.vertical, 8)
         .presentationDetents([.height(220)])
         .presentationDragIndicator(.visible)
-        .background(Shuttl.bgSecondary)
+        .background(Volleya.bgSecondary)
     }
 
     private func row(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: systemImage)
-                    .foregroundStyle(Shuttl.accentDark)
+                    .foregroundStyle(Volleya.accentDark)
                     .frame(width: 24)
                 Text(title)
-                    .shuttlType(ShuttlType.bodyLarge)
-                    .foregroundStyle(Shuttl.text)
+                    .volleyaType(VolleyaType.bodyLarge)
+                    .foregroundStyle(Volleya.text)
                 Spacer()
             }
             .padding(.horizontal, 24)
@@ -719,7 +719,7 @@ struct AddMatchSheet: View {
 }
 ```
 
-Note `Shuttl.accentDark` for the glyph, not `Shuttl.accent`: these are icons on a surface, which is text-like usage, and `accent` does not clear 4.5:1 on a light background.
+Note `Volleya.accentDark` for the glyph, not `Volleya.accent`: these are icons on a surface, which is text-like usage, and `accent` does not clear 4.5:1 on a light background.
 
 - [ ] **Step 3: Implement the Android sheet**
 
@@ -733,7 +733,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 
 /**
  * The three ways a match starts, behind Home's one "Add new match" button.
@@ -902,20 +902,20 @@ struct MatchesDrawer<Content: View>: View {
             footer
         }
         .frame(width: width)
-        .background(Shuttl.bgInput)
-        .overlay(alignment: .trailing) { Rectangle().fill(Shuttl.border).frame(width: 1) }
+        .background(Volleya.bgInput)
+        .overlay(alignment: .trailing) { Rectangle().fill(Volleya.border).frame(width: 1) }
         .ignoresSafeArea(edges: .bottom)
     }
 
     private var header: some View {
         HStack {
             Text("Matches")
-                .shuttlType(ShuttlType.headlineMedium)
-                .foregroundStyle(Shuttl.textHeading)
+                .volleyaType(VolleyaType.headlineMedium)
+                .foregroundStyle(Volleya.textHeading)
             Spacer()
             Button { withAnimation(.snappy(duration: 0.24)) { isOpen = false } } label: {
                 Image(systemName: "xmark")
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .foregroundStyle(Volleya.textSecondary)
             }
             .accessibilityLabel("Close matches")
         }
@@ -928,18 +928,18 @@ struct MatchesDrawer<Content: View>: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Divider().overlay(Shuttl.border)
+            Divider().overlay(Volleya.border)
             Button("Labels", action: onLabels)
-                .shuttlType(ShuttlType.bodyMedium)
-                .foregroundStyle(Shuttl.text)
+                .volleyaType(VolleyaType.bodyMedium)
+                .foregroundStyle(Volleya.text)
                 .padding(.horizontal, 24).padding(.vertical, 14)
             Button("Sign out", action: onSignOut)
-                .shuttlType(ShuttlType.bodyMedium)
-                .foregroundStyle(Shuttl.text)
+                .volleyaType(VolleyaType.bodyMedium)
+                .foregroundStyle(Volleya.text)
                 .padding(.horizontal, 24).padding(.vertical, 14)
             Text(versionLabel())
-                .shuttlType(ShuttlType.bodySmall)
-                .foregroundStyle(Shuttl.textTertiary)
+                .volleyaType(VolleyaType.bodySmall)
+                .foregroundStyle(Volleya.textTertiary)
                 .padding(.horizontal, 24).padding(.bottom, 20)
         }
     }
@@ -957,7 +957,7 @@ struct MatchesDrawer<Content: View>: View {
 }
 ```
 
-Note the footer uses `Shuttl.textTertiary` for the version string, not `textMuted` - `textMuted` is display-sizes-only and fails contrast on raised surfaces.
+Note the footer uses `Volleya.textTertiary` for the version string, not `textMuted` - `textMuted` is display-sizes-only and fails contrast on raised surfaces.
 
 - [ ] **Step 4: Build and run the full suite**
 
@@ -1014,7 +1014,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.badmintontracker.android.BuildConfig
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 
 /**
  * The matches drawer's contents: the list that used to be the app's front door,
@@ -1044,7 +1044,7 @@ fun MatchesDrawerContent(
         Text(
             text = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
             style = MaterialTheme.typography.bodySmall,
-            color = ShuttlTheme.extended.textTertiary,
+            color = VolleyaTheme.extended.textTertiary,
             modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 20.dp),
         )
     }
@@ -1130,15 +1130,15 @@ struct HeroTickerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 40 * 0.08) {
             Text(HeroTicker.leadLine)
-                .foregroundStyle(Shuttl.textHeading)
+                .foregroundStyle(Volleya.textHeading)
             Text(HeroTicker.phrases[index])
-                .foregroundStyle(Shuttl.textMuted)
+                .foregroundStyle(Volleya.textMuted)
                 .opacity(leaving ? 0 : 1)
                 .offset(y: leaving ? -12 : 0)
                 .animation(.easeOut(duration: 0.38), value: leaving)
                 .animation(.easeOut(duration: 0.38), value: index)
         }
-        .shuttlType(ShuttlType.display)
+        .volleyaType(VolleyaType.display)
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: isPaused) { await run() }
     }
@@ -1165,7 +1165,7 @@ struct HeroTickerView: View {
 
 It must contain, in this order: the `CreateFlowDestination` enum from Step 1; state for `drawerOpen`, `showAddSheet`, and every `@State` moved off `ClipListView` that the navigation needs; a `NavigationStack` whose root is the Home layout; and every `.navigationDestination` that `ClipListView` used to carry, unchanged.
 
-Home's layout: top bar with a hamburger on the LEFT (where the drawer comes from and where the swipe starts), the "SHUTTL." wordmark, and an ellipsis menu on the right holding Labels, Sign out, the theme toggle and the version string. Then `LocalAnalysisBanner` if it applies. Then the hero at a fixed offset from the top, not centred, so the line does not shift as phrases of different lengths cycle. Then a spacer. Then the two 60pt pill buttons and the hint line, in a 24pt gutter.
+Home's layout: top bar with a hamburger on the LEFT (where the drawer comes from and where the swipe starts), the "Volleya." wordmark, and an ellipsis menu on the right holding Labels, Sign out, the theme toggle and the version string. Then `LocalAnalysisBanner` if it applies. Then the hero at a fixed offset from the top, not centred, so the line does not shift as phrases of different lengths cycle. Then a spacer. Then the two 60pt pill buttons and the hint line, in a 24pt gutter.
 
 The whole thing is wrapped in `MatchesDrawer`, and the left edge carries a `DragGesture` limited to `DrawerDragMath.edgeZoneWidth`.
 
@@ -1230,7 +1230,7 @@ In `Route.kt`, add `@Serializable data object Home : Route` and delete `ClipList
 
 - [ ] **Step 4: Write the hero composable**
 
-Mirror `HeroTickerView.swift`: two stacked `Text`s, `ShuttlTypeExtras.display`, 2600ms dwell, 380ms transition, second line in `ShuttlTheme.extended.textMuted`.
+Mirror `HeroTickerView.swift`: two stacked `Text`s, `VolleyaTypeExtras.display`, 2600ms dwell, 380ms transition, second line in `VolleyaTheme.extended.textMuted`.
 
 Reduce Motion on Android is `Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f`. Read it once in a `remember`; when zero, show the first phrase and do not start the loop.
 
@@ -1277,11 +1277,11 @@ the hint reads Your matches rather than promising a swipe the OS eats."
 Small, self-contained items phase 1's final review triaged as carry-forward. Grouped into one task because each is a one-line change with no test of its own.
 
 **Files:**
-- Modify: `iosApp/Sources/Theme/ShuttlPalette.swift`, `androidApp/.../ui/theme/ShuttlPalette.kt` (add `onError`)
+- Modify: `iosApp/Sources/Theme/VolleyaPalette.swift`, `androidApp/.../ui/theme/VolleyaPalette.kt` (add `onError`)
 - Modify: `iosApp/Sources/Components/ErrorBanner.swift:9`, `androidApp/.../ui/components/ErrorBanner.kt`
 - Modify: `androidApp/.../scoring/ScoringScreen.kt:398,428,446`, `iosApp/Sources/Scoring/ScoringView.swift:321,333,343`
 - Modify: `androidApp/.../localvideo/court/CourtMarkingScreen.kt:413`
-- Test: extend `ShuttlPaletteTests.swift` / `ShuttlPaletteTest.kt`, `ShuttlShapesTest.kt`
+- Test: extend `VolleyaPaletteTests.swift` / `VolleyaPaletteTest.kt`, `VolleyaShapesTest.kt`
 
 - [ ] **Step 1: Add an `onError` token**
 
@@ -1289,11 +1289,11 @@ Small, self-contained items phase 1's final review triaged as carry-forward. Gro
 
 - [ ] **Step 2: Close the shape-test hole**
 
-`ShuttlShapes.extraSmall` could be reverted to `0.dp` today and both shape tests would still pass. Extend `ShuttlShapesTest.material_shapes_are_no_longer_square` to assert all five M3 slots, not two.
+`VolleyaShapes.extraSmall` could be reverted to `0.dp` today and both shape tests would still pass. Extend `VolleyaShapesTest.material_shapes_are_no_longer_square` to assert all five M3 slots, not two.
 
 - [ ] **Step 3: Route the off-scale radii**
 
-Six sites use a literal `6.dp` / `cornerRadius: 6`, which is not on the scale. Change them to `ShuttlRadius.extraSmall` (8) unless 8 visibly breaks the layout, in which case leave the site and report it.
+Six sites use a literal `6.dp` / `cornerRadius: 6`, which is not on the scale. Change them to `VolleyaRadius.extraSmall` (8) unless 8 visibly breaks the layout, in which case leave the site and report it.
 
 - [ ] **Step 4: Convert Android's last system-font text**
 
@@ -1331,7 +1331,7 @@ grep -rn "borderedProminent\|\.tint(\|ButtonDefaults\|\.accentColor" iosApp/Sour
 # Direct fonts outside the allowed list
 grep -rn "\.font(" iosApp/Sources | grep -v "Theme/\|CourtMarkingView\|SchematicCourtGuide\|ScoringView"
 # Hardcoded palette hex
-grep -rn "0x22C55E\|0x16A34A\|0x3EE27C" iosApp/Sources androidApp/src/main | grep -v ShuttlPalette
+grep -rn "0x22C55E\|0x16A34A\|0x3EE27C" iosApp/Sources androidApp/src/main | grep -v VolleyaPalette
 ```
 
 Each must return nothing, or a line you can justify in the report.

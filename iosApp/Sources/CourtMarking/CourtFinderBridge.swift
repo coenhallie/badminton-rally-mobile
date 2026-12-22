@@ -91,17 +91,25 @@ enum CourtFinderBridge {
     }
 
     /// One line per answer, as Android's `LogcatCourtFinderLog` writes it.
-    /// Notice level and public, like `LocalAnalysisRunner.systemLog`, so
-    /// `log show` prints the numbers. A call that failed, rather than found
-    /// nothing, is a warning.
+    /// Debug builds log publicly so `log show` prints the numbers; Release
+    /// builds keep default OSLog redaction. A call that failed, rather than
+    /// found nothing, is a warning.
     private static func log(_ call: String, _ finding: CourtFinding) {
         let residual = finding.residualPx.map { "\($0.doubleValue)" } ?? "null"
         let line = "\(call): reason=\(finding.reason) residualPx=\(residual) millis=\(finding.millis)"
+        #if DEBUG
         if finding.reason.hasPrefix("error") {
             logger.warning("\(line, privacy: .public)")
         } else {
             logger.notice("\(line, privacy: .public)")
         }
+        #else
+        if finding.reason.hasPrefix("error") {
+            logger.warning("\(line)")
+        } else {
+            logger.notice("\(line)")
+        }
+        #endif
     }
 
     private static let logger = Logger(subsystem: "com.badmintontracker.ios", category: "CourtFinder")

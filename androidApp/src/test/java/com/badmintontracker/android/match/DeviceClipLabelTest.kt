@@ -14,11 +14,11 @@ class DeviceClipLabelTest {
     }
 
     @Test fun its_length_goes_through_the_shared_formatter() {
-        assertEquals("7.5s", deviceClipLength(clip(3, 12.34, 19.86)))
+        assertEquals("Clip length 7.5s", deviceClipLength(clip(3, 12.34, 19.86)))
     }
 
     @Test fun the_player_title_is_the_row_on_one_line() {
-        assertEquals("Rally #3 · 7.5s", deviceClipLabel(clip(3, 12.34, 19.86)))
+        assertEquals("Rally #3 · Clip length 7.5s", deviceClipLabel(clip(3, 12.34, 19.86)))
     }
 
     // Clips recovered by filename have no bounds; a fabricated "0.0s"

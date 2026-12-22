@@ -37,7 +37,7 @@ final class ClipDetailModel {
                 try await rally.clips.refresh()
                 found = try? await firstCachedClip()
             } catch {
-                self.error = "Couldn't load clip: \(error.localizedDescription)"
+                self.error = Self.friendlyLoadError(error)
             }
         }
         guard let clip = found else {
@@ -198,6 +198,14 @@ final class ClipDetailModel {
     func currentTimeSeconds() -> Float {
         guard let time = player?.currentTime(), time.isNumeric else { return 0 }
         return Float(CMTimeGetSeconds(time))
+    }
+
+    nonisolated static func friendlyLoadError(_ error: Error) -> String {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain {
+            return "Couldn't load clip. Check your connection and try again."
+        }
+        return "Couldn't load clip. Please try again."
     }
 
     private func firstCachedClip() async throws -> RallyClip? {

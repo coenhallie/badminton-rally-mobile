@@ -7,17 +7,17 @@ import SwiftUI
 /// androidApp's `HomeTopBar`.
 ///
 /// The splash and the sign-in screen draw the same header with the wordmark
-/// as the title in `titleRole` (`ShuttlType.wordmark`), so the title slot is
+/// as the title in `titleRole` (`VolleyaType.wordmark`), so the title slot is
 /// one place across the launch: the wordmark holds still from the splash to
 /// sign-in, and "Players" takes its place once signed in.
 struct HomeHeader<Trailing: View>: View {
     let title: String
-    let titleRole: ShuttlType.Role
+    let titleRole: VolleyaType.Role
     let trailing: Trailing
 
     init(
         _ title: String,
-        titleRole: ShuttlType.Role = ShuttlType.headlineLarge,
+        titleRole: VolleyaType.Role = VolleyaType.headlineLarge,
         @ViewBuilder trailing: () -> Trailing
     ) {
         self.title = title
@@ -28,8 +28,8 @@ struct HomeHeader<Trailing: View>: View {
     var body: some View {
         HStack {
             Text(title)
-                .shuttlType(titleRole)
-                .foregroundStyle(Shuttl.textHeading)
+                .volleyaType(titleRole)
+                .foregroundStyle(Volleya.textHeading)
             Spacer()
             trailing
                 // The trailing controls' 44pt targets reach into the padding
@@ -42,8 +42,8 @@ struct HomeHeader<Trailing: View>: View {
         // overhang, which is what it is with a target in it. Without this the
         // splash, which has no trailing control, drew a shorter header than
         // sign-in, and the wordmark jumped 2pt on the handover.
-        .frame(minHeight: ShuttlTarget.minimum - 2 * Self.targetOverhang)
-        .padding(.leading, ShuttlGutter.page)
+        .frame(minHeight: VolleyaTarget.minimum - 2 * Self.targetOverhang)
+        .padding(.leading, VolleyaGutter.page)
         // The filter row's inset: a trailing control centred in a 44pt box
         // lands in one column with the info button and the rows' menus below.
         .padding(.trailing, MatchFilterRow.trailingInset)
@@ -58,7 +58,7 @@ struct HomeHeader<Trailing: View>: View {
 
 extension HomeHeader where Trailing == EmptyView {
     /// A header with nothing trailing: the splash's.
-    init(_ title: String, titleRole: ShuttlType.Role = ShuttlType.headlineLarge) {
+    init(_ title: String, titleRole: VolleyaType.Role = VolleyaType.headlineLarge) {
         self.init(title, titleRole: titleRole) { EmptyView() }
     }
 }

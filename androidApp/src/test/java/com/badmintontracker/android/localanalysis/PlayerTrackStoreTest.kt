@@ -5,6 +5,8 @@ import com.badmintontracker.analysis.player.CourtSide
 import com.badmintontracker.analysis.player.PlayerSample
 import com.badmintontracker.analysis.player.PlayerSelection
 import com.badmintontracker.analysis.player.PlayerTrack
+import com.badmintontracker.shared.local.ContactReview
+import com.badmintontracker.shared.prefs.RacketArm
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import org.junit.Rule
@@ -29,6 +31,72 @@ class PlayerTrackStoreTest {
         framesWithPose = 1,
         rejections = emptyMap(),
     )
+
+    @Test
+    fun a_completed_empty_recut_clears_the_previous_index_and_media() {
+        val file = File(temp.root, "local-clips/e1/rally-1.mp4").apply { parentFile!!.mkdirs(); writeText("old") }
+        store().saveClips("e1", listOf(ClipCutter.Clip(1, file, 1.0, 3.0)))
+        store().saveClips("e1", emptyList())
+        store().loadClips("e1").isEmpty() shouldBe true
+        file.exists() shouldBe false
+    }
+
+    @Test
+    fun recutting_publishes_only_a_complete_set() {
+        val old = File(temp.root, "local-clips/e1/rally-1.mp4").apply { parentFile!!.mkdirs(); writeText("old") }
+        store().saveClips("e1", listOf(ClipCutter.Clip(1, old, 1.0, 3.0)))
+        shouldThrow<IllegalStateException> {
+            store().replaceClips("e1") { stage ->
+                File(stage, "rally-1.mp4").writeText("partial")
+                error("encoder interrupted")
+            }
+        }
+        store().loadClips("e1").single().file.readText() shouldBe "old"
+        val clips = store().replaceClips("e1") { stage ->
+            listOf(ClipCutter.Clip(1, File(stage, "rally-1.mp4").apply { writeText("new") }, 2.0, 4.0))
+        }
+        store().loadClips("e1") shouldBe clips
+        clips.single().file.readText() shouldBe "new"
+        old.exists() shouldBe false
+    }
+
+    @Test
+    fun rally_evidence_survives_track_reload_on_the_source_clock() {
+        val far = track.copy(samples = listOf(PlayerSample(0, Point(1.0, 2.0)), PlayerSample(2, Point(1.0, 2.0))))
+        val s = store()
+        s.saveAll("e1", TrackSource.LOCAL, listOf(PlayerSelection(CourtSide.NEAR, track, emptyList()),
+            PlayerSelection(CourtSide.FAR, far, emptyList())), 30.0, """{"firstFrame":0,"times":[0.0,0.065,0.1],"flights":[],"rallies":[{"start":0.0,"end":0.1,"review":0.0,"action":{"start":0.0,"end":0.1,"possibleWide":true}}]}""")
+        val replay = requireNotNull(s.load("e1")!!.courtReplay())
+        val ending = requireNotNull(replay.rallyEnding(0))
+        ending.possibleWide shouldBe true
+        ending.farZone shouldBe "Far · rear court · right"
+        ending.nearZone shouldBe null
+        replay.stepTime(.1, -1) shouldBe .065
+    }
+
+    @Test
+    fun line_review_uses_the_observed_frame_even_when_the_action_ends_later() {
+        val s = store()
+        val near = track.copy(samples = listOf(PlayerSample(0, Point(1.0, 9.0)), PlayerSample(2, Point(1.0, 9.0))))
+        val data = """{"firstFrame":0,"times":[0.0,0.065,0.1],"flights":[],"rallies":[{"start":0.0,"end":0.1,"review":0.0,"action":{"start":0.0,"end":0.1,"cue":{"kind":"SIDELINE","time":0.065}}}]}"""
+        s.saveAll("e1", TrackSource.LOCAL, listOf(PlayerSelection(CourtSide.NEAR, near, emptyList())), 30.0, data)
+        val ending = requireNotNull(s.load("e1")!!.courtReplay()?.rallyEnding(0))
+        ending.possibleWide shouldBe false
+        ending.cue?.time shouldBe .065
+        ending.finish shouldBe .1
+    }
+
+    @Test
+    fun reloaded_contact_uses_source_time_and_waits_for_the_racket_hand() {
+        val s = store()
+        val near = track.copy(samples = listOf(PlayerSample(0, Point(1.0, 9.0)), PlayerSample(2, Point(1.0, 9.0))))
+        val data = """{"firstFrame":0,"times":[0.0,0.065,0.1],"flights":[],"rallies":[{"start":0.0,"end":0.1,"review":0.0,"contacts":[{"time":0.065,"point":{"x":1.5,"y":1.1,"z":1.9},"arm":"RIGHT","reach":"LEFT"}]}]}"""
+        s.saveAll("e1", TrackSource.LOCAL, listOf(PlayerSelection(CourtSide.NEAR, near, emptyList())), 30.0, data)
+        val contact = requireNotNull(s.load("e1")!!.courtReplay()?.rallyEnding(0)).contacts.single()
+        contact.time shouldBe .065
+        ContactReview(contact, null).stroke shouldBe null
+        ContactReview(contact, RacketArm.RIGHT).stroke shouldBe "Likely backhand"
+    }
 
     @Test
     fun replay_is_atomic_with_its_track_and_does_not_survive_a_new_run() {
@@ -230,5 +298,18 @@ class PlayerTrackStoreTest {
         val loaded = s.loadClips("e1")
         loaded.map { it.index } shouldBe listOf(1)
         loaded.single().file.canonicalFile shouldBe legit.canonicalFile
+    }
+
+    @Test
+    fun `load rejects corrupted v3 files with negative or overflowing sampleCount`() {
+        val store = PlayerTrackStore(temp.root)
+        val dir = File(temp.root, "player-tracks").apply { mkdirs() }
+        val trackFile = File(dir, "e1.track")
+
+        trackFile.writeText("v3 30.0 1\nNEAR 10 -1\n")
+        store.load("e1") shouldBe null
+
+        trackFile.writeText("v3 30.0 1\nNEAR 10 ${Int.MAX_VALUE}\n0,1.0,2.0\n")
+        store.load("e1") shouldBe null
     }
 }

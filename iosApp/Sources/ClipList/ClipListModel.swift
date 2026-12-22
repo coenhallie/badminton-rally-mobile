@@ -64,6 +64,11 @@ final class ClipListModel {
     /// thing start() does once per model rather than once per appearance - see
     /// `start()` for why the loops must not share this latch.
     private var initialRefreshStarted = false
+    /// Active in-flight refresh task and generation counter so overlapping
+    /// `refresh()` calls coalesce onto one network pass and `isRefreshing`
+    /// always resets cleanly.
+    private var inFlightRefresh: Task<Void, Never>?
+    private var refreshTicket: UInt64 = 0
 
     // The stores this model reads and deletes through. `rally`'s own unless a
     // test hands in a double: a delete's outcome turns on what the server
@@ -237,7 +242,27 @@ final class ClipListModel {
     }
 
     func refresh() async {
+        if let existing = inFlightRefresh {
+            await existing.value
+            return
+        }
+        refreshTicket &+= 1
+        let ticket = refreshTicket
         isRefreshing = true
+        let task = Task { @MainActor in
+            defer {
+                if self.refreshTicket == ticket {
+                    self.inFlightRefresh = nil
+                    self.isRefreshing = false
+                }
+            }
+            await self.performRefresh()
+        }
+        inFlightRefresh = task
+        await task.value
+    }
+
+    private func performRefresh() async {
         error = nil
         let isCoach = rally.auth.accountRole() == .coach
         do {
@@ -270,7 +295,6 @@ final class ClipListModel {
         regroup()
         storedResultsRefreshGeneration += 1
         refreshGeneration += 1
-        isRefreshing = false
     }
 
     /// Deletes the cloud match, and with it the file on this phone when the row

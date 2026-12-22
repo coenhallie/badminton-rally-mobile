@@ -11,7 +11,7 @@
 **Spec:** `docs/superpowers/specs/2026-11-23-player-invites-design.md`
 
 ## Global Constraints
-- Invite codes: 8 uppercase chars from unambiguous Crockford alphabet `23456789ABCDEFGHJKMNPQRSTUVWXYZ`, formatted `XXXX-XXXX`, 7-day expiry, single-use, QR payload `shuttl-invite:<CODE>`.
+- Invite codes: 8 uppercase chars from unambiguous Crockford alphabet `23456789ABCDEFGHJKMNPQRSTUVWXYZ`, formatted `XXXX-XXXX`, 7-day expiry, single-use, QR payload `volleya-invite:<CODE>`.
 - Public registration stays closed; `redeem-player-invite` sets `app_metadata.account_role = 'player'`, skips `seed_annotation_labels_on_signup`, and enforces `is_coach_account()` on all coach write RLS policies (`players`, `videos`, `score_logs`, `annotation_labels`, `rally_clips`, `rally_annotations`, `storage.objects` `videos` bucket).
 - Raw `public.videos` and `public.score_logs` `SELECT` stay owner-only; linked players read via `list_linked_score_logs()` and `get_cloud_pose_artifact(p_video_id)` with opponent `player_id` UUIDs masked and names resolved.
 - Linked players see Heatmap, Base, and Drills only (no Skeleton / no `videos` storage bucket read); `list_match_metadata()` returns `has_cloud_pose` and `AnalysisSection` auto-downloads + caches `poses.raw` once on open.

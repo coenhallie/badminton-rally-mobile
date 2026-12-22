@@ -32,7 +32,7 @@ sys.path.insert(0, str(HERE.parents[2] / "badminton-tracker" / "backend"))
 from pose_metrics_probe import STRIDE, decode, letterbox  # noqa: E402
 from raw_inference_codec import RawBox, RawFrame, RawHeader, RawKeypoint, RawPerson, encode  # noqa: E402
 
-CORPUS = Path.home() / "shuttl-corpus"
+CORPUS = Path.home() / "volleya-corpus"
 
 
 class _Camera:

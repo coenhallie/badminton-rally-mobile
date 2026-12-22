@@ -12,7 +12,7 @@ import Shared
 /// cannot reach Settings.
 struct SignInView: View {
     let rally: RallyApp
-    @Binding var isLinkingInvite: Bool
+    @Binding var linkingInviteOwner: UUID?
     @State private var email = ""
     @State private var password = ""
     @State private var isSubmitting = false
@@ -23,9 +23,9 @@ struct SignInView: View {
 
     private enum Field { case email, password }
 
-    init(rally: RallyApp, isLinkingInvite: Binding<Bool> = .constant(false)) {
+    init(rally: RallyApp, linkingInviteOwner: Binding<UUID?> = .constant(nil)) {
         self.rally = rally
-        self._isLinkingInvite = isLinkingInvite
+        self._linkingInviteOwner = linkingInviteOwner
         // Seeded from the stored preference, as SettingsView's is: the
         // `.task` below only delivers it after the first frame, so in dark
         // theme the button first drew the moon and "Switch to dark mode".
@@ -34,7 +34,7 @@ struct SignInView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HomeHeader(SignInCopy.shared.WORDMARK, titleRole: ShuttlType.wordmark) {
+            HomeHeader(SignInCopy.shared.WORDMARK, titleRole: VolleyaType.wordmark) {
                 themeButton
             }
             ScrollView {
@@ -42,15 +42,16 @@ struct SignInView: View {
                     // Capped, then the gutter outside the cap, so on a phone
                     // the heading lines up with the wordmark at exactly the
                     // gutter and only a wider screen centres the column.
+                    .courtsidePanel(inset: 18, radius: 24)
                     .frame(maxWidth: 400, alignment: .leading)
-                    .padding(.horizontal, ShuttlGutter.page)
+                    .padding(.horizontal, VolleyaGutter.page)
                     .padding(.top, 8)
                     .padding(.bottom, 24)
                     .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .background(Shuttl.bg)
+        .background(Volleya.bg)
         .task {
             for await mode in rally.themePrefs.mode {
                 themeMode = mode
@@ -71,17 +72,17 @@ struct SignInView: View {
             AccessibilityNotification.Announcement(announcement).post()
         }
         .sheet(isPresented: $showJoinInvite) {
-            JoinInviteView(rally: rally, isLinkingInvite: $isLinkingInvite)
+            JoinInviteView(rally: rally, linkingInviteOwner: $linkingInviteOwner)
         }
     }
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(SignInCopy.shared.TITLE)
-                .shuttlType(ShuttlType.headlineLarge)
-                .foregroundStyle(Shuttl.textHeading)
+                .volleyaType(VolleyaType.headlineLarge)
+                .foregroundStyle(Volleya.textHeading)
 
-            ShuttlTextField(SignInCopy.shared.EMAIL, text: $email)
+            VolleyaTextField(SignInCopy.shared.EMAIL, text: $email)
                 .keyboardType(.emailAddress)
                 .textContentType(.username)
                 .textInputAutocapitalization(.never)
@@ -92,7 +93,7 @@ struct SignInView: View {
                 .disabled(isSubmitting)
                 .padding(.top, 24)
 
-            ShuttlTextField(SignInCopy.shared.PASSWORD, text: $password, secure: true)
+            VolleyaTextField(SignInCopy.shared.PASSWORD, text: $password, secure: true)
                 .textContentType(.password)
                 .submitLabel(.go)
                 .focused($focus, equals: .password)
@@ -111,7 +112,7 @@ struct SignInView: View {
                 HStack(spacing: 8) {
                     if isSubmitting {
                         ProgressView()
-                            .tint(Shuttl.onAccent)
+                            .tint(Volleya.onAccent)
                             .controlSize(.small)
                     }
                     Text(isSubmitting ? SignInCopy.shared.SUBMITTING : SignInCopy.shared.SUBMIT)
@@ -122,12 +123,12 @@ struct SignInView: View {
             .padding(.top, 24)
 
             HStack(spacing: 12) {
-                Rectangle().fill(Shuttl.border).frame(height: 1)
+                Rectangle().fill(Volleya.border).frame(height: 1)
                 Text(PlayerInviteCopy.shared.SIGN_IN_INVITE_DIVIDER)
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textTertiary)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textTertiary)
                     .fixedSize()
-                Rectangle().fill(Shuttl.border).frame(height: 1)
+                Rectangle().fill(Volleya.border).frame(height: 1)
             }
             .padding(.top, 24)
 
@@ -145,8 +146,8 @@ struct SignInView: View {
                 Text(versionLabel())
                     .padding(.top, 8)
             }
-            .shuttlType(ShuttlType.bodySmall)
-            .foregroundStyle(Shuttl.textTertiary)
+            .volleyaType(VolleyaType.bodySmall)
+            .foregroundStyle(Volleya.textTertiary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
         }
@@ -161,9 +162,9 @@ struct SignInView: View {
             rally.themePrefs.toggle()
         } label: {
             Image(systemName: themeMode == .dark ? "sun.max" : "moon")
-                .shuttlType(ShuttlType.titleMedium)
-                .foregroundStyle(Shuttl.textSecondary)
-                .frame(width: ShuttlTarget.minimum, height: ShuttlTarget.minimum)
+                .volleyaType(VolleyaType.titleMedium)
+                .foregroundStyle(Volleya.textSecondary)
+                .frame(width: VolleyaTarget.minimum, height: VolleyaTarget.minimum)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)

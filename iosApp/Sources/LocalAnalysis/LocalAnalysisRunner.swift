@@ -200,6 +200,9 @@ final class LocalAnalysisRunner {
         if deviceRuns[entryId] != run {
             deviceRuns[entryId] = run
         }
+        if state == nil && !running.contains(entryId) {
+            entryGenerations.removeValue(forKey: entryId)
+        }
     }
 
     /// Every run as the shared match list sees it, keyed by entry id. Derived
@@ -214,6 +217,25 @@ final class LocalAnalysisRunner {
     private nonisolated let tracks = PlayerTrackStore()
     private nonisolated let skeletons = SkeletonStore()
     private nonisolated let log: @Sendable (String) -> Void
+    private nonisolated let throughput: DeviceThroughputRepository?
+
+    /// Share of a pose-enabled decode+inference pass attributed to base work,
+    /// matching Android's `LocalAnalysisRunner.BASE_SHARE`.
+    nonisolated static let baseThroughputShare = 0.51
+
+    private final class CancellationFlag: @unchecked Sendable {
+        private let state = OSAllocatedUnfairLock<Bool>(initialState: false)
+        var isCancelled: Bool { state.withLock { $0 } }
+        func cancel() { state.withLock { $0 = true } }
+    }
+
+    private struct RunBookkeeping {
+        var generation: UInt64 = 0
+        var activeTasks: [String: Task<Void, Never>] = [:]
+        var cancelFlags: [String: CancellationFlag] = [:]
+    }
+
+    private nonisolated let runLock = OSAllocatedUnfairLock<RunBookkeeping>(initialState: RunBookkeeping())
 
     /// Which analyses are in flight.
     ///
@@ -222,6 +244,12 @@ final class LocalAnalysisRunner {
     /// a different question, and the idle timer's lifetime depends on getting it
     /// right rather than on matching a particular state.
     private var running: Set<String> = []
+
+    /// Generation at which each entry's state was started on the main actor.
+    /// Used by `clearStatesBefore(generation:)` so an account-clear cleanup
+    /// queued for generation `G` drops older entries (`< G`) without clobbering
+    /// runs already started by a newly signed-in account at `>= G`.
+    private var entryGenerations: [String: UInt64] = [:]
 
     /// Whether the app is in the background, and so whether a run in flight is
     /// getting any CPU.
@@ -232,8 +260,12 @@ final class LocalAnalysisRunner {
     /// which of two words a row uses for the same live run.
     private var isBackgrounded = false
 
-    init(log: @escaping @Sendable (String) -> Void = { _ in }) {
+    init(
+        log: @escaping @Sendable (String) -> Void = { _ in },
+        throughput: DeviceThroughputRepository? = nil
+    ) {
         self.log = log
+        self.throughput = throughput
     }
 
     /// The sink the app hands its runners: the system log, under this app's
@@ -242,11 +274,15 @@ final class LocalAnalysisRunner {
     /// Without it the engine's and the coordinator's lines went nowhere, and
     /// the one that says how the camera tracking went ("camera: N samples
     /// followed, M dropped") is the only way to tell a run that followed the
-    /// camera from one that fell back to the fixed marks. Notice level, and
-    /// public, so `log show` prints the lines rather than `<private>` and
-    /// without being asked for info messages. Tests keep the silent default.
+    /// camera from one that fell back to the fixed marks. Debug builds log
+    /// publicly so `log show` prints them; Release builds use default OSLog
+    /// redaction. Tests keep the silent default.
     nonisolated static let systemLog: @Sendable (String) -> Void = { line in
+        #if DEBUG
         logger.notice("\(line, privacy: .public)")
+        #else
+        logger.notice("\(line)")
+        #endif
     }
 
     private nonisolated static let logger = Logger(subsystem: "com.badmintontracker.ios", category: "LocalAnalysis")
@@ -306,23 +342,48 @@ final class LocalAnalysisRunner {
         skeletons.has(entryId: entryId, source: .cloud) || skeletons.has(entryId: entryId, source: .local)
     }
 
-    /// Store what a cloud analysis produced for this entry.
+    /// Store what a cloud analysis produced for an explicit `ownerId`, writing
+    /// directly to that owner's account root regardless of cold-start or
+    /// concurrent `AnalysisFiles.activeDirectory` transitions.
+    nonisolated func saveCloudAnalysis(ownerId: String, entryId: String, outcome: CloudPoseOutcome) -> Bool {
+        guard let root = AnalysisFiles.accountRoot(baseDir: AnalysisFiles.baseDirectory, ownerId: ownerId) else {
+            return false
+        }
+        return saveCloudAnalysis(root: root, entryId: entryId, outcome: outcome)
+    }
+
+    /// Store what a cloud analysis produced for this entry under the current
+    /// active analysis directory.
     ///
     /// Writes into the cloud subtree, which is what keeps `skeletonAction` -
     /// "a completed run is the new truth for its entry" - from being able to
     /// delete it on the next rally-only device run. Android's
     /// `saveCloudAnalysis`, field for field.
-    nonisolated func saveCloudAnalysis(entryId: String, outcome: CloudPoseOutcome) throws {
-        try tracks.saveAll(
-            entryId: entryId, source: .cloud,
-            selections: outcome.selections, fps: outcome.fps, replayData: outcome.replayData
-        )
-        try skeletons.saveAll(
-            entryId: entryId, source: .cloud,
-            selections: outcome.selections, fps: outcome.fps,
-            videoWidth: Int(outcome.videoWidth), videoHeight: Int(outcome.videoHeight),
-            marks: outcome.marks
-        )
+    nonisolated func saveCloudAnalysis(entryId: String, outcome: CloudPoseOutcome) -> Bool {
+        guard let root = AnalysisFiles.activeDirectory else { return false }
+        return saveCloudAnalysis(root: root, entryId: entryId, outcome: outcome)
+    }
+
+    private nonisolated func saveCloudAnalysis(root: URL, entryId: String, outcome: CloudPoseOutcome) -> Bool {
+        guard outcome.selections.contains(where: { !$0.track.samples.isEmpty }) else { return false }
+        let pinnedTracks = PlayerTrackStore(root: root)
+        let pinnedSkeletons = SkeletonStore(root: root)
+        do {
+            // The track makes this analysis discoverable. Publish it last.
+            try pinnedSkeletons.saveAll(
+                entryId: entryId, source: .cloud,
+                selections: outcome.selections, fps: outcome.fps,
+                videoWidth: Int(outcome.videoWidth), videoHeight: Int(outcome.videoHeight),
+                marks: outcome.marks
+            )
+            try pinnedTracks.saveAll(
+                entryId: entryId, source: .cloud,
+                selections: outcome.selections, fps: outcome.fps, replayData: outcome.replayData
+            )
+            return pinnedTracks.load(entryId: entryId, source: .cloud) != nil
+        } catch {
+            return false
+        }
     }
 
     /// Every entry with a track this app can draw.
@@ -379,42 +440,165 @@ final class LocalAnalysisRunner {
 
     // MARK: - Running
 
+    /// Records measured inference throughput matching Android's `BASE_SHARE = 0.51`.
+    nonisolated static func recordMeasuredThroughput(
+        into throughput: DeviceThroughputRepository?,
+        inferenceMs: Double,
+        totalFrames: Int,
+        wantsPose: Bool
+    ) {
+        guard let throughput, totalFrames > 0, inferenceMs.isFinite, inferenceMs > 0 else { return }
+        let perFrame = inferenceMs / Double(totalFrames)
+        throughput.record(
+            baseMsPerFrame: wantsPose ? perFrame * baseThroughputShare : perFrame,
+            poseMsPerFrame: wantsPose ? KotlinDouble(value: perFrame * (1.0 - baseThroughputShare)) : nil,
+            cutMsPerClipSecond: nil
+        )
+    }
+
     func start(
         entryId: String,
         videoPath: String,
         keypoints: CourtKeypoints,
         metrics: Set<AnalysisMetric> = [.rallyClips]
     ) {
+        let currentGen = runLock.withLock { $0.generation }
+        guard AnalysisFiles.isValidEntryId(entryId) else {
+            entryGenerations[entryId] = currentGen
+            set(.failed(message: AnalysisFiles.Failure.invalidEntryId(entryId).localizedDescription), for: entryId)
+            return
+        }
+        if running.contains(entryId), (entryGenerations[entryId] ?? 0) < currentGen {
+            running.remove(entryId)
+        }
         guard !running.contains(entryId) else { return }
+        let runScope = AnalysisFiles.currentScope
+        guard let runRoot = AnalysisFiles.activeDirectory else {
+            entryGenerations[entryId] = currentGen
+            set(.failed(message: AnalysisFiles.Failure.signedOut.localizedDescription), for: entryId)
+            return
+        }
         guard ModelCatalog.canAnalyseOnDevice else {
+            entryGenerations[entryId] = currentGen
             set(.failed(message: IosLocalInferenceEngine.Failure.noModels.localizedDescription), for: entryId)
             return
         }
+        let cancelFlag = CancellationFlag()
+        let runGeneration: UInt64 = runLock.withLock { state in
+            state.cancelFlags[entryId] = cancelFlag
+            return state.generation
+        }
+        entryGenerations[entryId] = runGeneration
         running.insert(entryId)
         set(.preparing(message: "Preparing video"), for: entryId)
 
         let wantsPose = metrics.contains { $0.needsPose }
-        Task.detached(priority: .userInitiated) { [weak self] in
+        let isRunValid: @Sendable () -> Bool = { [weak self] in
+            guard let self, !cancelFlag.isCancelled, !Task.isCancelled else { return false }
+            let genMatches = self.runLock.withLock { $0.generation == runGeneration }
+            guard genMatches else { return false }
+            return AnalysisFiles.currentScope == runScope && AnalysisFiles.activeDirectory == runRoot
+        }
+
+        let task = Task.detached(priority: .userInitiated) { [weak self] in
+            guard let self else { return }
             let started = Date()
             do {
-                let outcome = try await self?.analyse(
+                try await self.analyse(
                     entryId: entryId, videoPath: videoPath, keypoints: keypoints,
-                    metrics: metrics, wantsPose: wantsPose, started: started
+                    metrics: metrics, wantsPose: wantsPose, started: started,
+                    runRoot: runRoot, runGeneration: runGeneration, isRunValid: isRunValid
                 )
-                _ = outcome
+            } catch is CancellationError {
+                // Cancelled via cancelAll() or account change — drop silently.
             } catch {
-                await self?.finish(entryId: entryId, with: .failed(message: error.localizedDescription))
+                if isRunValid() {
+                    await self.finishIfValid(
+                        entryId: entryId,
+                        generation: runGeneration,
+                        with: .failed(message: error.localizedDescription)
+                    )
+                }
             }
-            await self?.released(entryId)
+            await self.released(entryId, generation: runGeneration, cancelFlag: cancelFlag)
+        }
+
+        let cancelledBeforeRegister = runLock.withLock { state -> Bool in
+            if state.generation != runGeneration || cancelFlag.isCancelled {
+                return true
+            }
+            state.activeTasks[entryId] = task
+            return false
+        }
+        if cancelledBeforeRegister {
+            cancelFlag.cancel()
+            task.cancel()
         }
     }
 
-    private func released(_ entryId: String) {
-        running.remove(entryId)
+    private func released(_ entryId: String, generation: UInt64, cancelFlag: CancellationFlag) {
+        let currentGen = runLock.withLock { state -> UInt64 in
+            if state.cancelFlags[entryId] === cancelFlag {
+                state.cancelFlags.removeValue(forKey: entryId)
+                state.activeTasks.removeValue(forKey: entryId)
+            }
+            return state.generation
+        }
+        if currentGen == generation && entryGenerations[entryId] == generation {
+            running.remove(entryId)
+        }
     }
 
-    private func finish(entryId: String, with state: LocalAnalysisState) {
+    private func finishIfValid(entryId: String, generation: UInt64, with state: LocalAnalysisState) {
+        let genMatches = runLock.withLock { $0.generation == generation }
+        guard genMatches else { return }
         set(state, for: entryId)
+    }
+
+    /// Synchronously invalidates every in-flight run from any thread (e.g.
+    /// `RallyApp.registerOnAccountCleared`), returning the new generation so
+    /// the caller can clear UI state on the main actor without clobbering a
+    /// newer account's runs.
+    @discardableResult
+    nonisolated func invalidateInFlightRuns() -> UInt64 {
+        let (gen, tasks, flags) = runLock.withLock { state -> (UInt64, [Task<Void, Never>], [CancellationFlag]) in
+            state.generation &+= 1
+            let tasks = Array(state.activeTasks.values)
+            let flags = Array(state.cancelFlags.values)
+            state.activeTasks.removeAll()
+            state.cancelFlags.removeAll()
+            return (state.generation, tasks, flags)
+        }
+        for flag in flags { flag.cancel() }
+        for task in tasks { task.cancel() }
+        return gen
+    }
+
+    /// Clears main-actor state only for entries recorded at a generation
+    /// strictly older than `generation`, leaving any run started for a newer
+    /// account at `>= generation` untouched.
+    func clearStatesBefore(generation: UInt64) {
+        let candidateIds = Set(states.keys)
+            .union(running)
+            .union(settledRuns)
+            .union(deviceRuns.keys)
+            .union(entryGenerations.keys)
+        for entryId in candidateIds where (entryGenerations[entryId] ?? 0) < generation {
+            running.remove(entryId)
+            entryGenerations.removeValue(forKey: entryId)
+            set(nil, for: entryId)
+        }
+    }
+
+    /// Cancels every in-flight on-device run and drops all in-memory states
+    /// (called on sign-out and account switch).
+    func cancelAll() {
+        _ = invalidateInFlightRuns()
+        running.removeAll()
+        states.removeAll()
+        settledRuns.removeAll()
+        deviceRuns.removeAll()
+        entryGenerations.removeAll()
     }
 
     /// Called by the app when the scene goes to the BACKGROUND.
@@ -477,12 +661,26 @@ final class LocalAnalysisRunner {
         keypoints: CourtKeypoints,
         metrics: Set<AnalysisMetric>,
         wantsPose: Bool,
-        started: Date
+        started: Date,
+        runRoot: URL,
+        runGeneration: UInt64,
+        isRunValid: @escaping @Sendable () -> Bool
     ) async throws {
+        guard isRunValid() else { throw CancellationError() }
         let source = URL(fileURLWithPath: videoPath)
-        await MainActor.run { set(.analysing(fraction: 0), for: entryId) }
+        let pinnedTracks = PlayerTrackStore(root: runRoot)
+        let pinnedSkeletons = SkeletonStore(root: runRoot)
 
-        let engine = IosLocalInferenceEngine(wantsPose: wantsPose, log: log)
+        await MainActor.run {
+            if isRunValid() { set(.analysing(fraction: 0), for: entryId) }
+        }
+
+        let engine = IosLocalInferenceEngine(
+            wantsPose: wantsPose,
+            marks: keypoints.toAnalysis(),
+            log: log,
+            isCancelled: { !isRunValid() }
+        )
         // Marks saved before they carried a time were drawn on whichever frame
         // the marking screen's generator returned, often a later sync frame
         // than the 0.1 s it asked for. Asked again, the same way, it names that
@@ -501,36 +699,52 @@ final class LocalAnalysisRunner {
         // analyzeThrowing, not analyze: Kotlin's Result reaches Objective-C as a
         // bare id, so a failed analysis would cast to nil in Swift and read as
         // "returned nothing" rather than as the decode error it was.
+        let inferenceStarted = Date()
         let result = try await coordinator.analyzeThrowing(
             videoPath: source.path,
             keypoints: keypoints,
             onProgress: { [weak self] fraction in
+                guard isRunValid() else { return }
                 let value = fraction.floatValue
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, isRunValid() else { return }
                     // One assignment, two words for it: a run in the background
                     // is still moving through frames whenever the system lets
                     // it, and it is the app's own state - not the run's - that
                     // decides which of them a row shows.
-                    self.set(
-                        self.isBackgrounded
+                    self.finishIfValid(
+                        entryId: entryId,
+                        generation: runGeneration,
+                        with: self.isBackgrounded
                             ? .paused(.analysing(fraction: value))
-                            : .analysing(fraction: value),
-                        for: entryId
+                            : .analysing(fraction: value)
                     )
                 }
             }
         )
+        guard isRunValid() else { throw CancellationError() }
+
+        let inferenceMs = Date().timeIntervalSince(inferenceStarted) * 1000.0
+        Self.recordMeasuredThroughput(
+            into: throughput,
+            inferenceMs: inferenceMs,
+            totalFrames: Int(result.result.totalFrames),
+            wantsPose: wantsPose
+        )
+
+        guard isRunValid() else { throw CancellationError() }
 
         // Written before the clips are cut, which is minutes of work: a track
         // that survived the analysis should not be lost to a failure - or a
         // backgrounding - in the step after it.
         if result.selections.contains(where: { !$0.track.samples.isEmpty }) {
-            try tracks.saveAll(
+            try pinnedTracks.saveAll(
                 entryId: entryId, source: .local, selections: result.selections,
                 fps: result.result.fps, replayData: result.replayData
             )
         }
+
+        guard isRunValid() else { throw CancellationError() }
 
         // Kept only for the latest run that asked for it: a run that did not ask
         // for a skeleton, or asked but found nobody, removes the previous one,
@@ -540,56 +754,79 @@ final class LocalAnalysisRunner {
         let skeleton = SkeletonDecisionKt.skeletonAction(metrics: metrics, poses: result.selections.first { !$0.poses.isEmpty }?.poses ?? [])
         switch skeleton {
         case .save:
-            try skeletons.saveAll(
+            try pinnedSkeletons.saveAll(
                 entryId: entryId, source: .local, selections: result.selections, fps: result.result.fps,
                 videoWidth: Int(result.videoWidth), videoHeight: Int(result.videoHeight),
                 marks: keypoints.toAnalysis()
             )
         case .delete:
-            try skeletons.delete(entryId: entryId)
+            try pinnedSkeletons.delete(entryId: entryId)
         default:
             break
         }
 
+        guard isRunValid() else { throw CancellationError() }
+
         let windows = metrics.contains(.rallyClips) ? result.clipWindows : []
-        await MainActor.run { set(.cutting(done: 0, total: windows.count), for: entryId) }
-        var clips: [PlayerTrackStore.Clip] = []
-        if metrics.contains(.rallyClips) {
-            guard AnalysisFiles.isValidEntryId(entryId) else {
-                throw AnalysisFiles.Failure.invalidEntryId(entryId)
-            }
-            if !windows.isEmpty {
-                let directory = try AnalysisFiles.directory("local-clips/\(entryId)")
-                clips = try await ClipCutter().cut(source: source, windows: windows, into: directory) { done in
-                    Task { @MainActor [weak self] in
-                        self?.set(.cutting(done: done, total: windows.count), for: entryId)
-                    }
-                }
-                let kept = Set(clips.map { $0.url.lastPathComponent })
-                Self.cleanStaleClips(in: directory, keeping: kept)
-                try tracks.saveClips(entryId: entryId, clips: clips)
-            } else if let directory = AnalysisFiles.validatedSubdirectory(in: "local-clips", entryId: entryId) {
-                Self.cleanStaleClips(in: directory, keeping: [])
-                let indexFile = directory.appendingPathComponent("clips.index")
-                if AnalysisFiles.isStrictlyInside(indexFile, base: directory) {
-                    try? FileManager.default.removeItem(at: indexFile)
-                }
+        await MainActor.run {
+            if isRunValid() {
+                finishIfValid(
+                    entryId: entryId,
+                    generation: runGeneration,
+                    with: isBackgrounded
+                        ? .paused(.cutting(done: 0, total: windows.count))
+                        : .cutting(done: 0, total: windows.count)
+                )
             }
         }
+        let clips: [PlayerTrackStore.Clip]
+        if metrics.contains(.rallyClips) {
+            clips = try await pinnedTracks.replaceClips(entryId: entryId, shouldCommit: isRunValid) { stage in
+                guard !windows.isEmpty else { return [] }
+                return try await ClipCutter().cut(
+                    source: source,
+                    windows: windows,
+                    into: stage,
+                    onProgress: { done in
+                        guard isRunValid() else { return }
+                        Task { @MainActor [weak self] in
+                            guard let self, isRunValid() else { return }
+                            self.finishIfValid(
+                                entryId: entryId,
+                                generation: runGeneration,
+                                with: self.isBackgrounded
+                                    ? .paused(.cutting(done: done, total: windows.count))
+                                    : .cutting(done: done, total: windows.count)
+                            )
+                        }
+                    },
+                    isCancelled: { !isRunValid() }
+                )
+            }
+        } else {
+            clips = []
+        }
+
+        guard isRunValid() else { throw CancellationError() }
 
         let elapsed = Date().timeIntervalSince(started)
         await MainActor.run {
-            set(.done(LocalAnalysisState.Done(
-                rallies: result.result.rallies.count,
-                shuttleVisible: result.result.shuttlePositions.values.filter(\.visible).count,
-                totalFrames: Int(result.result.totalFrames),
-                clips: clips,
-                elapsedSeconds: elapsed,
-                playerTrack: result.playerTrack,
-                fps: result.result.fps,
-                skeletonSaved: skeleton == .save,
-                farTrack: result.selections.first { $0.side == .far }?.track
-            )), for: entryId)
+            guard isRunValid() else { return }
+            finishIfValid(
+                entryId: entryId,
+                generation: runGeneration,
+                with: .done(LocalAnalysisState.Done(
+                    rallies: result.result.rallies.count,
+                    shuttleVisible: result.result.shuttlePositions.values.filter(\.visible).count,
+                    totalFrames: Int(result.result.totalFrames),
+                    clips: clips,
+                    elapsedSeconds: elapsed,
+                    playerTrack: result.playerTrack,
+                    fps: result.result.fps,
+                    skeletonSaved: skeleton == .save,
+                    farTrack: result.selections.first { $0.side == .far }?.track
+                ))
+            )
         }
         log("local analysis done: \(clips.count) clips in \(Int(elapsed))s")
     }
@@ -600,16 +837,6 @@ final class LocalAnalysisRunner {
     func clearSettled() {
         for (entryId, state) in states where !isDeviceRunInFlight(state) {
             set(nil, for: entryId)
-        }
-    }
-
-    private nonisolated static func cleanStaleClips(in directory: URL, keeping: Set<String>) {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        for name in names where name.hasPrefix("rally-") && name.hasSuffix(".mp4") && !keeping.contains(name) {
-            let target = directory.appendingPathComponent(name)
-            if AnalysisFiles.isStrictlyInside(target, base: directory) {
-                try? FileManager.default.removeItem(at: target)
-            }
         }
     }
 }

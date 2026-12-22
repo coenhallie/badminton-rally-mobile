@@ -21,6 +21,7 @@ import com.badmintontracker.shared.scoring.Side
 import com.badmintontracker.shared.scoring.attachStatusFor
 import com.badmintontracker.shared.scoring.buildScoreMatchCard
 import com.badmintontracker.shared.scoring.playersLine
+import com.badmintontracker.shared.util.videoJoinKey
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -36,7 +37,7 @@ fun List<RallyClip>.matchTitle(): String? =
 fun buildMatchList(input: MatchListInput): MatchList = buildMatchList(input, TimeZone.currentSystemDefault())
 
 internal fun buildMatchList(input: MatchListInput, timeZone: TimeZone): MatchList {
-    val clipsByVideo = input.clips.groupBy { it.videoId }
+    val clipsByVideo = input.clips.groupBy { it.videoId.videoJoinKey() }
     fun ownedVideo(videoId: String?): List<RallyClip> =
         videoId?.let(clipsByVideo::get).orEmpty().takeIf { it.firstOrNull()?.isOwnedBy(input.currentUserId) == true }.orEmpty()
 
@@ -55,7 +56,7 @@ internal fun buildMatchList(input: MatchListInput, timeZone: TimeZone): MatchLis
     val videoClaimedBy = mutableMapOf<String, String>() // video id -> the log.id that claimed it
     val logVideoId = mutableMapOf<String, String?>() // log.id -> the video id it kept, if any
     for (log in input.scoreLogs) {
-        val videoId = log.videoId
+        val videoId = log.videoId?.videoJoinKey()
         logVideoId[log.id] = if (videoId != null && videoId !in videoClaimedBy) {
             videoClaimedBy[videoId] = log.id
             videoId
@@ -84,13 +85,14 @@ internal fun buildMatchList(input: MatchListInput, timeZone: TimeZone): MatchLis
     // all.
     val logEntry = mutableMapOf<String, LocalVideoEntry>()
     val standaloneEntries = mutableListOf<LocalVideoEntry>()
-    val (byVideoId, byScoreLogId) = input.localEntries.partition { it.id in videoClaimedBy }
+    val (byVideoId, byScoreLogId) = input.localEntries.partition { it.id.videoJoinKey() in videoClaimedBy }
     for (entry in byVideoId + byScoreLogId) {
-        val claimerLogId = videoClaimedBy[entry.id]
+        val localKey = entry.id.videoJoinKey()
+        val claimerLogId = videoClaimedBy[localKey]
         val targetLogId = claimerLogId ?: entry.scoreLogId?.takeIf { it in logIds }
         when {
             targetLogId != null && targetLogId !in logEntry -> logEntry[targetLogId] = entry
-            targetLogId != null -> if (entry.scoreLogId == null) standaloneEntries += entry else claimed += entry.id
+            targetLogId != null -> if (entry.scoreLogId == null) standaloneEntries += entry else claimed += localKey
             // scoreLogId names a log not (yet) in the list: hidden rather than
             // shown as an orphaned row, per review focus 1. Claiming the id
             // here (without a row) is what stops its clips, if any have
@@ -101,7 +103,7 @@ internal fun buildMatchList(input: MatchListInput, timeZone: TimeZone): MatchLis
             // deleted or no longer visible to this account - once an
             // authoritative sync confirms it; this fold never has that
             // authority, so it only hides the row, it never drops it.
-            entry.scoreLogId != null -> claimed += entry.id
+            entry.scoreLogId != null -> claimed += localKey
             else -> standaloneEntries += entry
         }
     }
@@ -113,39 +115,35 @@ internal fun buildMatchList(input: MatchListInput, timeZone: TimeZone): MatchLis
         // id stands in, as long as nothing else already claimed it (a log that
         // lost its own video id to an earlier collision in (a) must not then
         // also take an id some other row already owns).
-        val videoId = logVideoId[log.id] ?: entry?.id?.takeIf { it !in claimed }
+        val videoId = logVideoId[log.id] ?: entry?.id?.videoJoinKey()?.takeIf { it !in claimed }
         val clips = ownedVideo(videoId)
-        listOfNotNull(entry?.id, videoId).forEach { claimed += it }
+        listOfNotNull(entry?.id?.videoJoinKey(), videoId).forEach { claimed += it }
         mine += scoreItem(log, entry, clips, input, timeZone)
     }
 
     // Videos filmed on their own. (e) Skip anything a score row already claimed.
     for (entry in standaloneEntries) {
-        if (entry.id in claimed) continue
-        claimed += entry.id
-        mine += videoItem(entry, ownedVideo(entry.id), input, timeZone)
+        val key = entry.id.videoJoinKey()
+        if (!claimed.add(key)) continue
+        mine += videoItem(entry, ownedVideo(key), input, timeZone)
     }
 
     // Coached score-born matches for linked player profiles (read-only).
     val linkedPlayerIds = input.linkedProfiles.map { it.playerId }.toSet()
     val linkedPlayersAsProfiles = input.linkedProfiles.map { it.toPlayer() }
     val coached = mutableListOf<MatchListItem>()
-    val coachedVideoClaimedBy = mutableMapOf<String, String>()
     for (log in input.linkedScoreLogs) {
-        val videoId = log.videoId?.takeIf { it !in claimed && it !in coachedVideoClaimedBy }
-        if (videoId != null) {
-            coachedVideoClaimedBy[videoId] = log.id
-            claimed += videoId
-        }
-        val clips = videoId?.let(clipsByVideo::get).orEmpty()
+        val key = log.videoId?.videoJoinKey()?.takeIf { claimed.add(it) }
+        val clips = key?.let(clipsByVideo::get).orEmpty()
+        val videoId = clips.firstOrNull()?.videoId ?: log.videoId?.takeIf { key != null }
         coached += coachedScoreItem(log, videoId, clips, input, linkedPlayersAsProfiles, timeZone)
     }
 
     val shared = mutableListOf<MatchListItem>()
-    for ((videoId, clips) in clipsByVideo) {
+    for ((key, clips) in clipsByVideo) {
         // (e) Skip anything a score row already claimed.
-        if (videoId in claimed) continue
-        claimed += videoId
+        if (!claimed.add(key)) continue
+        val videoId = clips.first().videoId
         val meta = input.metadataByVideoId[videoId]
         val isCoachedVideo = !clips.first().isOwnedBy(input.currentUserId) &&
             meta != null &&
@@ -279,16 +277,16 @@ private fun videoItem(
     sharer: String? = null,
 ): MatchListItem {
     val id = entry?.id ?: clips.first().videoId
-    val videoId = id.takeIf { clips.isNotEmpty() }
-    val meta = input.metadataByVideoId[id]
+    val videoId = clips.firstOrNull()?.videoId
+    val meta = input.metadataByVideoId[videoId ?: id] ?: input.metadataByVideoId[id]
     val deviceClips = entry?.let { input.deviceClipCounts[it.id] } ?: 0
     val (analyses, heatmapId) = analysesFor(entry, videoId, clips.size, input)
     val asks = if (entry != null) entryAsks(entry, input, analyses.isNotEmpty()) else Asks(MatchAction.NONE, null, false)
     val sortAt = entry?.addedAtEpochMs ?: clips.minOf { it.createdAt }.toEpochMilliseconds()
-    val rallies = if (clips.isNotEmpty()) clips.size else deviceClips
+    val clipCount = if (clips.isNotEmpty()) clips.size else deviceClips
     val detail = listOfNotNull(
-        ralliesText(rallies),
-        entry?.takeIf { rallies == 0 }?.let { formatClock(it.durationMs) },
+        clipsText(clipCount),
+        entry?.takeIf { clipCount == 0 }?.let { formatClock(it.durationMs) },
         formatMatchDate(sortAt, timeZone),
     ).joinToString(" · ")
     val where = whereOf(entry, clips.size)
@@ -335,7 +333,7 @@ private fun videoItem(
             else -> MatchDelete.VIDEO_MATCH
         },
         deviceClipCount = deviceClips,
-        rallyCount = rallies,
+        clipCount = clipCount,
         noteCount = noteCount(entry, clips, input),
         heatmapId = heatmapId,
         accessibilityStatus = statusDescription(where, analyses, asks.text),
@@ -359,7 +357,8 @@ private fun scoreItem(
 ): MatchListItem {
     val card = buildScoreMatchCard(log, input.players)
     val state = log.state()
-    val started = state.points.isNotEmpty() || state.completedGames.isNotEmpty()
+    val pointCount = state.pointCount.takeIf { it > 0 }
+    val started = pointCount != null
     val videoId = clips.firstOrNull()?.videoId
     val (runAnalyses, heatmapId) = analysesFor(entry, videoId, clips.size, input)
     val analyses = if (started) runAnalyses + MatchAnalysis.SCORE else runAnalyses
@@ -390,7 +389,7 @@ private fun scoreItem(
                 .takeIf { input.deviceRuns[e.id] != null || e.stage == AnalyzeStage.LOCAL }
         } ?: Asks(MatchAction.NONE, null, false)
     }
-    val rallies = clips.size.takeIf { it > 0 } ?: (entry?.let { input.deviceClipCounts[it.id] } ?: 0)
+    val clipCount = clips.size.takeIf { it > 0 } ?: (entry?.let { input.deviceClipCounts[it.id] } ?: 0)
     val where = whereOf(entry, clips.size)
     val removable = entry != null && canRemoveLocalVideo(entry.stage) && !deviceRunHoldsFile(entry, input)
     val sides = Sides.of(log.matchPlayers, input.players)
@@ -399,8 +398,8 @@ private fun scoreItem(
         key = "score-${log.id}",
         sortAtEpochMs = card.createdAtEpochMs,
         title = card.title,
-        detail = listOfNotNull(card.scoreLine, ralliesText(rallies), formatMatchDate(card.createdAtEpochMs, timeZone))
-            .joinToString(" · "),
+        detail = scoreDetail(card.scoreLine, pointCount, clipCount, formatMatchDate(card.createdAtEpochMs, timeZone)),
+        scoredPointCount = pointCount,
         playersLine = sides.line,
         sharedBy = null,
         where = where,
@@ -426,7 +425,7 @@ private fun scoreItem(
             else -> MatchDelete.SCORE_MATCH
         },
         deviceClipCount = entry?.let { input.deviceClipCounts[it.id] } ?: 0,
-        rallyCount = rallies,
+        clipCount = clipCount,
         noteCount = noteCount(entry, clips, input),
         heatmapId = heatmapId,
         accessibilityStatus = statusDescription(where, analyses, asks.text),
@@ -451,9 +450,9 @@ private fun coachedVideoItem(
     val videoId = clips.first().videoId
     val (analyses, heatmapId) = analysesFor(null, videoId, clips.size, input)
     val sortAt = clips.minOf { it.createdAt }.toEpochMilliseconds()
-    val rallies = clips.size
+    val clipCount = clips.size
     val detail = listOfNotNull(
-        ralliesText(rallies),
+        clipsText(clipCount),
         formatMatchDate(sortAt, timeZone),
     ).joinToString(" · ")
     val where = whereOf(null, clips.size)
@@ -488,7 +487,7 @@ private fun coachedVideoItem(
         canRemoveFromPhone = false,
         delete = MatchDelete.NONE,
         deviceClipCount = 0,
-        rallyCount = rallies,
+        clipCount = clipCount,
         noteCount = noteCount(null, clips, input),
         heatmapId = heatmapId,
         accessibilityStatus = statusDescription(where, analyses, null),
@@ -514,20 +513,21 @@ private fun coachedScoreItem(
 ): MatchListItem {
     val card = buildScoreMatchCard(log, linkedPlayers)
     val state = log.state()
-    val started = state.points.isNotEmpty() || state.completedGames.isNotEmpty()
+    val pointCount = state.pointCount.takeIf { it > 0 }
+    val started = pointCount != null
     val effectiveVideoId = clips.firstOrNull()?.videoId ?: videoId
     val meta = effectiveVideoId?.let(input.metadataByVideoId::get)
     val (runAnalyses, heatmapId) = analysesFor(null, effectiveVideoId, clips.size, input)
     val analyses = if (started) runAnalyses + MatchAnalysis.SCORE else runAnalyses
-    val rallies = clips.size
+    val clipCount = clips.size
     val where = whereOf(null, clips.size)
     val sides = Sides.of(log.matchPlayers, linkedPlayers)
     return MatchListItem(
         key = "score-${log.id}",
         sortAtEpochMs = card.createdAtEpochMs,
         title = card.title,
-        detail = listOfNotNull(card.scoreLine, ralliesText(rallies), formatMatchDate(card.createdAtEpochMs, timeZone))
-            .joinToString(" · "),
+        detail = scoreDetail(card.scoreLine, pointCount, clipCount, formatMatchDate(card.createdAtEpochMs, timeZone)),
+        scoredPointCount = pointCount,
         playersLine = sides.line,
         sharedBy = null,
         where = where,
@@ -548,7 +548,7 @@ private fun coachedScoreItem(
         canRemoveFromPhone = false,
         delete = MatchDelete.NONE,
         deviceClipCount = 0,
-        rallyCount = rallies,
+        clipCount = clipCount,
         noteCount = noteCount(null, clips, input),
         heatmapId = heatmapId,
         accessibilityStatus = statusDescription(where, analyses, null),
@@ -563,8 +563,19 @@ private fun coachedScoreItem(
     )
 }
 
-private fun ralliesText(count: Int): String? =
-    count.takeIf { it > 0 }?.let { "$it ${if (it == 1) "rally" else "rallies"}" }
+private fun scoreDetail(score: String, points: Int?, clips: Int, date: String): String =
+    listOfNotNull(
+        score,
+        points?.let { if (it == 1) "1 point" else "$it points" },
+        clipsText(clips, showZero = points != null),
+        date,
+    ).joinToString(" · ")
+
+private fun clipsText(count: Int, showZero: Boolean = false): String? = when {
+    count == 0 && !showZero -> null
+    count == 1 -> "1 clip"
+    else -> "$count clips"
+}
 
 /** The months as every date in the list prints them; the player dates use them too. */
 internal val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")

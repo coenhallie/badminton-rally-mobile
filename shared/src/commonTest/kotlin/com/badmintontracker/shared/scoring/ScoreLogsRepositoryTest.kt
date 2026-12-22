@@ -19,12 +19,18 @@ import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.hours
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.Instant
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -51,6 +57,113 @@ class ScoreLogsRepositoryTest {
         rules = ScoringRules.BWF_21,
         setup = MatchSetup(firstServer = Side.HOME),
     )
+
+    @Test
+    fun queued_score_sync_cannot_start_under_the_next_owner() = runTest {
+        var owner = "A"
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var requests = 0
+        val client = TestSupabase.client {
+            requests++
+            started.complete(Unit)
+            release.await()
+            jsonResponse("[]")
+        }
+        val subject = ScoreLogsRepository(client, MapSettings(), { t0 }, ownerId = { owner })
+        val first = async { subject.sync() }
+        started.await()
+        val queued = async(start = CoroutineStart.UNDISPATCHED) { subject.sync() }
+        owner = "B"
+        subject.reloadForCurrentOwner()
+        release.complete(Unit)
+        first.await()
+        queued.await()
+        requests shouldBe 1
+    }
+
+    @Test
+    fun offline_edits_and_pending_deletions_survive_another_accounts_writes() = runTest {
+        val settings = MapSettings()
+        val first = repo(settings)
+        val stay = first.newMatch()
+        val remove = first.newMatch()
+        first.delete(remove.id)
+        val other = repo(settings, owner = "owner-2").newMatch()
+        val server = FakeScoreLogsServer()
+        val reopened = syncingRepo(server, settings)
+        reopened.logs.value shouldBe listOf(stay)
+        reopened.sync().getOrThrow()
+        server.deletedUrls.single().shouldContain(remove.id)
+        repo(settings, owner = "owner-2").logs.value shouldBe listOf(other)
+    }
+
+    @Test
+    fun old_cache_is_preserved_for_its_owner_even_if_someone_else_writes_first() {
+        val settings = MapSettings()
+        val log = repo().newMatch()
+        val row = Json.encodeToString(ScoreLog.serializer(), log)
+        settings.putString("score_logs_cache", """{"owner_id":"owner-1","logs":[{"log":$row,"dirty":true}]}""")
+        repo(settings, owner = "owner-2").newMatch()
+        repo(settings).logs.value shouldBe listOf(log)
+        settings.remove("score_logs_cache")
+        repo(settings).logs.value shouldBe listOf(log)
+    }
+
+    @Test
+    fun pull_cannot_publish_reconcile_or_cache_across_an_owner_change() = runTest {
+        val settings = MapSettings()
+        var owner = "owner-1"
+        var reconciled = false
+        val other = repo(settings, owner = "owner-2").newMatch()
+        lateinit var repo: ScoreLogsRepository
+        val a = repo().newMatch()
+        val client = TestSupabase.client {
+            owner = "owner-2"
+            repo.reloadForCurrentOwner()
+            jsonResponse(Json.encodeToString(ListSerializer(ScoreLog.serializer()), listOf(a)))
+        }
+        repo = ScoreLogsRepository(client, settings, { t0 }, { owner }, { reconciled = true })
+        repo.sync()
+        repo.logs.value shouldBe listOf(other)
+        repo(settings, owner = owner).logs.value shouldBe listOf(other)
+        reconciled shouldBe false
+    }
+
+    @Test
+    fun a_sign_out_and_return_invalidates_an_earlier_sync_for_the_same_user() = runTest {
+        var owner: String? = "owner-1"
+        lateinit var subject: ScoreLogsRepository
+        val client = TestSupabase.client {
+            owner = null
+            subject.reloadForCurrentOwner()
+            owner = "owner-1"
+            subject.reloadForCurrentOwner()
+            jsonResponse(Json.encodeToString(ListSerializer(ScoreLog.serializer()), listOf(repo().newMatch())))
+        }
+        subject = ScoreLogsRepository(client, MapSettings(), { t0 }, ownerId = { owner })
+        subject.sync()
+        subject.logs.value.shouldBeEmpty()
+    }
+
+    @Test
+    fun linked_history_reads_past_a_server_page_with_equal_timestamps() = runTest {
+        val log = repo().newMatch()
+        val client = TestSupabase.client { request ->
+            val offset = request.url.parameters["offset"]?.toInt() ?: 0
+            val data = listOf(log.copy(id = "id-$offset"))
+            respond(
+                ByteReadChannel(Json.encodeToString(ListSerializer(ScoreLog.serializer()), data)),
+                headers = headersOf(
+                    HttpHeaders.ContentType to listOf("application/json"),
+                    HttpHeaders.ContentRange to listOf("$offset-$offset/2"),
+                ),
+            )
+        }
+        val subject = ScoreLogsRepository(client, MapSettings(), { t0 }, ownerId = { "player" })
+        subject.refreshLinkedLogs().getOrThrow()
+        subject.linkedLogs.value.map { it.id } shouldBe listOf("id-0", "id-1")
+    }
 
     @Test
     fun a_new_match_is_live_with_no_video_and_no_points() {
@@ -801,5 +914,162 @@ class ScoreLogsRepositoryTest {
         pushed.shouldContain(home.id)
         pushed.shouldContain(away.id)
         pushed.shouldNotContain(unrelated.id)
+    }
+
+    @Test
+    fun pending_deletes_are_chunked_at_100_ids_per_request() = runTest {
+        val server = FakeScoreLogsServer()
+        val settings = MapSettings()
+        val repo = syncingRepo(server, settings)
+        val ids = List(205) { repo.newMatch().id }
+        repo.sync().isSuccess shouldBe true
+
+        server.failWith = HttpStatusCode.InternalServerError
+        ids.forEach { repo.delete(it) }
+        server.deletedUrls.clear()
+
+        server.failWith = null
+        repo.sync().isSuccess shouldBe true
+
+        // 205 deletes -> 3 chunks (100 + 100 + 5).
+        server.deletedUrls.shouldHaveSize(3)
+        // Second sync issues no more deletes.
+        server.deletedUrls.clear()
+        repo.sync().isSuccess shouldBe true
+        server.deletedUrls.shouldBeEmpty()
+    }
+
+    @Test
+    fun permanent_upsert_rejection_quarantines_bad_row_without_bricking_valid_rows() = runTest {
+        val accepted = linkedMapOf<String, JsonObject>()
+        var postCalls = 0
+        val badTitle = "POISON-ROW"
+        val client = TestSupabase.client { request ->
+            when (request.method) {
+                HttpMethod.Get -> jsonResponse(JsonArray(accepted.values.toList()).toString())
+                HttpMethod.Post -> {
+                    postCalls++
+                    val body = (request.body as TextContent).text
+                    if (body.contains(badTitle)) {
+                        jsonResponse(
+                            """{"code":"42501","message":"new row violates row-level security policy"}""",
+                            HttpStatusCode.Forbidden,
+                        )
+                    } else {
+                        val rows = Json.parseToJsonElement(body).jsonArray.map { it.jsonObject }
+                        rows.forEach { accepted[it.getValue("id").jsonPrimitive.content] = it }
+                        jsonResponse("[]")
+                    }
+                }
+                else -> jsonResponse("[]")
+            }
+        }
+        val repo = ScoreLogsRepository(client, MapSettings(), now = { t0 }, ownerId = { "owner-1" })
+        val bad = repo.create(badTitle, ScoringRules.BWF_21, MatchSetup(firstServer = Side.HOME))
+        val good = repo.create("Good match", ScoringRules.BWF_21, MatchSetup(firstServer = Side.HOME))
+
+        repo.sync().isSuccess shouldBe true
+        // Valid row synced despite bad row being rejected in the batch.
+        accepted.keys shouldBe setOf(good.id)
+        // Local bad row kept in memory so coach doesn't lose courtside edits.
+        repo.get(bad.id)?.title shouldBe badTitle
+
+        // Next sync does NOT keep re-pushing the quarantined bad row.
+        val postsBefore = postCalls
+        repo.sync().isSuccess shouldBe true
+        postCalls shouldBe postsBefore
+
+        // Editing the bad row clears quarantine so it pushes cleanly once fixed.
+        repo.updateDetails(bad.id, "Fixed match", null, MatchPlayers.NONE)
+        repo.sync().isSuccess shouldBe true
+        accepted.keys shouldBe setOf(good.id, bad.id)
+    }
+
+    @Test
+    fun p0001_belongs_to_another_coach_rejection_quarantines_only_offending_score_log() = runTest {
+        val accepted = linkedMapOf<String, JsonObject>()
+        var postCalls = 0
+        val foreignVideoId = "11111111-0000-0000-0000-000000000001"
+        val client = TestSupabase.client { request ->
+            when (request.method) {
+                HttpMethod.Get -> jsonResponse(JsonArray(accepted.values.toList()).toString())
+                HttpMethod.Post -> {
+                    postCalls++
+                    val body = (request.body as TextContent).text
+                    if (body.contains(foreignVideoId)) {
+                        jsonResponse(
+                            """{"code":"P0001","message":"video $foreignVideoId belongs to another coach"}""",
+                            HttpStatusCode.BadRequest,
+                        )
+                    } else {
+                        val rows = Json.parseToJsonElement(body).jsonArray.map { it.jsonObject }
+                        rows.forEach { accepted[it.getValue("id").jsonPrimitive.content] = it }
+                        jsonResponse("[]")
+                    }
+                }
+                else -> jsonResponse("[]")
+            }
+        }
+        val repo = ScoreLogsRepository(client, MapSettings(), now = { t0 }, ownerId = { "owner-1" })
+        val offending = repo.create("Cross-tenant bound", ScoringRules.BWF_21, MatchSetup(firstServer = Side.HOME))
+        repo.attachVideo(offending.id, foreignVideoId)
+        val good1 = repo.create("Good match 1", ScoringRules.BWF_21, MatchSetup(firstServer = Side.HOME))
+        val good2 = repo.create("Good match 2", ScoringRules.BWF_21, MatchSetup(firstServer = Side.HOME))
+
+        repo.sync().isSuccess shouldBe true
+        accepted.keys shouldBe setOf(good1.id, good2.id)
+        repo.get(offending.id)?.videoId shouldBe foreignVideoId
+
+        val postsBefore = postCalls
+        repo.sync().isSuccess shouldBe true
+        postCalls shouldBe postsBefore
+
+        // Detaching the foreign video clears quarantine and lets it sync cleanly.
+        repo.detachVideo(offending.id)
+        repo.sync().isSuccess shouldBe true
+        accepted.keys shouldBe setOf(good1.id, good2.id, offending.id)
+    }
+
+    @Test
+    fun corrupt_score_logs_cache_is_backed_up_before_falling_back_to_empty() {
+        val settings = MapSettings().apply { putString("score_logs_cache:owner-1", "{ corrupt json") }
+        repo(settings).logs.value.shouldBeEmpty()
+        settings.getStringOrNull("score_logs_cache:owner-1:corrupt") shouldBe "{ corrupt json"
+    }
+
+    @Test
+    fun sync_propagates_cancellation_exception() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val client = TestSupabase.client {
+            gate.await()
+            jsonResponse("[]")
+        }
+        val repo = ScoreLogsRepository(client, MapSettings(), now = { t0 }, ownerId = { "owner-1" })
+        val job = async { repo.sync() }
+        testScheduler.runCurrent()
+        job.cancel(CancellationException("stop"))
+        assertFailsWith<CancellationException> { job.await() }
+    }
+
+    @Test
+    fun onSynced_runs_outside_lock_so_callbacks_cannot_deadlock_when_reentering() = runTest {
+        val server = FakeScoreLogsServer()
+        lateinit var repo: ScoreLogsRepository
+        var reentered = false
+        repo = ScoreLogsRepository(
+            server.client(),
+            MapSettings(),
+            now = { t0 },
+            ownerId = { "owner-1" },
+            onSynced = {
+                // Re-acquiring lock (via create) would deadlock on a non-reentrant lock
+                // like iOS NSLock / SyncLock if onSynced ran while holding lock.
+                repo.create("Follow-up", ScoringRules.BWF_21, MatchSetup(firstServer = Side.HOME))
+                reentered = true
+            },
+        )
+        repo.newMatch()
+        repo.sync().isSuccess shouldBe true
+        reentered shouldBe true
     }
 }

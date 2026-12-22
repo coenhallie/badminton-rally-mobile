@@ -8,6 +8,7 @@ import com.badmintontracker.shared.invites.InviteException
 import com.badmintontracker.shared.invites.LinkedPlayerProfile
 import com.badmintontracker.shared.invites.PlayerAccessRepository
 import com.badmintontracker.shared.invites.PlayerAccessState
+import com.badmintontracker.shared.invites.PlayerAccessStatus
 import com.badmintontracker.shared.invites.PlayerInviteCopy
 import com.badmintontracker.shared.invites.RedeemedInvite
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,11 +51,62 @@ class PlayerAccessViewModel(
     )
 
     fun refreshAccessStates() {
-        viewModelScope.launch { repo.refreshAccessStates() }
+        viewModelScope.launch {
+            repo.refreshAccessStates().onFailure { err ->
+                errorMessage.value = err.toInviteDisplayMessage()
+            }
+        }
     }
 
     fun refreshLinkedProfiles() {
-        viewModelScope.launch { repo.refreshLinkedProfiles() }
+        viewModelScope.launch {
+            repo.refreshLinkedProfiles().onFailure { err ->
+                errorMessage.value = err.toInviteDisplayMessage()
+            }
+        }
+    }
+
+    /**
+     * Ensures a live pending invite code is available for [playerId] before
+     * showing the invite sheet.
+     *
+     * On cold start, cached `PENDING` entries have `pendingCode == null`
+     * because live single-use codes are never persisted to plaintext prefs.
+     * Refreshing first retrieves the existing live code without revoking it,
+     * and surfaces offline errors instead of blindly generating a new code.
+     *
+     * Returns `true` if a live pending code is ready to display.
+     */
+    suspend fun openInvite(playerId: String): Boolean {
+        val current = repo.accessByPlayerId.value[playerId]
+        if (current?.status == PlayerAccessStatus.PENDING && !current.pendingCode.isNullOrBlank()) {
+            return true
+        }
+        if (current?.status == PlayerAccessStatus.LINKED) {
+            return false
+        }
+        busyPlayerId.value = playerId
+        return try {
+            if (current?.status == PlayerAccessStatus.PENDING) {
+                val refreshErr = repo.refreshAccessStates().exceptionOrNull()
+                if (refreshErr != null) {
+                    errorMessage.value = refreshErr.toInviteDisplayMessage()
+                    return false
+                }
+                val updated = repo.accessByPlayerId.value[playerId]
+                if (updated?.status == PlayerAccessStatus.PENDING && !updated.pendingCode.isNullOrBlank()) {
+                    return true
+                }
+                if (updated?.status == PlayerAccessStatus.LINKED) {
+                    return false
+                }
+            }
+            repo.createInvite(playerId)
+                .onFailure { err -> errorMessage.value = err.toInviteDisplayMessage() }
+                .isSuccess
+        } finally {
+            if (busyPlayerId.value == playerId) busyPlayerId.value = null
+        }
     }
 
     suspend fun createInvite(playerId: String): Result<CreatedInvite> {

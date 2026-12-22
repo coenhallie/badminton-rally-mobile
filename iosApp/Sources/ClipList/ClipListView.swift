@@ -41,9 +41,7 @@ struct MatchesList: View {
     let onOverlayChange: (Bool) -> Void
     /// The player whose matches these are, or nil for All matches.
     let playerId: String?
-    /// Room under the last row: the panel's gutter on All matches, which has
-    /// nothing floating over its foot, and the Add button's clearance on a
-    /// player's page, which has one.
+    /// Room below the last row for the host screen’s bottom margin.
     let bottomInset: CGFloat
     /// The chosen filter. What the list applies is `effectiveFilter` of it, so
     /// a filter whose chips are hidden never filters anything. Held by the
@@ -56,6 +54,9 @@ struct MatchesList: View {
     @Binding var sort: MatchListSort
     /// Empty-state message when `playerId` is set and has no matches yet.
     var emptyMessage: String = PlayersCopy.shared.MATCHES_EMPTY_BODY
+
+    /// Only coaches can add matches. Linked players see their own explanation.
+    var onAddMatch: (() -> Void)? = nil
 
     @State private var shareTarget: ShareTarget? = nil
     @State private var thumbnails = LocalThumbnails()
@@ -152,6 +153,19 @@ struct MatchesList: View {
         let visible = MatchListSortKt.sortMatches(items: mine.filter { $0.passes(filter: applied) }, sort: appliedSort)
         let sharedVisible = MatchListSortKt.sortMatches(items: shared, sort: appliedSort)
         return List {
+            // Keep this in the list so larger text scrolls and pull-to-refresh
+            // remains available even with no matches.
+            if mine.isEmpty && shared.isEmpty && !model.isRefreshing {
+                emptyList
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .buttonStyle(.plain)
+            }
+            if Courtside.enabled, let playerId, !mine.isEmpty {
+                PlayerHistoryTotals(summary: PlayerMatchesKt.playerSummary(list: model.matchList, playerId: playerId))
+                    .drawerListRow(top: 16)
+            }
             // Rows, not `Section(header:)`: a plain list pins a header to the
             // top and scrolls the rows under it, which put a blurred card
             // behind the label. Ordinary rows scroll with the content, and the
@@ -161,7 +175,12 @@ struct MatchesList: View {
             // sort or explain, and the legend's lone button floated above
             // "No matches yet" on a player's page. androidApp draws the empty
             // state alone too.
-            if !(mine.isEmpty && shared.isEmpty) {
+            if Courtside.enabled, playerId != nil, !showChips, !mine.isEmpty {
+                Text("Match history")
+                    .volleyaType(VolleyaType.sectionTitle)
+                    .padding(.vertical, VolleyaSpacing.textGap)
+                    .drawerListRow(top: 10)
+            } else if !(mine.isEmpty && shared.isEmpty) {
                 MatchFilterRow(
                     showChips: showChips,
                     selected: applied,
@@ -184,8 +203,8 @@ struct MatchesList: View {
                 Text(applied == .onThisPhone
                      ? MatchListCopy.shared.EMPTY_ON_THIS_PHONE
                      : MatchListCopy.shared.EMPTY_NOT_ANALYZED)
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textSecondary)
                     .padding(.vertical, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .drawerListRow()
@@ -203,10 +222,11 @@ struct MatchesList: View {
             }
         }
         .listStyle(.plain)
+        .accessibilityIdentifier(playerId == nil ? "matches.all" : "player.history")
         // The screen's own background is what should show between the inset
         // rows, not the material `List` paints over it.
         .scrollContentBackground(.hidden)
-        .background(Shuttl.bg)
+        .background(Courtside.enabled ? Courtside.canvas : Volleya.bg)
         .listSectionSpacing(0)
         // A `List` floors every row at ~44pt. A 12pt section label is well under
         // that, so the floor was padding it out and putting 29pt between a label
@@ -227,53 +247,61 @@ struct MatchesList: View {
         }
         // See `bottomInset`.
         .safeAreaPadding(.bottom, bottomInset)
-        // Over the list rather than in it: the hero needs the full available
-        // height to top-align itself, which a row cannot do, and the list
-        // underneath keeps `.refreshable` working.
-        .overlay {
-            if mine.isEmpty && shared.isEmpty && !model.isRefreshing {
-                if playerId == nil {
-                    // The old Home hero, then how matches get here (the
-                    // Players screen's Add button, which `EMPTY_BODY`
-                    // describes). Top aligned so the cycling line never moves
-                    // it.
-                    VStack(alignment: .leading, spacing: 22) {
-                        HeroTickerView(isPaused: heroPaused)
-                        Text(HomeCopy.shared.EMPTY_BODY)
-                            .shuttlType(ShuttlType.bodyLarge)
-                            .foregroundStyle(Shuttl.textSecondary)
-                            .frame(maxWidth: 320, alignment: .leading)
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 72)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                } else {
-                    // Not the hero: it welcomes a coach with no matches at
-                    // all, and this is one player with none yet. Top aligned
-                    // at the Players screen's own empty-state offset.
-                    ShuttlEmptyState(
-                        systemImage: "trophy",
-                        title: PlayersCopy.shared.NO_MATCHES_YET,
-                        message: emptyMessage
-                    ) { EmptyView() }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 48)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                }
+    }
+
+    @ViewBuilder private var emptyList: some View {
+        if playerId == nil {
+            VStack(alignment: .leading, spacing: 20) {
+                HeroTickerView(isPaused: heroPaused)
+                Text(HomeCopy.shared.EMPTY_BODY)
+                    .volleyaType(VolleyaType.bodyLarge)
+                    .foregroundStyle(Volleya.textSecondary)
+                    .frame(maxWidth: 320, alignment: .leading)
+                addMatchAction
             }
+            .padding(.horizontal, VolleyaGutter.page)
+            .padding(.top, 32)
+        } else {
+            VolleyaEmptyState(
+                systemImage: "trophy",
+                title: PlayersCopy.shared.NO_MATCHES_YET,
+                message: onAddMatch != nil
+                    ? "Score a match, record a video or import one for this player." : emptyMessage
+            ) { addMatchAction }
+            .padding(.top, 16)
+        }
+    }
+
+    @ViewBuilder private var addMatchAction: some View {
+        if let onAddMatch {
+            Button(action: onAddMatch) {
+                Label(HomeCopy.shared.ADD_MATCH, systemImage: "plus")
+            }
+            .buttonStyle(CompactPillButtonStyle(fullTarget: true))
+            .accessibilityIdentifier("matches.empty.add")
         }
     }
 
     private func row(_ item: MatchListItem) -> some View {
-        MatchListRowView(
-            item: item,
-            thumbnails: thumbnails,
-            media: rally.media,
-            refreshGeneration: model.refreshGeneration,
-            menu: menu(for: item),
-            onTap: { open(item) },
-            onAction: { act(item) }
-        )
+        Group {
+            if Courtside.enabled, let playerId {
+                PlayerHistoryRow(
+                    item: item, menu: menu(for: item),
+                    open: { section in onMatchTap(.forPlayer(playerId, item: item, section: section)) },
+                    onAction: { act(item) }
+                )
+            } else {
+                MatchListRowView(
+                    item: item,
+                    thumbnails: thumbnails,
+                    media: rally.media,
+                    refreshGeneration: model.refreshGeneration,
+                    menu: menu(for: item),
+                    onTap: { open(item) },
+                    onAction: { act(item) }
+                )
+            }
+        }
         .drawerListRow()
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if let swipe = RowSwipe(item) {
@@ -287,10 +315,10 @@ struct MatchesList: View {
                     Label(swipe.label, systemImage: "trash")
                 }
                 // Swipe labels render white on the tint, and white on
-                // Shuttl.error is 3.76:1. onError is the pairing that exists
+                // Volleya.error is 3.76:1. onError is the pairing that exists
                 // for exactly this and gives 5.08:1.
-                .foregroundStyle(Shuttl.onError)
-                .tint(Shuttl.error)
+                .foregroundStyle(Volleya.onError)
+                .tint(Volleya.error)
             }
         }
     }
@@ -545,4 +573,90 @@ struct MatchDetailsTarget: Identifiable {
     let entry: LocalVideoEntry
     let autoOpened: Bool
     var id: String { entry.id }
+}
+
+/// Profile history uses exactly the destinations the match page can open.
+/// A recording alone doesn't imply that the pipeline produced analytics.
+private struct PlayerHistoryRow: View {
+    let item: MatchListItem
+    let menu: [RowMenuItem]
+    let open: (MatchPageSection?) -> Void
+    let onAction: () -> Void
+
+    var body: some View {
+        let sections = MatchPageSectionKt.matchPageSections(item: item)
+        VStack(alignment: .leading, spacing: VolleyaSpacing.rowGap) {
+            HStack(spacing: 0) {
+                Button { open(nil) } label: {
+                    HStack(spacing: DrawerList.gap) {
+                        CourtsideMatchGlyph(sections: sections)
+                        VStack(alignment: .leading, spacing: VolleyaSpacing.textGap) {
+                            MatchIdentity(item: item)
+                            if item.noteCount > 0 {
+                                Text("\(item.noteCount) \(item.noteCount == 1 ? "note" : "notes")")
+                                    .volleyaType(VolleyaType.labelMedium)
+                                    .foregroundStyle(Courtside.violet)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("activity.match")
+                if !menu.isEmpty {
+                    Menu {
+                        ForEach(menu) { option in
+                            Button(option.label, role: option.role, action: option.action)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .foregroundStyle(Volleya.textSecondary)
+                            .frame(width: 44, height: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Match options")
+                }
+            }
+            if let status = item.statusText {
+                Text(status)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(item.statusIsError ? Volleya.error : Volleya.textSecondary)
+            }
+            HStack(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach([MatchPageSection.analysis, .rallies, .points, .match].filter(sections.contains), id: \.self) { section in
+                            let accent = section == .analysis ? Courtside.violet : Courtside.accent
+                            Button { open(section) } label: {
+                                Text(section == .match ? "Video" : section.label)
+                                    .volleyaType(VolleyaType.labelMedium)
+                                    .foregroundStyle(accent)
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 34)
+                                    .background(accent.opacity(0.11), in: Capsule())
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityIdentifier("activity.section." + section.label)
+                        }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                if let action = MatchListCopy.shared.actionLabel(action: item.action) {
+                    Button(action, action: onAction)
+                        .volleyaType(VolleyaType.labelMedium)
+                        .foregroundStyle(Courtside.canvas)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 34)
+                        .background(Courtside.accent, in: Capsule())
+                        .frame(minHeight: 44)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, DrawerList.rowPaddingH)
+        .padding(.vertical, DrawerList.rowPaddingV)
+        .background(Courtside.surface, in: RoundedRectangle(cornerRadius: VolleyaRadius.medium))
+    }
 }

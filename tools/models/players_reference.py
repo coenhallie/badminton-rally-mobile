@@ -10,7 +10,7 @@ whole video rather than frame by frame.
     python tools/models/players_reference.py --video-id <corpus dir name>
     python tools/models/players_reference.py --video-id <id> --apply-audit
 
-Reads, from ~/shuttl-corpus/<id>/:
+Reads, from ~/volleya-corpus/<id>/:
   source.mov or source.mp4, and the marks (marks_ideal.json, else video.json);
   cloud-local/baseline-frames.json (`./gradlew :analysis:exportCorpusRun`): the
   camera the phone reads at each pose-file frame. Oracle frame i (0-based
@@ -46,9 +46,10 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common import MANIFEST, load_yolo_model  # noqa: E402
 from pose_metrics_probe import L, W, resolved_homography  # noqa: E402
 
-CORPUS = Path.home() / "shuttl-corpus"
+CORPUS = Path.home() / "volleya-corpus"
 WEIGHTS = Path(__file__).resolve().parent / "weights"
 
 MIN_KP = 0.5
@@ -245,8 +246,30 @@ def self_test():
     print("self-test: 5 cases pass")
 
 
-def build(video_id: str):
-    from ultralytics import YOLO
+def _load_model(
+    weight_path: Path,
+    *,
+    allow_unpinned: bool = False,
+    manifest_path: Path = MANIFEST,
+):
+    return load_yolo_model(
+        weight_path,
+        allow_unpinned=allow_unpinned,
+        manifest_path=manifest_path,
+    )
+
+
+def build(
+    video_id: str,
+    weights: str = "yolo26x-pose.pt",
+    allow_unpinned: bool = False,
+    manifest_path: Path = MANIFEST,
+):
+    model = _load_model(
+        WEIGHTS / weights,
+        allow_unpinned=allow_unpinned,
+        manifest_path=manifest_path,
+    )
 
     d = CORPUS / video_id
     src = next(p for p in (d / "source.mov", d / "source.mp4") if p.exists())
@@ -256,7 +279,6 @@ def build(video_id: str):
     run = json.loads((d / "cloud-local" / "baseline-frames.json").read_text())
     cams = {fr["k"]: fr["camera"] for fr in run["frames"]}
     followed = any(c is not None for c in cams.values())
-    model = YOLO(str(WEIGHTS / "yolo26x-pose.pt"))
 
     cap = cv2.VideoCapture(str(src))
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
@@ -346,6 +368,10 @@ def main():
     ap.add_argument("--apply-audit", action="store_true")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--repath", action="store_true", help="recompute the paths from stored candidates")
+    ap.add_argument("--weights", default="yolo26x-pose.pt",
+                    help="pose checkpoint filename under tools/models/weights/")
+    ap.add_argument("--allow-unpinned", action="store_true",
+                    help="allow loading research checkpoints not pinned in manifest.json")
     a = ap.parse_args()
     if a.self_test:
         self_test()
@@ -354,7 +380,7 @@ def main():
     elif a.apply_audit:
         apply_audit(a.video_id)
     else:
-        build(a.video_id)
+        build(a.video_id, weights=a.weights, allow_unpinned=a.allow_unpinned)
 
 
 if __name__ == "__main__":

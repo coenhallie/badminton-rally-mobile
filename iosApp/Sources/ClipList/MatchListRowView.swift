@@ -9,7 +9,26 @@ struct RowMenuItem: Identifiable {
     var id: String { label }
 }
 
-/// One match on the match list: thumbnail, title, detail, players, the
+/// Reuse the same text hierarchy and order in both match lists.
+struct MatchIdentity: View {
+    let item: MatchListItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: VolleyaSpacing.textGap) {
+            Text(item.title).volleyaType(VolleyaType.titleLarge)
+                .foregroundStyle(Volleya.textHeading).lineLimit(2)
+            if let names = item.playersLine {
+                Text(names).volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textSecondary).lineLimit(2)
+            }
+            Text(item.detail).volleyaType(VolleyaType.bodySmall)
+                .foregroundStyle(Volleya.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// One match on the match list: thumbnail, title, players, detail, the
 /// status line, then whatever the match is asking of the coach.
 ///
 /// The list keeps exactly one raised surface, and since it became one list it
@@ -39,7 +58,7 @@ struct MatchListRowView: View {
     let onAction: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: item.isRaised ? ShuttlRadius.large : ShuttlRadius.medium)
+        let shape = RoundedRectangle(cornerRadius: item.isRaised ? VolleyaRadius.large : VolleyaRadius.medium)
         // Split layout rather than nesting `rowMenu` and the primary action
         // button inside an outer `Button`, so SwiftUI and VoiceOver never fight
         // over nested interactive controls.
@@ -47,18 +66,18 @@ struct MatchListRowView: View {
             HStack(spacing: 0) {
                 Button(action: onTap) {
                     HStack(spacing: 0) {
-                        MatchThumbnail(item: item, thumbnails: thumbnails, media: media, refreshGeneration: refreshGeneration)
-                            .padding(.trailing, DrawerList.gap)
-                        VStack(alignment: .leading, spacing: 3) {
-                            rowText(item.title, primary: true)
-                            rowText(item.detail)
-                            // Absent until somebody is named: "Home vs Away" on
-                            // every row would say nothing.
-                            if let players = item.playersLine { rowText(players) }
-                            if let sharedBy = item.sharedBy { rowText(sharedBy) }
+                        if Courtside.enabled {
+                            CourtsideMatchGlyph(sections: MatchPageSectionKt.matchPageSections(item: item))
+                                .padding(.trailing, DrawerList.gap)
+                        } else {
+                            MatchThumbnail(item: item, thumbnails: thumbnails, media: media, refreshGeneration: refreshGeneration)
+                                .padding(.trailing, DrawerList.gap)
+                        }
+                        VStack(alignment: .leading, spacing: VolleyaSpacing.textGap) {
+                            MatchIdentity(item: item)
+                            if let sharedBy = item.sharedBy { Text(sharedBy).volleyaType(VolleyaType.bodySmall).foregroundStyle(Volleya.textSecondary).lineLimit(1) }
                             if item.hasStatusLine {
                                 MatchStatusLine(item: item)
-                                    .padding(.top, 1)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -73,13 +92,13 @@ struct MatchListRowView: View {
             }
             if item.statusIsError, let failure = item.statusText {
                 Text(failure)
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.error)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.error)
                     // Two, not one: a pipeline's reason is a sentence, and
                     // cut to one line it loses the part that says what to do.
                     .lineLimit(2)
                     // Under the text column, not under the thumbnail.
-                    .padding(.leading, DrawerList.thumbWidth + DrawerList.gap)
+                    .padding(.leading, (Courtside.enabled ? CourtsideGlyph.size : DrawerList.thumbWidth) + DrawerList.gap)
                     .padding(.top, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -91,12 +110,12 @@ struct MatchListRowView: View {
                 // Full width is also how Home states its two primary
                 // actions, so the card reads as one clear next step.
                 Button(label, action: onAction)
-                    .shuttlType(ShuttlType.labelMedium)
-                    .foregroundStyle(Shuttl.onAccent)
+                    .volleyaType(VolleyaType.labelMedium)
+                    .foregroundStyle(Volleya.onAccent)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
-                    .background(Shuttl.accent)
+                    .background(Volleya.accent)
                     .clipShape(Capsule())
                     .contentShape(MinimumTargetShape(axes: .vertical))
                     .buttonStyle(.borderless)
@@ -106,15 +125,9 @@ struct MatchListRowView: View {
         .padding(.horizontal, DrawerList.rowPaddingH)
         .padding(.vertical, DrawerList.rowPaddingV)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(item.isRaised ? Shuttl.bgTertiary : Color.clear, in: shape)
+        .background(Courtside.enabled || item.isRaised ? Volleya.bgTertiary : Color.clear, in: shape)
+        .overlay(shape.strokeBorder(Courtside.enabled ? Volleya.text.opacity(0.06) : .clear).allowsHitTesting(false))
         .contentShape(shape)
-    }
-
-    private func rowText(_ text: String, primary: Bool = false) -> some View {
-        Text(text)
-            .shuttlType(primary ? ShuttlType.titleMedium : ShuttlType.bodySmall)
-            .foregroundStyle(primary ? Shuttl.text : Shuttl.textSecondary)
-            .lineLimit(1)
     }
 
     private var rowMenu: some View {
@@ -124,7 +137,7 @@ struct MatchListRowView: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .foregroundStyle(Shuttl.textSecondary)
+                .foregroundStyle(Volleya.textSecondary)
                 // The same 44x44 minimum every trailing control in this list
                 // carries, trailing-aligned so the glyph lands the row's own
                 // 16pt from the card's edge.
@@ -158,8 +171,8 @@ private struct MatchThumbnail: View {
     @State private var coverFailed = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ShuttlRadius.small)
-        let tileFill = item.isRaised ? Shuttl.bg : Shuttl.bgTertiary
+        let shape = RoundedRectangle(cornerRadius: VolleyaRadius.small)
+        let tileFill = item.isRaised ? Volleya.bg : Volleya.bgTertiary
         let hasVideo = item.localUri != nil || item.coverClip != nil
         // `thumbnails.failed` is keyed by entry id and shared across every row
         // that draws this entry, the same cache `images` already is; a row
@@ -179,7 +192,7 @@ private struct MatchThumbnail: View {
 
         ZStack {
             shape.fill(tileFill)
-            shape.strokeBorder(Shuttl.borderSecondary, lineWidth: 1)
+            shape.strokeBorder(Volleya.borderSecondary, lineWidth: 1)
             if let entryId = item.entryId, let uri = item.localUri, !localFailed {
                 // `Color.clear`, not a bare `if let image {}` with no `else`:
                 // `.task` attached to a `Group` whose only content is the
@@ -202,9 +215,9 @@ private struct MatchThumbnail: View {
                 switch thumbnailFallback(hasVideo: hasVideo, hasScore: item.scoreText != nil) {
                 case .score:
                     Text(item.scoreText ?? "")
-                        .shuttlType(ShuttlType.labelMedium)
+                        .volleyaType(VolleyaType.labelMedium)
                         .monospacedDigit()
-                        .foregroundStyle(Shuttl.text)
+                        .foregroundStyle(Volleya.text)
                         .lineLimit(1)
                 case .videoGlyph:
                     TileGlyph(systemName: "video")
@@ -283,7 +296,7 @@ private struct TileGlyph: View {
         Image(systemName: systemName)
             .resizable()
             .scaledToFit()
-            .foregroundStyle(Shuttl.textSecondary)
+            .foregroundStyle(Volleya.textSecondary)
             .frame(width: 16, height: 16)
     }
 }
@@ -336,5 +349,14 @@ private struct CloudThumbnail: View {
                 onFailed()
             }
         }
+    }
+}
+
+struct CourtsideMatchGlyph: View {
+    let sections: [MatchPageSection]
+    var body: some View {
+        let analysis = sections.contains(.analysis)
+        let symbol = analysis ? "chart.bar" : sections.contains(.points) ? "list.number" : "play.rectangle"
+        CourtsideGlyph(symbol: symbol, tint: analysis ? Courtside.violet : Courtside.accent)
     }
 }

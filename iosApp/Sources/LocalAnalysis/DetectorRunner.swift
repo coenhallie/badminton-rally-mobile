@@ -140,9 +140,9 @@ struct Letterbox {
     let padX: Int
     let padY: Int
 
-    init(source: CVPixelBuffer, size: Int) {
-        sourceWidth = CVPixelBufferGetWidth(source)
-        sourceHeight = CVPixelBufferGetHeight(source)
+    init(source: CVPixelBuffer, size: Int, crop: PoseCrop? = nil) {
+        sourceWidth = crop.map { Int($0.width) } ?? CVPixelBufferGetWidth(source)
+        sourceHeight = crop.map { Int($0.height) } ?? CVPixelBufferGetHeight(source)
         scale = min(Double(size) / Double(sourceWidth), Double(size) / Double(sourceHeight))
         fitWidth = Int(Double(sourceWidth) * scale)
         fitHeight = Int(Double(sourceHeight) * scale)

@@ -53,15 +53,17 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.badmintontracker.android.localvideo.formatDuration
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlVideoOverlay
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
+import com.badmintontracker.android.ui.theme.VolleyaVideoOverlay
 import com.badmintontracker.shared.model.AnnotationLabel
 import com.badmintontracker.shared.model.LabelColor
 import com.badmintontracker.shared.playback.FloatingPanelMath
@@ -114,6 +116,7 @@ private fun QuickTagChip(label: AnnotationLabel, compact: Boolean = false, onCli
                 color = onContainer,
                 modifier = Modifier.padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 6.dp else 8.dp),
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -148,13 +151,14 @@ fun ReplayLabelRow(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
-            modifier = Modifier.padding(top = 2.dp, start = 24.dp, end = 24.dp),
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp, start = VolleyaSpacing.page, end = VolleyaSpacing.page),
         )
     }
 }
 
 /** The page gutter the strip rests in, and scrolls out of. */
-private val STRIP_GUTTER = 24.dp
+private val STRIP_GUTTER = VolleyaSpacing.page
 private val STRIP_GAP = 8.dp
 
 /**
@@ -216,6 +220,11 @@ fun BoxScope.FullscreenLabels(
     if (labels.isEmpty()) return
     var area by remember { mutableStateOf(IntSize.Zero) }
     val anchor by prefs.labelPanelAnchor.collectAsStateWithLifecycle()
+    val transportClearance = if (LocalDensity.current.fontScale >= 1.3f) {
+        TRANSPORT_CLEARANCE_STACKED
+    } else {
+        TRANSPORT_CLEARANCE
+    }
     Box(
         modifier = Modifier
             .matchParentSize()
@@ -223,7 +232,7 @@ fun BoxScope.FullscreenLabels(
             // The window may go anywhere except over the video card's chips or the
             // transport: it is drawn above both, so parked there it would take the
             // taps meant for play, or for the way out of fullscreen.
-            .padding(top = CHIP_CLEARANCE, bottom = TRANSPORT_CLEARANCE)
+            .padding(top = CHIP_CLEARANCE, bottom = transportClearance)
             .onSizeChanged { area = it },
     ) {
         FloatingLabelPanel(
@@ -314,8 +323,8 @@ fun FloatingLabelPanel(
                     )
                 }
             }
-            .clip(RoundedCornerShape(ShuttlRadius.large))
-            .background(ShuttlVideoOverlay.scrim),
+            .clip(RoundedCornerShape(VolleyaRadius.large))
+            .background(VolleyaVideoOverlay.scrim),
     ) {
         Row(
             modifier = Modifier
@@ -350,17 +359,17 @@ fun FloatingLabelPanel(
                 .padding(start = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(ShuttlIcons.Grip, contentDescription = null, tint = ShuttlVideoOverlay.text.copy(alpha = 0.6f), modifier = Modifier.size(14.dp))
+            Icon(VolleyaIcons.Grip, contentDescription = null, tint = VolleyaVideoOverlay.text.copy(alpha = 0.6f), modifier = Modifier.size(14.dp))
             Text(
                 "Labels",
                 style = MaterialTheme.typography.labelMedium,
-                color = ShuttlVideoOverlay.text,
+                color = VolleyaVideoOverlay.text,
                 modifier = Modifier.weight(1f).padding(start = 8.dp),
             )
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(ShuttlRadius.pill))
+                    .clip(RoundedCornerShape(VolleyaRadius.pill))
                     .clickable(role = Role.Button) {
                         held = position
                         collapsed = !collapsed
@@ -368,9 +377,9 @@ fun FloatingLabelPanel(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    if (collapsed) ShuttlIcons.ChevronDown else ShuttlIcons.ChevronUp,
+                    if (collapsed) VolleyaIcons.ChevronDown else VolleyaIcons.ChevronUp,
                     contentDescription = if (collapsed) "Show labels" else "Hide labels",
-                    tint = ShuttlVideoOverlay.text,
+                    tint = VolleyaVideoOverlay.text,
                     modifier = Modifier.size(14.dp),
                 )
             }
@@ -397,8 +406,9 @@ fun FloatingLabelPanel(
             Text(
                 message.orEmpty(),
                 style = MaterialTheme.typography.labelSmall,
-                color = ShuttlVideoOverlay.text,
+                color = VolleyaVideoOverlay.text,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
             )
         }
@@ -437,6 +447,8 @@ class QuickTagMessage {
 private val CHIP_CLEARANCE = 48.dp
 // The fullscreen transport: its 24 dp bottom inset, the 60 dp play circle, and 12 dp of air.
 private val TRANSPORT_CLEARANCE = 96.dp
+// Extra clearance when the fullscreen transport stacks skip pills under frame controls at >= 1.3x font scale.
+private val TRANSPORT_CLEARANCE_STACKED = 152.dp
 private val PANEL_WIDTH = 236.dp
 // Three rows of 48 dp touch-target chips, so the cut falls between rows rather than through one.
 private val PANEL_MAX_CHIPS_HEIGHT = 144.dp

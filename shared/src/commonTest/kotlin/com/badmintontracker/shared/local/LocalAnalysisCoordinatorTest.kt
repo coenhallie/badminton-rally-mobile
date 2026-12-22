@@ -79,6 +79,68 @@ class LocalAnalysisCoordinatorTest {
 
     private fun coordinator(engine: LocalInferenceEngine) = LocalAnalysisCoordinator(engine)
 
+    @Test
+    fun sourceClockSplitsAPauseEvenWhenTheDecodedFramesAreAdjacent() = runTest {
+        // Two groups of three swings, separated by a five-second camera pause.
+        // PTS start at 0.2 s, while the archive numbers poses from 17.
+        val input = withPerson(twoExchanges(), 7)
+        val frames = input.frames.take(144).mapIndexed { i, f ->
+            // Keep every other shuttle so the sparse detector sees the exact turns.
+            f.copy(frame = i + 17, timestamp = f.timestamp + if (i < 72) .2 else 5.2,
+                shuttle = f.shuttle.takeIf { i % 2 == 0 })
+        }
+        val video = input.copy(header = input.header.copy(totalFrames = frames.size), frames = frames)
+        val outcome = coordinator(FakeEngine(video)).analyze("vfr.mp4", keypoints).getOrThrow()
+        assertEquals(listOf(24), outcome.playerTrack.samples.map { it.frame })
+        assertEquals(10.0, outcome.result.videoMetadata.durationSeconds, 1e-6)
+        assertEquals(2, outcome.result.rallies.size)
+        assertEquals(2, outcome.clipWindows.size)
+        // The replay consumes zero-based offsets, independently of the pose ID.
+        for (r in outcome.result.rallies) {
+            assertTrue(r.endFrame < 72 || r.startFrame >= 72)
+            assertEquals(frames[r.startFrame].timestamp, r.startTimestamp)
+            assertEquals(frames[r.endFrame].timestamp, r.endTimestamp)
+        }
+        val (left, right) = outcome.clipWindows
+        assertEquals(24, left.rally.startFrame)
+        assertEquals(48, left.rally.endFrame)
+        assertEquals(96, right.rally.startFrame)
+        assertEquals(120, right.rally.endFrame)
+        assertEquals(3.3, left.clipEnd, 1e-6)
+        assertEquals(6.4, right.clipStart, 1e-6)
+        assertEquals(10.0, right.clipEnd, 1e-6)
+    }
+
+    @Test
+    fun duplicateTimestampFallsBackForTheEntireRecording() = runTest {
+        val input = twoExchanges()
+        val frames = input.frames.map { f ->
+            f.copy(frame = f.frame + 1, timestamp = if (f.frame == 1) .5 else .5 + f.timestamp)
+        }
+        val outcome = coordinator(FakeEngine(input.copy(frames = frames))).analyze("bad.mp4", keypoints).getOrThrow()
+        assertEquals(20.0, outcome.result.videoMetadata.durationSeconds)
+        assertEquals(24, outcome.clipWindows.first().rally.startFrame)
+        assertEquals(.8, outcome.clipWindows.first().rally.startTimestamp)
+    }
+
+    @Test fun shortFlatExchangesGetSeparateClipsButOneReversalDoesNot() = runTest {
+        val input = twoExchanges()
+        val flat = input.copy(frames = input.frames.map { f ->
+            val i = f.frame % 180 - 30
+            val length = if (f.frame < 360) 24 else 16
+            val x = when {
+                i <= 8 -> 700 + 24 * i
+                i <= 16 -> 892 - 29 * (i - 8)
+                else -> 660 + 25 * (i - 16)
+            }
+            f.copy(shuttle = if (i in 0..length) RawShuttle(x.toFloat(), 380f, 1f, true) else null)
+        })
+        val result = coordinator(FakeEngine(flat)).analyze("/tmp/flat.mp4", keypoints) {}.getOrThrow()
+        assertEquals(listOf(30, 210), result.clipWindows.map { it.rally.startFrame })
+        assertEquals(listOf(54, 234), result.clipWindows.map { it.rally.endFrame })
+        assertTrue(result.clipWindows.first().clipEnd <= result.clipWindows.last().clipStart)
+    }
+
     private fun withPerson(raw: RawInference, frame: Int): RawInference {
         val kps = MutableList(17) { RawKeypoint(950f, 700f, 0.9f) }
         kps[15] = RawKeypoint(940f, 800f, 0.9f)

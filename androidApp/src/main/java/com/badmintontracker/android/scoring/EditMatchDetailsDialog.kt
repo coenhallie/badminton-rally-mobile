@@ -2,6 +2,7 @@ package com.badmintontracker.android.scoring
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,10 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,10 +46,12 @@ import com.badmintontracker.android.players.DetailsPlayersDraftSaver
 import com.badmintontracker.android.players.PlayerPicker
 import com.badmintontracker.android.players.PlayersNote
 import com.badmintontracker.android.players.WhoIsPlayingSection
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlMenuField
-import com.badmintontracker.android.ui.components.ShuttlOutlinedTextField
-import com.badmintontracker.android.ui.components.ShuttlPillTabs
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaOutlinedTextField
+import com.badmintontracker.android.ui.components.VolleyaPillTabs
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.components.courtsidePanel
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
 import com.badmintontracker.shared.localvideo.MAX_MATCH_DESCRIPTION_LENGTH
 import com.badmintontracker.shared.players.DetailsPlayersDraft
 import com.badmintontracker.shared.players.MatchPlayers
@@ -191,90 +192,97 @@ fun EditMatchDetailsDialog(
                     .padding(padding)
                     .imePadding(),
             ) {
-                Column(
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                        .verticalScroll(rememberScrollState()),
                 ) {
-                    Spacer(Modifier.height(4.dp))
+                    Column(
+                        modifier = Modifier
+                            .courtsideContentWidth()
+                            .padding(horizontal = VolleyaSpacing.page),
+                    ) {
+                        Spacer(Modifier.height(8.dp))
 
-                    ShuttlOutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        label = "Match name",
-                        maxLength = titleCap,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    // Only a video carries one: it was typed at upload, and a name that
-                    // can be changed beside a note that cannot would be a stuck field.
-                    if (initialDescription != null) {
-                        ShuttlOutlinedTextField(
-                            value = description,
-                            onValueChange = { description = it },
-                            label = "Description",
-                            singleLine = false,
-                            minLines = 3,
-                            maxLength = MAX_MATCH_DESCRIPTION_LENGTH,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-
-                    SectionLabel("Format")
-                    val formatLabels = listOf("Not set") + MatchFormat.entries.map { it.shortLabel }
-                    val unavailableFormats = if (offersPairs) emptySet() else PAIRS_FORMAT_INDICES
-                    val selectFormat = { index: Int ->
-                        formatIndex = index
-                        who = who.withFormat(MatchFormat.entries.getOrNull(index - 1))
-                    }
-                    ShuttlPillTabs(
-                        labels = formatLabels,
-                        selectedIndex = formatIndex,
-                        onSelect = selectFormat,
-                        disabledIndices = unavailableFormats,
-                        // At a large font scale four pills split "Doubles" inside
-                        // the word: the same choice as a menu there, as on iOS.
-                        tooNarrow = {
-                            FormatMenu(formatLabels, formatIndex, unavailableFormats, selectFormat)
-                        },
-                    )
-                    if (!offersPairs) PlayersNote(PlayersCopy.DOUBLES_NOTE)
-
-                    val ends = who.ends
-                    when {
-                        // Today's names, two a side: no pickers outside singles.
-                        pairs -> DoublesFields(sides) { side, index, name -> who = who.copy(sides = sides.withName(side, index, name)) }
-                        who.byEnds -> if (ends != null) {
-                            WhoIsPlayingSection(
-                                draft = ends,
-                                players = players,
-                                onChange = { who = who.copy(ends = it) },
-                                onAddPlayer = onAddPlayer,
-                                uploading = uploading,
+                        Column(
+                            modifier = Modifier.courtsidePanel(),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            VolleyaOutlinedTextField(
+                                value = title,
+                                onValueChange = { title = it },
+                                label = "Match name",
+                                maxLength = titleCap,
+                                modifier = Modifier.fillMaxWidth(),
                             )
-                        }
-                        else -> {
-                            SideRow(Side.HOME, sides, players, onAddPlayer) { who = who.copy(sides = it) }
-                            SideRow(Side.AWAY, sides, players, onAddPlayer) { who = who.copy(sides = it) }
-                        }
-                    }
 
-                    if (!who.byEnds && showsEnds) {
-                        SectionLabel(PlayersCopy.HOME_WAS_AT_THE)
-                        ShuttlPillTabs(
-                            labels = END_OPTIONS.map(::endLabel),
-                            selectedIndex = END_OPTIONS.indexOf(sides.nearSide),
-                            onSelect = { who = who.copy(sides = sides.copy(nearSide = END_OPTIONS[it])) },
-                            groupLabel = PlayersCopy.HOME_WAS_AT_THE,
-                            enabled = !uploading,
-                        )
-                        if (uploading) PlayersNote(PlayersCopy.UPLOAD_IN_PROGRESS)
-                    }
+                            // Only a video carries one: it was typed at upload, and a name that
+                            // can be changed beside a note that cannot would be a stuck field.
+                            if (initialDescription != null) {
+                                VolleyaOutlinedTextField(
+                                    value = description,
+                                    onValueChange = { description = it },
+                                    label = "Description",
+                                    singleLine = false,
+                                    minLines = 3,
+                                    maxLength = MAX_MATCH_DESCRIPTION_LENGTH,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
 
-                    Spacer(Modifier.height(16.dp))
+                            SectionLabel("Format")
+                            val formatLabels = listOf("Not set") + MatchFormat.entries.map { it.shortLabel }
+                            val unavailableFormats = if (offersPairs) emptySet() else PAIRS_FORMAT_INDICES
+                            val selectFormat = { index: Int ->
+                                formatIndex = index
+                                who = who.withFormat(MatchFormat.entries.getOrNull(index - 1))
+                            }
+                            VolleyaPillTabs(
+                                labels = formatLabels,
+                                selectedIndex = formatIndex,
+                                onSelect = selectFormat,
+                                disabledIndices = unavailableFormats,
+                                // At a large font scale four pills split "Doubles" inside
+                                // the word: the same choice as a menu there, as on iOS.
+                                menuWhenNarrow = true,
+                            )
+                            if (!offersPairs) PlayersNote(PlayersCopy.DOUBLES_NOTE)
+
+                            val ends = who.ends
+                            when {
+                                // Today's names, two a side: no pickers outside singles.
+                                pairs -> DoublesFields(sides) { side, index, name -> who = who.copy(sides = sides.withName(side, index, name)) }
+                                who.byEnds -> if (ends != null) {
+                                    WhoIsPlayingSection(
+                                        draft = ends,
+                                        players = players,
+                                        onChange = { who = who.copy(ends = it) },
+                                        onAddPlayer = onAddPlayer,
+                                        uploading = uploading,
+                                    )
+                                }
+                                else -> {
+                                    SideRow(Side.HOME, sides, players, onAddPlayer) { who = who.copy(sides = it) }
+                                    SideRow(Side.AWAY, sides, players, onAddPlayer) { who = who.copy(sides = it) }
+                                }
+                            }
+
+                            if (!who.byEnds && showsEnds) {
+                                SectionLabel(PlayersCopy.HOME_WAS_AT_THE)
+                                VolleyaPillTabs(
+                                    labels = END_OPTIONS.map(::endLabel),
+                                    selectedIndex = END_OPTIONS.indexOf(sides.nearSide),
+                                    onSelect = { who = who.copy(sides = sides.copy(nearSide = END_OPTIONS[it])) },
+                                    groupLabel = PlayersCopy.HOME_WAS_AT_THE,
+                                    enabled = !uploading,
+                                )
+                                if (uploading) PlayersNote(PlayersCopy.UPLOAD_IN_PROGRESS)
+                            }
+                        }
+
+                        Spacer(Modifier.height(24.dp))
+                    }
                 }
 
                 // Pinned footer outside the scroll area so Save and any validation
@@ -284,8 +292,8 @@ fun EditMatchDetailsDialog(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 12.dp),
+                                .courtsideContentWidth()
+                                .padding(horizontal = VolleyaSpacing.page, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             problem?.let {
@@ -295,7 +303,7 @@ fun EditMatchDetailsDialog(
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
-                            ShuttlButton(
+                            VolleyaButton(
                                 text = "Save",
                                 onClick = {
                                     onSave(
@@ -331,37 +339,6 @@ fun EditMatchDetailsDialog(
                 TextButton(onClick = { confirmingDiscard = false }) { Text("Keep editing") }
             },
         )
-    }
-}
-
-/**
- * Format as a menu, for where its pills would break a word (ShuttlPillTabs'
- * tooNarrow): the chosen format in the box, and in the menu every format with
- * the chosen one ticked and [unavailable] ones (Doubles and Mixed while a side
- * holds a profile) shown but disabled. The doubles note follows it as it
- * follows the pills.
- */
-@Composable
-private fun FormatMenu(labels: List<String>, selectedIndex: Int, unavailable: Set<Int>, onSelect: (Int) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    ShuttlMenuField(
-        text = labels[selectedIndex],
-        expanded = open,
-        onExpandedChange = { open = it },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        labels.forEachIndexed { index, label ->
-            DropdownMenuItem(
-                text = { Text(label) },
-                trailingIcon = if (index == selectedIndex) {
-                    { Icon(Icons.Default.Check, contentDescription = null) }
-                } else {
-                    null
-                },
-                enabled = index !in unavailable,
-                onClick = { open = false; onSelect(index) },
-            )
-        }
     }
 }
 
@@ -428,7 +405,7 @@ private fun DoublesFields(sides: SidesDraft, onName: (Side, Int, String) -> Unit
 
 @Composable
 private fun PlayerField(value: String, label: String, onChange: (String) -> Unit) {
-    ShuttlOutlinedTextField(
+    VolleyaOutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = label,

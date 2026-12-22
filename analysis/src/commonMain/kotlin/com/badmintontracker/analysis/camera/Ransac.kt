@@ -34,7 +34,7 @@ internal fun ransacHomography(
     random: Random = Random(0x5EED),
 ): RansacResult? {
     val n = minOf(src.size, dst.size)
-    if (n < 4) return null
+    if (n < 4 || !threshold.isFinite() || threshold < 0.0) return null
     val t2 = threshold * threshold
     val sx = DoubleArray(n) { src[it].x }
     val sy = DoubleArray(n) { src[it].y }
@@ -93,15 +93,18 @@ internal fun ransacHomography(
 @Suppress("NOTHING_TO_INLINE")
 private inline fun isInlier(h: DoubleArray, x: Double, y: Double, u: Double, v: Double, t2: Double): Boolean {
     val w = h[6] * x + h[7] * y + h[8]
-    if (abs(w) < 1e-10) return false
+    if (!w.isFinite() || !(abs(w) >= 1e-10)) return false
     val px = (h[0] * x + h[1] * y + h[2]) / w
     val py = (h[3] * x + h[4] * y + h[5]) / w
+    if (!px.isFinite() || !py.isFinite()) return false
     return (px - u) * (px - u) + (py - v) * (py - v) <= t2
 }
 
-/** Divided through so the bottom-right entry is exactly 1.0; null when it is ~0. */
+/** Divided through so the bottom-right entry is exactly 1.0; null when it is ~0 or non-finite. */
 internal fun normalise(h: Matrix3x3): Matrix3x3? {
+    if (h.size != 3 || !h.all { it.size == 3 }) return null
     val s = h[2][2]
-    if (abs(s) < 1e-12) return null
-    return List(3) { r -> List(3) { c -> if (r == 2 && c == 2) 1.0 else h[r][c] / s } }
+    if (!s.isFinite() || !(abs(s) >= 1e-12)) return null
+    val out = List(3) { r -> List(3) { c -> if (r == 2 && c == 2) 1.0 else h[r][c] / s } }
+    return if (out.all { row -> row.all { it.isFinite() } }) out else null
 }

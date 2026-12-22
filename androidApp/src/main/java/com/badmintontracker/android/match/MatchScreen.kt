@@ -8,11 +8,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -50,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,8 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.badmintontracker.android.cliplist.ClipListViewModel
-import com.badmintontracker.android.cliplist.MatchSummaryViewModel
 import com.badmintontracker.android.cliplist.MatchSummarySheet
+import com.badmintontracker.android.cliplist.MatchSummaryViewModel
 import com.badmintontracker.android.cliplist.formatDate
 import com.badmintontracker.android.cliplist.topRallyName
 import com.badmintontracker.android.localanalysis.BackgroundWorkAction
@@ -67,14 +69,16 @@ import com.badmintontracker.android.players.AddPlayer
 import com.badmintontracker.android.scoring.AttachIntent
 import com.badmintontracker.android.scoring.EditMatchDetailsDialog
 import com.badmintontracker.android.share.ShareSheet
+import com.badmintontracker.android.ui.components.CourtsideMenu
 import com.badmintontracker.android.ui.components.LocalPillLabelCeiling
 import com.badmintontracker.android.ui.components.PillLabelCeiling
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlPillTabs
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.components.ShuttlButtonVariant
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaButtonVariant
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.icons.VolleyaIcons
 import com.badmintontracker.android.ui.shareText
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
 import com.badmintontracker.shared.matchlist.MatchAction
 import com.badmintontracker.shared.matchlist.MatchListCopy
@@ -85,16 +89,16 @@ import com.badmintontracker.shared.matchpage.analysisId
 import com.badmintontracker.shared.matchpage.matchPageItem
 import com.badmintontracker.shared.matchpage.matchPageSections
 import com.badmintontracker.shared.matchpage.pageOffersVideoRemoval
-import com.badmintontracker.shared.matchpage.showsStatusBanner
 import com.badmintontracker.shared.matchpage.shownSection
+import com.badmintontracker.shared.matchpage.showsStatusBanner
 import com.badmintontracker.shared.model.MatchLabelSummary
 import com.badmintontracker.shared.model.RallyClip
 import com.badmintontracker.shared.players.MatchPlayers
 import com.badmintontracker.shared.players.PlayersTarget
 import com.badmintontracker.shared.players.endsDraft
+import com.badmintontracker.shared.players.playersTarget
 import com.badmintontracker.shared.players.scoreLogPlayersDraft
 import com.badmintontracker.shared.players.videoPlayersDraft
-import com.badmintontracker.shared.players.playersTarget
 import com.badmintontracker.shared.repo.MediaRepository
 import com.badmintontracker.shared.repo.SharesRepository
 import com.badmintontracker.shared.scoring.MAX_MATCH_TITLE
@@ -134,6 +138,8 @@ fun MatchScreen(
     entryExistsLocally: Boolean = false,
     /** The section to open on, from a finished run's View; null opens the default. */
     initialSection: MatchPageSection?,
+    /** Optional player profile focused from a player's history page. */
+    focusedPlayerId: String? = null,
     /** The intent carried by [com.badmintontracker.android.nav.Route.Match]'s `attach`
      *  argument - "Import" or "Record" chosen on the board's finish prompt, or null. */
     attach: String?,
@@ -151,7 +157,7 @@ fun MatchScreen(
      * does not take five more dependencies to pass straight through.
      */
     matchSection: @Composable (entry: LocalVideoEntry, fullscreen: Boolean, onFullscreenChange: (Boolean) -> Unit, snackbar: SnackbarHostState, analyzeLabel: String?) -> Unit,
-    analysisSection: @Composable (analysisId: String) -> Unit,
+    analysisSection: @Composable (analysisId: String, isDoubles: Boolean, onLinkPlayer: (() -> Unit)?) -> Unit,
     deviceRalliesSection: @Composable (entryId: String) -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -233,6 +239,8 @@ fun MatchScreen(
     val matchItem = remember(state.matchList, scoreLogId, videoId, entryId) {
         state.matchList.matchPageItem(scoreLogId, videoId, entryId)
     }
+    val isOwned = matchItem?.isOwned ?: (matchState.isOwnedLog || match?.isOwned == true)
+    val editsDetails = isOwned && (matchState.isOwnedLog || match?.isOwned == true || matchItem?.canEditPlayers == true)
     val sections = remember(matchItem) { matchItem?.let(::matchPageSections).orEmpty() }
     // Saveable, held for the life of this page and never cleared: a section
     // can go while on screen (the file removed from the phone, a re-analysis
@@ -253,8 +261,15 @@ fun MatchScreen(
     }
     var videoFullscreen by rememberSaveable { mutableStateOf(false) }
     // The section row's label size, the most any secondary pill row inside a
-    // section may draw. See ShuttlPillTabs.
+    // section may draw. See VolleyaPillTabs.
     val pillCeiling = remember { PillLabelCeiling() }
+    val baseReview = remember { MatchReview() }
+    val reviewKey = matchItem?.let(::analysisId) ?: videoId ?: entryId ?: scoreLogId
+    val review = remember(baseReview, reviewKey, focusedPlayerId) {
+        baseReview.apply {
+            if (reviewKey != null) begin(reviewKey, focusedPlayerId)
+        }
+    }
     val fullscreen = videoFullscreen && section == MatchPageSection.MATCH
     val entry = matchItem?.entryId?.let { id -> state.localEntries.firstOrNull { it.id == id } }
     // Under the player only for a video with no score log. A scored match's
@@ -263,6 +278,12 @@ fun MatchScreen(
     val analyzeLabel = matchItem?.takeIf { it.scoreLogId == null }?.action
         ?.takeIf { it == MatchAction.ANALYZE || it == MatchAction.RETRY }
         ?.let(MatchListCopy::actionLabel)
+    val matchTitle = when {
+        matchItem != null -> matchItem.title
+        match != null -> match.title ?: "Match · ${formatDate(match.latestCreatedAt)}"
+        log != null -> log.title
+        else -> ""
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -274,23 +295,51 @@ fun MatchScreen(
                     scrolledContainerColor = MaterialTheme.colorScheme.surface,
                 ),
                 title = {
-                    when {
-                        // The list's own name for this match, so the page and
-                        // the row one tap back cannot read as two matches.
-                        matchItem != null -> Text(matchItem.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        // Until the row arrives (the first frame after a push):
-                        // a match with a video owns its title, whether or not it
-                        // also has a score log.
-                        match != null -> Text(
-                            match.title ?: "Match · ${formatDate(match.latestCreatedAt)}",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        // Score-only: same title as the screen this page replaced.
-                        log != null -> Text(log.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        // Nothing to name: a match that is gone, or the frame
-                        // before its row arrives. The body says which.
-                        else -> Unit
+                    val fontScale = LocalDensity.current.fontScale
+                    if (sections.size > 1 && section != null) {
+                        CourtsideMenu(
+                            options = sections,
+                            selected = section,
+                            name = MatchPageCopy.SECTIONS,
+                            title = ::courtsideSectionLabel,
+                            onSelect = { chosenSection = it },
+                        ) {
+                            Column(
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = courtsideSectionLabel(section),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Icon(
+                                        imageVector = VolleyaIcons.ChevronDown,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                                if (matchTitle.isNotEmpty() && fontScale < 1.5f) {
+                                    Text(
+                                        text = matchTitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    } else if (matchTitle.isNotEmpty()) {
+                        Text(matchTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -299,7 +348,6 @@ fun MatchScreen(
                     }
                 },
                 actions = {
-                    val isOwned = matchItem?.isOwned ?: (matchState.isOwnedLog || match?.isOwned == true)
                     // First in the bar so it keeps its place as each screen's own
                     // actions come and go.
                     if (isOwned) BackgroundWorkAction()
@@ -331,7 +379,6 @@ fun MatchScreen(
                     }
                     // Every write affordance is gated on ownership so linked players
                     // and shared viewers never see Edit details, Export, Re-analyze, or video actions.
-                    val editsDetails = isOwned && (matchState.isOwnedLog || match?.isOwned == true || matchItem?.canEditPlayers == true)
                     val canAnalyzeAgain = isOwned && matchItem?.canAnalyzeAgain == true
                     if (editsDetails || canAnalyzeAgain) {
                         Box {
@@ -433,44 +480,20 @@ fun MatchScreen(
                         },
                     )
                 }
-                // A row over one section is a control that does nothing, and a
-                // match with one section must look like a page, not a picker.
-                if (sections.size > 1 && section != null) {
-                    ShuttlPillTabs(
-                        labels = sections.map { it.label },
-                        selectedIndex = sections.indexOf(section),
-                        onSelect = { chosenSection = sections[it] },
-                        modifier = Modifier.padding(start = MatchPageGutter, end = MatchPageGutter, top = 8.dp),
-                        // The secondary rows in the sections below (Analysis's
-                        // panels, Near and Far) draw no larger than this row.
-                        ceilingFor = pillCeiling,
-                        groupLabel = MatchPageCopy.SECTIONS,
-                    )
-                }
             }
             // One call site for every section, in both layouts: the Match
             // section's player lives inside it, and moving the call would
             // rebuild the player on every trip into fullscreen and back.
-            // The gap between the section row (or the top bar, on a page with
-            // one section) and what the section draws first, the same for
-            // every section: each draws from its own top edge. Points and
-            // Rallies are lists whose first row (the Points header, the label
-            // strip, the details block, a rally row) holds its first line
-            // MatchRowInset off its own top, so they get the rest of it.
-            // Three first rows are left as they are, each a few dp lower:
-            // the rally sort control, whose text is centred in its 48dp touch
-            // target (about 3dp lower, measured; matching it would mean a
-            // smaller target), the device rallies' empty message, which is
-            // PanelMessage's 16dp (2dp lower, and shared with the panels,
-            // where 16dp is right), and "No rallies yet", which is centred in
-            // the section rather than hung from its top.
             val gap = when {
                 fullscreen -> 0.dp
-                section == MatchPageSection.POINTS || section == MatchPageSection.RALLIES -> MatchSectionGap - MatchRowInset
+                section == MatchPageSection.POINTS || section == MatchPageSection.RALLIES -> 0.dp
                 else -> MatchSectionGap
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(top = gap)) {
-                CompositionLocalProvider(LocalPillLabelCeiling provides pillCeiling) {
+                CompositionLocalProvider(
+                    LocalPillLabelCeiling provides pillCeiling,
+                    LocalMatchReview provides review,
+                ) {
                     SectionBody(
                         section = section,
                         refreshable = videoId != null || scoreLogId != null,
@@ -523,7 +546,12 @@ fun MatchScreen(
                                     }
                                 }
                             }
-                            MatchPageSection.ANALYSIS -> analysisId(matchItem)?.let { analysisSection(it) }
+                            MatchPageSection.ANALYSIS -> analysisId(matchItem)?.let { id ->
+                                analysisSection(
+                                    id, (log?.format ?: match?.format)?.playersPerSide == 2,
+                                    if (editsDetails) ({ editingDetails = true }) else null,
+                                )
+                            }
                             null -> Unit
                         }
                     }
@@ -660,19 +688,24 @@ fun MatchScreen(
     }
 }
 
+/** Display label for match section menu options, matching iOS `MatchView.sectionLabel`. */
+internal fun courtsideSectionLabel(section: MatchPageSection): String = when (section) {
+    MatchPageSection.MATCH -> "Full match"
+    MatchPageSection.RALLIES -> "Rally clips"
+    else -> section.label
+}
+
 /**
  * The match page's one side margin, for every section: the section row, the
  * video card, the panels, the points and the rally rows all start 24dp in.
- * Points and the cloud rallies had kept the 16dp of the screens they came
- * from, and switching Points to Match moved the page's left edge by 8dp.
  */
-internal val MatchPageGutter = 24.dp
+internal val MatchPageGutter = VolleyaSpacing.page
 
 /**
- * The gap between the section row and the section under it; see MatchScreen.
- * 16dp is what the Analysis section already had between the two pill rows.
+ * The gap between the top bar and the section under it; tightened for Courtside
+ * one-row navigation (mirrors iOS `MatchPageLayout.sectionGap = 10`).
  */
-internal val MatchSectionGap = 16.dp
+internal val MatchSectionGap = 10.dp
 
 /**
  * The top padding the first row of a list section carries (a rally row's
@@ -680,7 +713,7 @@ internal val MatchSectionGap = 16.dp
  * [MatchSectionGap] so a list's first line lands where the video card and
  * the panel row do.
  */
-internal val MatchRowInset = 14.dp
+internal val MatchRowInset = VolleyaSpacing.rowVertical
 
 /**
  * The confirm for both video gestures. What it says is built in shared
@@ -709,23 +742,25 @@ private fun MatchVideoDialog(
         title = { Text(prompt.title) },
         text = { Text(prompt.body) },
         confirmButton = {
-            when (action) {
-                MatchVideoAction.CHANGE ->
+            if (action == MatchVideoAction.CHANGE) {
+                // Stacked dialog actions so three buttons never clip inside a 280dp
+                // dialog at large font scales.
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.End,
+                ) {
                     TextButton(onClick = { onConfirm(AttachIntent.Import) }) { Text("Import video") }
-                MatchVideoAction.REMOVE ->
-                    TextButton(onClick = { onConfirm(null) }) { Text("Remove") }
+                    TextButton(onClick = { onConfirm(AttachIntent.Record) }) { Text("Record") }
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                }
+            } else {
+                TextButton(onClick = { onConfirm(null) }) { Text("Remove") }
             }
         },
-        // Cancel leftmost, then the two sources: commitment escalates left to
-        // right, so the way out of a destructive confirm is not sitting between
-        // two buttons that both go through with it.
-        dismissButton = {
-            Row {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-                if (action == MatchVideoAction.CHANGE) {
-                    TextButton(onClick = { onConfirm(AttachIntent.Record) }) { Text("Record") }
-                }
-            }
+        dismissButton = if (action == MatchVideoAction.REMOVE) {
+            { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        } else {
+            null
         },
     )
 }
@@ -750,32 +785,61 @@ private fun StatusBanner(
     item: MatchListItem,
     onAction: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = MatchPageGutter, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = item.statusText.orEmpty(),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (item.statusIsError) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        val label = MatchListCopy.actionLabel(item.action)
-        when {
-            label != null -> {
-                Spacer(Modifier.width(12.dp))
-                ShuttlButton(text = label, onClick = onAction,
-                    variant = ShuttlButtonVariant.Primary, compact = true)
-            }
-            item.action == MatchAction.RUNNING -> {
-                Spacer(Modifier.width(12.dp))
-                Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+    val label = MatchListCopy.actionLabel(item.action)
+    val stacked = label != null && LocalDensity.current.fontScale >= 1.3f
+    if (stacked) {
+        Column(
+            modifier = Modifier
+                .courtsideContentWidth()
+                .padding(horizontal = MatchPageGutter, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = item.statusText.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (item.statusIsError) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            VolleyaButton(
+                text = label,
+                onClick = onAction,
+                variant = VolleyaButtonVariant.Primary,
+                compact = true,
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .courtsideContentWidth()
+                .padding(horizontal = MatchPageGutter, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = item.statusText.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (item.statusIsError) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            when {
+                label != null -> {
+                    Spacer(Modifier.width(12.dp))
+                    VolleyaButton(
+                        text = label,
+                        onClick = onAction,
+                        variant = VolleyaButtonVariant.Primary,
+                        compact = true,
+                    )
+                }
+                item.action == MatchAction.RUNNING -> {
+                    Spacer(Modifier.width(12.dp))
+                    Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    }
                 }
             }
         }
@@ -812,14 +876,17 @@ private fun SectionBody(
 @Composable
 private fun RallySortRow(sort: ClipSort, onSort: (ClipSort) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
+    Row(
+        Modifier.courtsideContentWidth().padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.End,
+    ) {
         // The menu shares a Box with its anchor: DropdownMenu positions itself
         // relative to its parent.
         val current = if (sort == ClipSort.RallyOrder) MatchPageCopy.SORT_RALLY_ORDER else MatchPageCopy.SORT_MOST_NOTES
         Box {
             TextButton(
                 onClick = { open = true },
-                shape = RoundedCornerShape(ShuttlRadius.pill),
+                shape = RoundedCornerShape(VolleyaRadius.pill),
                 colors = ButtonDefaults.textButtonColors(
                     containerColor = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -830,7 +897,7 @@ private fun RallySortRow(sort: ClipSort, onSort: (ClipSort) -> Unit) {
                 // replaces the visible text for TalkBack, so it carries both.
                 modifier = Modifier.semantics { contentDescription = "${MatchPageCopy.SORT}, $current" },
             ) {
-                Icon(ShuttlIcons.ListOrdered, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(VolleyaIcons.ListOrdered, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(current, style = MaterialTheme.typography.labelMedium)
             }

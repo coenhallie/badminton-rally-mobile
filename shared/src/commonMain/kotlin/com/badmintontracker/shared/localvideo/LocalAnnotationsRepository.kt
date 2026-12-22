@@ -2,6 +2,7 @@ package com.badmintontracker.shared.localvideo
 
 import com.badmintontracker.shared.model.AnnotationLabel
 import com.badmintontracker.shared.util.SyncLock
+import com.badmintontracker.shared.util.backupCorrupt
 import com.badmintontracker.shared.util.nowEpochMs
 import com.badmintontracker.shared.util.randomUuid
 import com.badmintontracker.shared.util.withLock
@@ -103,7 +104,7 @@ class LocalAnnotationsRepository(
         if (scope == LOCAL_SCOPE) return loadRaw(KEY)
         val scopedKey = "$KEY_PREFIX$scope"
         val existing = settings.getStringOrNull(scopedKey)
-        if (existing != null) return decodeNotes(existing)
+        if (existing != null) return decodeNotes(scopedKey, existing)
         if (settings.getStringOrNull(KEY_LEGACY_MIGRATED) == null) {
             val legacy = loadRaw(KEY)
             if (legacy.isNotEmpty()) {
@@ -118,13 +119,15 @@ class LocalAnnotationsRepository(
     }
 
     private fun loadRaw(key: String): Map<String, List<LocalAnnotation>> =
-        settings.getStringOrNull(key)?.let(::decodeNotes) ?: emptyMap()
+        settings.getStringOrNull(key)?.let { decodeNotes(key, it) } ?: emptyMap()
 
-    private fun decodeNotes(raw: String): Map<String, List<LocalAnnotation>> =
+    private fun decodeNotes(key: String, raw: String): Map<String, List<LocalAnnotation>> =
         runCatching { json.decodeFromString(serializer, raw) }
-            .getOrNull()
-            ?.mapValues { (_, list) -> list.sortedBy { it.timestampSeconds } }
-            ?: emptyMap()
+            .getOrElse {
+                settings.backupCorrupt(key, raw)
+                emptyMap()
+            }
+            .mapValues { (_, list) -> list.sortedBy { it.timestampSeconds } }
 
     private companion object {
         const val LOCAL_SCOPE = "__local__"

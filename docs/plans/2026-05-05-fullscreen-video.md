@@ -163,10 +163,10 @@ fun playerSurface(modifier: Modifier) {
                 ) {
                     Text(state.error!!, color = MaterialTheme.colorScheme.onErrorContainer)
                     Spacer(Modifier.height(8.dp))
-                    ShuttlButton(
+                    VolleyaButton(
                         text = "Retry",
                         onClick = vm::onManualRetry,
-                        variant = ShuttlButtonVariant.Primary,
+                        variant = VolleyaButtonVariant.Primary,
                     )
                 }
             }

@@ -1,8 +1,10 @@
 package com.badmintontracker.android.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -37,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -44,9 +47,14 @@ import androidx.compose.ui.unit.dp
 import com.badmintontracker.android.BuildConfig
 import com.badmintontracker.android.localanalysis.BackgroundWorkAction
 import com.badmintontracker.android.ui.components.ConfirmDialog
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.components.CourtsideGlyph
+import com.badmintontracker.android.ui.components.CourtsideHeading
+import com.badmintontracker.android.ui.components.LARGE_FONT_SCALE
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.home.HomeCopy
 import com.badmintontracker.shared.invites.PlayerInviteCopy
 import com.badmintontracker.shared.matchpage.MatchPageCopy
@@ -72,6 +80,7 @@ fun SettingsScreen(
     onJoinCoach: (() -> Unit)? = null,
 ) {
     var confirmSignOut by remember { mutableStateOf(false) }
+    val showIcons = LocalDensity.current.fontScale < LARGE_FONT_SCALE
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -99,7 +108,7 @@ fun SettingsScreen(
         },
     ) { padding ->
         val layoutDirection = LocalLayoutDirection.current
-        Column(
+        Box(
             Modifier
                 .fillMaxSize()
                 // The bar's height and the side insets outside the scroll; the
@@ -110,87 +119,108 @@ fun SettingsScreen(
                     start = padding.calculateStartPadding(layoutDirection),
                     end = padding.calculateEndPadding(layoutDirection),
                 )
-                .verticalScroll(rememberScrollState())
-                // 24dp, the page gutter: the list and the match page's
-                // sections sit on the same line, so the cards do not jump
-                // sideways against the screen the coach just left.
-                .padding(horizontal = 24.dp)
-                .padding(top = 8.dp, bottom = 16.dp + padding.calculateBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .verticalScroll(rememberScrollState()),
         ) {
-            SettingsCard {
-                if (accountRole == AccountRole.COACH) {
-                    SettingsRow(onClick = onLabels) {
-                        Column(Modifier.weight(1f)) {
-                            Text(HomeCopy.SETTINGS_LABELS, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
-                            Text(HomeCopy.SETTINGS_LABELS_DETAIL, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                Modifier
+                    .courtsideContentWidth()
+                    // 24dp, the page gutter: the list and the match page's
+                    // sections sit on the same line, so the cards do not jump
+                    // sideways against the screen the coach just left.
+                    .padding(horizontal = VolleyaSpacing.page)
+                    .padding(top = 8.dp, bottom = 16.dp + padding.calculateBottomPadding()),
+                verticalArrangement = Arrangement.spacedBy(VolleyaSpacing.contentGap),
+            ) {
+                SettingsCard {
+                    if (accountRole == AccountRole.COACH) {
+                        SettingsRow(Modifier.clickable(role = Role.Button, onClick = onLabels)) {
+                            if (showIcons) {
+                                CourtsideGlyph(icon = VolleyaIcons.Tag, tint = MaterialTheme.colorScheme.primary)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(VolleyaSpacing.textGap)) {
+                                Text(HomeCopy.SETTINGS_LABELS, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+                                Text(HomeCopy.SETTINGS_LABELS_DETAIL, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(VolleyaIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Icon(ShuttlIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                if (onJoinCoach != null) {
-                    SettingsRow(onClick = onJoinCoach) {
-                        Column(Modifier.weight(1f)) {
-                            Text(PlayerInviteCopy.JOIN_ANOTHER_COACH, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
-                            Text(PlayerInviteCopy.JOIN_ANOTHER_COACH_DETAIL, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (onJoinCoach != null) {
+                        SettingsRow(Modifier.clickable(role = Role.Button, onClick = onJoinCoach)) {
+                            if (showIcons) {
+                                CourtsideGlyph(icon = VolleyaIcons.PersonPlus, tint = VolleyaTheme.extended.violet)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(VolleyaSpacing.textGap)) {
+                                Text(PlayerInviteCopy.JOIN_ANOTHER_COACH, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+                                Text(PlayerInviteCopy.JOIN_ANOTHER_COACH_DETAIL, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(VolleyaIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Icon(ShuttlIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .toggleable(
+                    SettingsRow(
+                        Modifier.toggleable(
                             value = themeMode == ThemeMode.DARK,
                             role = Role.Switch,
                             onValueChange = { onToggleTheme() },
-                        )
-                        .padding(horizontal = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(HomeCopy.SETTINGS_DARK_THEME, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
-                    Switch(
-                        checked = themeMode == ThemeMode.DARK,
-                        // The row is the target; a second handler on the switch
-                        // would toggle twice on a tap that lands on it.
-                        onCheckedChange = null,
-                        colors = SwitchDefaults.colors(
-                            checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedBorderColor = MaterialTheme.colorScheme.primary,
-                            // Not bgTertiary: at 1.07:1 on this card's surfaceVariant in light it is
-                            // invisible; the off state's outline must clear 3:1 on the card.
-                            uncheckedTrackColor = MaterialTheme.colorScheme.background,
-                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
-                    )
-                }
-            }
-            SettingsCard {
-                if (email != null) {
-                    Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.Center) {
-                        Text(HomeCopy.SETTINGS_SIGNED_IN_AS, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(email, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
+                    ) {
+                        if (showIcons) {
+                            CourtsideGlyph(icon = VolleyaIcons.Moon, tint = VolleyaTheme.extended.violet)
+                        }
+                        Text(HomeCopy.SETTINGS_DARK_THEME, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = themeMode == ThemeMode.DARK,
+                            // The row is the target; a second handler on the switch
+                            // would toggle twice on a tap that lands on it.
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedBorderColor = MaterialTheme.colorScheme.primary,
+                                // Not bgTertiary: at 1.07:1 on this card's surfaceVariant in light it is
+                                // invisible; the off state's outline must clear 3:1 on the card.
+                                uncheckedTrackColor = MaterialTheme.colorScheme.background,
+                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
-                SettingsRow(onClick = { confirmSignOut = true }) {
-                    Text(HomeCopy.SETTINGS_SIGN_OUT, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+                CourtsideHeading(title = "Account", modifier = Modifier.padding(top = 8.dp))
+                SettingsCard {
+                    if (email != null) {
+                        SettingsRow {
+                            if (showIcons) {
+                                CourtsideGlyph(icon = VolleyaIcons.PersonCircle, tint = MaterialTheme.colorScheme.primary)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(VolleyaSpacing.textGap)) {
+                                Text(HomeCopy.SETTINGS_SIGNED_IN_AS, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(email, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    SettingsRow(Modifier.clickable(role = Role.Button) { confirmSignOut = true }) {
+                        if (showIcons) {
+                            CourtsideGlyph(icon = VolleyaIcons.Logout, tint = MaterialTheme.colorScheme.error)
+                        }
+                        Text(
+                            HomeCopy.SETTINGS_SIGN_OUT,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
+                Text(
+                    HomeCopy.version(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toString()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VolleyaTheme.extended.textTertiary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                )
             }
-            Text(
-                HomeCopy.version(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toString()),
-                style = MaterialTheme.typography.bodySmall,
-                color = ShuttlTheme.extended.textTertiary,
-                textAlign = TextAlign.Center,
-                // The mock sets the version well clear of the last card, as a
-                // footnote rather than a third card's caption.
-                modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
-            )
         }
     }
 
@@ -211,22 +241,25 @@ fun SettingsScreen(
 /** surfaceVariant (bgSecondary) on the page's bg: never bgInput on bgTertiary, which are one colour in light. */
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(VolleyaRadius.large)
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(ShuttlRadius.large))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant, shape)
+            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), shape),
     ) { content() }
 }
 
 @Composable
-private fun SettingsRow(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
+private fun SettingsRow(interaction: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 18.dp),
+            .then(interaction)
+            .padding(horizontal = VolleyaSpacing.panel, vertical = VolleyaSpacing.contentGap),
+        horizontalArrangement = Arrangement.spacedBy(VolleyaSpacing.contentGap),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )

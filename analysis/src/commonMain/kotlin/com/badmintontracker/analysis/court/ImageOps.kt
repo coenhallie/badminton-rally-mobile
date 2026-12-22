@@ -125,8 +125,9 @@ internal fun longSideSize(width: Int, height: Int, longSide: Int): Pair<Int, Int
  * to but not numerically identical to OpenCV's own result.
  */
 internal fun gaussianBlur(src: GreyImage, sigma: Double): GreyImage {
-    require(sigma > 0.0) { "sigma must be positive: $sigma" }
-    val radius = ceil(3.0 * sigma).toInt().coerceAtLeast(0)
+    require(sigma.isFinite() && sigma > 0.0) { "sigma must be finite and positive: $sigma" }
+    val maxRadius = max(max(src.width, src.height) * 2, 1024).coerceAtMost(4096)
+    val radius = ceil(3.0 * sigma).coerceAtMost(maxRadius.toDouble()).toInt().coerceAtLeast(0)
     val kernel = DoubleArray(2 * radius + 1)
     var sum = 0.0
     for (k in -radius..radius) {

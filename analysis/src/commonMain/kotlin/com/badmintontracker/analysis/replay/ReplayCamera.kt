@@ -14,12 +14,13 @@ internal class ReplayCamera private constructor(
     private val up: ReplayPoint,
     val scale: Double,
 ) {
-    fun project(p: ReplayPoint): Point {
+    fun project(p: ReplayPoint): Point? {
+        if (!p.x.isFinite() || !p.y.isFinite() || !p.z.isFinite()) return null
         val w = h[2][0]*p.x + h[2][1]*p.z + h[2][2] + up.z*p.y
-        return Point(
-            (h[0][0]*p.x + h[0][1]*p.z + h[0][2] + up.x*p.y)/w,
-            (h[1][0]*p.x + h[1][1]*p.z + h[1][2] + up.y*p.y)/w,
-        )
+        if (!w.isFinite() || !(abs(w) >= 1e-10)) return null
+        val x = (h[0][0]*p.x + h[0][1]*p.z + h[0][2] + up.x*p.y) / w
+        val y = (h[1][0]*p.x + h[1][1]*p.z + h[1][2] + up.y*p.y) / w
+        return Point(x, y).takeIf { x.isFinite() && y.isFinite() }
     }
 
     fun atDepth(p: Point, z: Double): ReplayPoint? {
@@ -31,15 +32,31 @@ internal class ReplayCamera private constructor(
         val u = p.x*w - h[0][1]*z - h[0][2]
         val v = p.y*w - h[1][1]*z - h[1][2]
         val det = a*d - b*c
-        if (abs(det) < 1e-9) return null
+        if (!det.isFinite() || !(abs(det) >= 1e-9)) return null
         return ReplayPoint((u*d-v*b)/det, (a*v-c*u)/det, z).takeIf { it.x.isFinite() && it.y.isFinite() }
+    }
+
+    fun onFloor(pixel: Point, height: Double): ReplayPoint? {
+        val x = pixel.x * (h[2][2] + up.z * height) - up.x * height
+        val y = pixel.y * (h[2][2] + up.z * height) - up.y * height
+        // Solve the two perspective equations directly with Y fixed.
+        val a = h[0][0] - pixel.x*h[2][0]
+        val b = h[0][1] - pixel.x*h[2][1]
+        val c = h[1][0] - pixel.y*h[2][0]
+        val d = h[1][1] - pixel.y*h[2][1]
+        val u = x - h[0][2]
+        val v = y - h[1][2]
+        val det = a*d-b*c
+        if (!det.isFinite() || !(abs(det) >= 1e-9)) return null
+        return ReplayPoint((u*d-v*b)/det, height, (a*v-c*u)/det).takeIf { it.x.isFinite() && it.z.isFinite() }
     }
 
     companion object {
         fun calibrate(marks: CourtKeypoints, width: Int, height: Int): ReplayCamera? {
             if (width <= 0 || height <= 0) return null
-            val world = marks.courtPositions().map { Point(it.x - Court.WIDTH_DOUBLES/2, it.y - Court.LENGTH/2) }
-            val pixels = marks.pixels()
+            val tracking = marks.trackingCourt(width.toDouble(), height.toDouble())
+            val world = tracking.courtPositions().map { Point(it.x - Court.WIDTH_DOUBLES/2, it.y - Court.LENGTH/2) }
+            val pixels = tracking.pixels()
             for (i in 0..3) {
                 val a = pixels[i]
                 val b = pixels[(i+1)%4]
@@ -47,7 +64,7 @@ internal class ReplayCamera private constructor(
                 if ((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x) < .004*width*height) return null
             }
             // A net mark may be on the tape instead of the floor.
-            val seed = calculateHomography(world.take(4), marks.corners) ?: return null
+            val seed = calculateHomography(world.take(4), tracking.corners) ?: return null
             val good = world.indices.filter { i ->
                 val q = seed.apply(world[i].x, world[i].y)
                 q != null && hypot(q.x-pixels[i].x, q.y-pixels[i].y) < width*.035

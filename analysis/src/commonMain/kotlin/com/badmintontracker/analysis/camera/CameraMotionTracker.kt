@@ -52,7 +52,8 @@ class CameraMotionTracker(
     private val samples = ArrayList<CameraSample>()
     private var guess: Matrix3x3 = IDENTITY
 
-    private fun bucket(t: Double): Long = floor(t / SAMPLE_INTERVAL_S + 1e-9).toLong()
+    private fun bucket(t: Double): Long =
+        if (t.isFinite()) floor(t / SAMPLE_INTERVAL_S + 1e-9).toLong() else Long.MIN_VALUE
 
     /**
      * Whether the frame at [timestamp] should be offered: the first frame of
@@ -60,7 +61,7 @@ class CameraMotionTracker(
      * whether or not it starts a bucket.
      */
     fun wants(timestamp: Double): Boolean {
-        if (gaveUp) return false
+        if (gaveUp || !timestamp.isFinite()) return false
         if (templates == null && timestamp >= markingTimeS - CameraMotion.EXACT_S) return true
         return bucket(timestamp) > lastBucket
     }
@@ -77,6 +78,10 @@ class CameraMotionTracker(
     fun offer(timestamp: Double, image: GreyImage) {
         require(image.width == trackerWidth && image.height == trackerHeight) {
             "expected $trackerWidth x $trackerHeight, got ${image.width} x ${image.height}"
+        }
+        if (!timestamp.isFinite()) {
+            if (templates != null) droppedSamples++
+            return
         }
         if (bucket(timestamp) > lastBucket) lastBucket = bucket(timestamp)
         if (gaveUp) return
@@ -143,14 +148,16 @@ class CameraMotionTracker(
 
     /** Design §4.3 step 5: every image corner moves at most a quarter of the width, and no flip or collapse. */
     private fun plausible(h: Matrix3x3): Boolean {
+        if (h.size != 3 || !h.all { it.size == 3 && it.all(Double::isFinite) }) return false
         val limit = MAX_CORNER_SHIFT * trackerWidth
         for ((x, y) in listOf(0.0 to 0.0, trackerWidth.toDouble() to 0.0,
             trackerWidth.toDouble() to trackerHeight.toDouble(), 0.0 to trackerHeight.toDouble())) {
             val p = h.apply(x, y) ?: return false
-            if (hypot(p.x - x, p.y - y) > limit) return false
+            val shift = hypot(p.x - x, p.y - y)
+            if (!shift.isFinite() || shift > limit) return false
         }
         val det = h[0][0] * h[1][1] - h[0][1] * h[1][0]
-        return det in 0.5..2.0
+        return det.isFinite() && det in 0.5..2.0
     }
 
     /** The motion so far, or null when no marking frame was ever tracked. */

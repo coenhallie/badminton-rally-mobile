@@ -2,21 +2,29 @@ package com.badmintontracker.shared.localvideo
 
 import com.badmintontracker.shared.testing.FakeClipsRepository
 import com.badmintontracker.shared.testing.FakeVideosRepository
+import com.badmintontracker.shared.testing.TestSupabase
+import com.badmintontracker.shared.testing.jsonResponse
 import com.badmintontracker.shared.model.CourtKeypoints
 import com.badmintontracker.shared.model.RallyClip
 import com.badmintontracker.shared.players.MatchPlayers
 import com.badmintontracker.shared.scoring.Side
 import com.badmintontracker.shared.repo.ProcessingUpdate
 import com.badmintontracker.shared.repo.UploadState
+import com.badmintontracker.shared.repo.VideosRepositoryImpl
 import com.russhwolf.settings.MapSettings
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.builtin.Email
 import kotlinx.datetime.Instant
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -108,13 +116,21 @@ class AnalyzeCoordinatorTest {
     fun trigger_failure_retry_skips_upload_and_row_creation() = runTest {
         localVideos.add(entry())
         clips.clips.value = listOf(clipFor("e1"))
-        videos.nextStartResult = Result.failure(IllegalStateException("409"))
+        // Row stays "uploaded" when the initial trigger fails before the backend starts.
+        videos.processingUpdates = listOf(ProcessingUpdate("uploaded", null, null))
+        videos.nextStartResult = Result.failure(IllegalStateException("503"))
         val c = coordinator()
         c.startAnalysis("e1", keypoints())
         runCurrent()
         localVideos.get("e1")?.failedStep shouldBe AnalyzeStep.TRIGGER
 
         videos.nextStartResult = Result.success(Unit)
+        videos.onStartProcessing = {
+            videos.processingUpdates = listOf(
+                ProcessingUpdate("processing_phase1", 0.5f, null),
+                ProcessingUpdate("phase1_complete", 1f, null),
+            )
+        }
         c.retry("e1")
         runCurrent()
         videos.uploadCalls.size shouldBe 1     // not re-uploaded
@@ -752,5 +768,246 @@ class AnalyzeCoordinatorTest {
         val entry = localVideos.get("e1").shouldNotBeNull()
         entry.stage shouldBe AnalyzeStage.FAILED
         entry.failedStep shouldBe AnalyzeStep.PROCESSING
+    }
+
+    @Test
+    fun account_switch_mid_upload_aborts_instead_of_creating_row_under_next_user() = runTest {
+        val settings = MapSettings()
+        var owner: String? = "user-a"
+        val registry = LocalVideoRepository(settings, ownerId = { owner })
+        registry.add(entry("e1"))
+        clips.clips.value = listOf(clipFor("e1"))
+        val gate = CompletableDeferred<Unit>()
+        videos.uploadGates["e1"] = gate
+
+        val c = AnalyzeCoordinator(
+            localVideos = registry,
+            videos = videos,
+            clips = clips,
+            scope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+            openChannel = { _, _ -> ByteReadChannel(ByteArray(0)) },
+            localAnnotations = localAnnotations,
+            currentOwnerId = { owner },
+        )
+
+        c.startAnalysis("e1", keypoints())
+        runCurrent()
+
+        // Switch account while User A's upload is still running.
+        owner = "user-b"
+        registry.reloadForCurrentOwner()
+        gate.complete(Unit)
+        runCurrent()
+
+        // Must NOT fall back to User A's entry or call createVideo under User B!
+        videos.createCalls shouldBe emptyList()
+        videos.keypointsCalls shouldBe emptyList()
+        videos.startCalls shouldBe emptyList()
+        registry.entries.value shouldBe emptyList()
+    }
+
+    @Test
+    fun cancelAll_cancels_in_flight_jobs_and_clears_transient_state() = runTest {
+        localVideos.add(entry("e1"))
+        localVideos.add(entry("e2"))
+        clips.clips.value = listOf(clipFor("e1"), clipFor("e2"))
+        val gate = CompletableDeferred<Unit>()
+        videos.uploadGates["e2"] = gate
+
+        val c = coordinator()
+        c.startAnalysis("e1", keypoints())
+        c.startAnalysis("e2", keypoints())
+        runCurrent()
+        c.finishedRuns.value shouldBe setOf("e1")
+        c.hasActiveUpload.value shouldBe true
+
+        c.cancelAll()
+        runCurrent()
+
+        c.hasActiveUpload.value shouldBe false
+        c.progress.value shouldBe emptyMap()
+        c.finishedRuns.value shouldBe emptySet()
+
+        gate.complete(Unit)
+        runCurrent()
+        // Cancelled e2 must never advance to createVideo.
+        videos.createCalls.map { it.videoId } shouldBe listOf("e1")
+    }
+
+    @Test
+    fun cold_start_reattach_waits_for_session_reloads_local_videos_and_reattaches() = runTest {
+        val settings = MapSettings()
+        var owner: String? = "user-a"
+        // Persist a PROCESSING entry under user-a.
+        LocalVideoRepository(settings, ownerId = { owner })
+            .add(entry("e1").copy(stage = AnalyzeStage.PROCESSING, keypoints = keypoints()))
+
+        // Cold start: owner is null until awaitSession completes.
+        owner = null
+        val coldRegistry = LocalVideoRepository(settings, ownerId = { owner })
+        coldRegistry.entries.value shouldBe emptyList()
+
+        val sessionReady = CompletableDeferred<Unit>()
+        clips.clips.value = listOf(clipFor("e1"))
+        val c = AnalyzeCoordinator(
+            localVideos = coldRegistry,
+            videos = videos,
+            clips = clips,
+            scope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+            openChannel = { _, _ -> ByteReadChannel(ByteArray(0)) },
+            localAnnotations = localAnnotations,
+            awaitSession = { sessionReady.await() },
+            currentOwnerId = { owner },
+        )
+
+        c.reattachToProcessing()
+        runCurrent()
+        videos.awaitAnalyticsCalls shouldBe emptyList()
+
+        owner = "user-a"
+        sessionReady.complete(Unit)
+        runCurrent()
+
+        coldRegistry.get("e1").shouldNotBeNull().stage shouldBe AnalyzeStage.ANALYZED
+    }
+
+    @Test
+    fun duplicate_row_from_real_videos_repository_tolerates_annotated_409_and_proceeds_to_keypoints() = runTest {
+        val tokenResponse = """
+            {
+              "access_token":"jwt-user-1","token_type":"bearer","expires_in":3600,
+              "refresh_token":"refresh-user-1",
+              "user":{"id":"user-1","aud":"authenticated","role":"authenticated",
+                      "email":"user-1@example.com","created_at":"2026-08-25T12:00:00Z",
+                      "updated_at":"2026-08-25T12:00:00Z"}
+            }
+        """.trimIndent()
+        var insertCalls = 0
+        var keypointsCalls = 0
+        var resetCalls = 0
+        var processCalls = 0
+        val client = TestSupabase.client { request ->
+            val path = request.url.encodedPath
+            when {
+                path.contains("/auth/v1/token") -> jsonResponse(tokenResponse)
+                request.method == HttpMethod.Post && path.endsWith("/rest/v1/videos") -> {
+                    insertCalls++
+                    jsonResponse(
+                        """{"code":"23505","message":"duplicate key value violates unique constraint \"videos_pkey\""}""",
+                        HttpStatusCode.Conflict,
+                    )
+                }
+                request.method == HttpMethod.Patch && path.endsWith("/rest/v1/videos") -> {
+                    keypointsCalls++
+                    jsonResponse("[]")
+                }
+                request.method == HttpMethod.Post && path.endsWith("/rest/v1/rpc/reset_video_for_reanalysis") -> {
+                    resetCalls++
+                    jsonResponse("null")
+                }
+                request.method == HttpMethod.Post && path.endsWith("/functions/v1/process-video") -> {
+                    processCalls++
+                    jsonResponse("""{"ok":true}""")
+                }
+                request.method == HttpMethod.Get && path.endsWith("/rest/v1/videos") ->
+                    jsonResponse("""[{"status":"completed","progress":100.0,"error":null}]""")
+                else -> error("Unexpected request: ${request.method} $path")
+            }
+        }
+        client.auth.signInWith(Email) {
+            email = "user-1@example.com"
+            password = "password"
+        }
+
+        localVideos.add(
+            entry().copy(
+                stage = AnalyzeStage.FAILED,
+                failedStep = AnalyzeStep.CREATE_ROW,
+                keypoints = keypoints(),
+            ),
+        )
+        clips.clips.value = listOf(clipFor("e1"))
+        val pipelineJob = Job(backgroundScope.coroutineContext[Job])
+        val c = AnalyzeCoordinator(
+            localVideos = localVideos,
+            videos = VideosRepositoryImpl(client),
+            clips = clips,
+            scope = CoroutineScope(backgroundScope.coroutineContext + pipelineJob + UnconfinedTestDispatcher(testScheduler)),
+            openChannel = { _, _ -> ByteReadChannel(ByteArray(0)) },
+            localAnnotations = localAnnotations,
+        )
+
+        c.retry("e1")
+        pipelineJob.children.toList().forEach { it.join() }
+
+        insertCalls shouldBe 1
+        keypointsCalls shouldBe 1
+        resetCalls shouldBe 1
+        processCalls shouldBe 1
+        localVideos.get("e1").shouldNotBeNull().stage shouldBe AnalyzeStage.ANALYZED
+    }
+
+    @Test
+    fun retry_after_trigger_failure_skips_startProcessing_when_server_already_processing_phase1() = runTest {
+        localVideos.add(entry())
+        clips.clips.value = listOf(clipFor("e1"))
+        videos.nextStartResult = Result.failure(IllegalStateException("network timeout"))
+        val c = coordinator()
+        c.startAnalysis("e1", keypoints())
+        runCurrent()
+        localVideos.get("e1")?.failedStep shouldBe AnalyzeStep.TRIGGER
+
+        // Backend already accepted the trigger and moved to processing_phase1; calling
+        // startProcessing() again would call reset_video_for_reanalysis and fail with P0008.
+        videos.processingUpdates = listOf(
+            ProcessingUpdate("processing_phase1", 0.5f, null),
+            ProcessingUpdate("phase1_complete", 1f, null),
+        )
+        videos.nextStartResult = Result.failure(IllegalStateException("HTTP 400 — P0008 invalid_state"))
+        c.retry("e1")
+        runCurrent()
+
+        videos.startCalls.size shouldBe 1
+        localVideos.get("e1").shouldNotBeNull().stage shouldBe AnalyzeStage.ANALYZED
+    }
+
+    @Test
+    fun retry_after_trigger_failure_skips_startProcessing_when_server_already_completed() = runTest {
+        localVideos.add(entry())
+        clips.clips.value = listOf(clipFor("e1"))
+        videos.nextStartResult = Result.failure(IllegalStateException("network timeout"))
+        val c = coordinator()
+        c.startAnalysis("e1", keypoints())
+        runCurrent()
+        localVideos.get("e1")?.failedStep shouldBe AnalyzeStep.TRIGGER
+
+        videos.processingUpdates = listOf(ProcessingUpdate("completed", 1f, null))
+        videos.nextStartResult = Result.failure(IllegalStateException("HTTP 400 — P0008 invalid_state"))
+        c.retry("e1")
+        runCurrent()
+
+        videos.startCalls.size shouldBe 1
+        localVideos.get("e1").shouldNotBeNull().stage shouldBe AnalyzeStage.ANALYZED
+    }
+
+    @Test
+    fun retry_after_processing_failure_retriggers_when_server_status_is_uploaded() = runTest {
+        localVideos.add(entry())
+        videos.processingUpdates = listOf(ProcessingUpdate("failed_connection", null, "offline"))
+        val c = coordinator()
+        c.startAnalysis("e1", keypoints())
+        runCurrent()
+        localVideos.get("e1")?.failedStep shouldBe AnalyzeStep.PROCESSING
+
+        videos.processingUpdates = listOf(ProcessingUpdate("uploaded", null, null))
+        videos.onStartProcessing = {
+            videos.processingUpdates = listOf(ProcessingUpdate("phase1_complete", 1f, null))
+        }
+        clips.clips.value = listOf(clipFor("e1"))
+        c.retry("e1")
+        runCurrent()
+
+        videos.startCalls.size shouldBe 2
+        localVideos.get("e1").shouldNotBeNull().stage shouldBe AnalyzeStage.ANALYZED
     }
 }

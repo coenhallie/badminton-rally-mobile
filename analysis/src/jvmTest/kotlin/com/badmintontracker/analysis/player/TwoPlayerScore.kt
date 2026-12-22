@@ -5,16 +5,10 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
 
-/**
- * One side of a corpus video's two-player reference (design
- * `docs/plans/2026-09-29-two-player-tracking-design.md` §3.2).
- *
- * [positions] is keyed by 0-based decode order. [empty] says nobody plays on
- * this side, so any sample there is a false positive.
- */
+/** Reference positions are keyed by zero-based decode offset. */
 data class SideReference(val empty: Boolean, val positions: Map<Int, Point>)
 
-/** §3.3's figures for one side of one run. */
+/** Keep the original gated statistics alongside unconditional denominators. */
 data class SideScore(
     val samples: Int,
     val right: Int,
@@ -25,60 +19,58 @@ data class SideScore(
     val p95M: Double?,
     /** Samples over pose frames, both without camera-lost frames. */
     val coverage: Double,
+    val cameraCoverage: Double?,
+    val fullCoverage: Double,
+    val playCoverage: Double?,
+    val missed: Int,
+    val allMedianM: Double?,
+    val allP95M: Double?,
 )
 
-/** Within this of the reference, a sample is the right person. */
+/** Within this of the reference, a sample is counted as the right person. */
 const val RIGHT_PERSON_M = 1.0
 
-/**
- * Scores one side's samples against its reference.
- *
- * The one frame join every two-player tool makes: pose-file frame `k` (the
- * worker numbers from 1) is reference frame `k - 1`. [excluded] holds
- * pose-file frames whose camera was lost; they leave every count, and
- * [excludedPoseFrames] of them leave the coverage denominator.
- */
+/** Camera outages supply no observations. Their frames remain in the recording,
+ * in-play and reference denominators. [excluded] contains original pose IDs. */
 fun scoreSide(
     samples: List<PlayerSample>,
     framesWithPose: Int,
     reference: SideReference,
+    recordingFrames: Int,
     excluded: Set<Int> = emptySet(),
     excludedPoseFrames: Int = 0,
+    firstFrame: Int = 1,
+    playOffsets: Set<Int>? = null,
 ): SideScore {
-    val counted = samples.filter { it.frame !in excluded }
-    var right = 0
-    var wrong = 0
-    var unknown = 0
-    var falsePositives = 0
-    val errors = ArrayList<Double>()
-    for (sample in counted) {
-        if (reference.empty) {
-            falsePositives++
-            continue
-        }
-        val truth = reference.positions[sample.frame - 1]
-        if (truth == null) {
-            unknown++
-            continue
-        }
-        val error = hypot(sample.courtPosition.x - truth.x, sample.courtPosition.y - truth.y)
-        if (error <= RIGHT_PERSON_M) {
-            right++
-            errors.add(error)
-        } else {
-            wrong++
-        }
+    require(recordingFrames > 0)
+    val offsets = 0 until recordingFrames
+    val counted = samples.filter { it.frame !in excluded }.associateBy { it.frame - firstFrame }
+    require(counted.keys.all { it in offsets } && excluded.all { it - firstFrame in offsets })
+    val errors = counted.mapNotNull { (index, sample) ->
+        if (reference.empty) return@mapNotNull null
+        val truth = reference.positions[index] ?: return@mapNotNull null
+        hypot(sample.courtPosition.x - truth.x, sample.courtPosition.y - truth.y)
     }
+    val right = errors.filter { it <= RIGHT_PERSON_M }
     val poseFrames = framesWithPose - excludedPoseFrames
+    val validFrames = recordingFrames - excluded.size
+    val play = playOffsets?.filter { it in offsets }?.takeIf { it.isNotEmpty() }
+    fun List<Double>.quantile(p: Double) = takeIf { it.isNotEmpty() }?.let { percentile(it, p) }
     return SideScore(
         samples = counted.size,
-        right = right,
-        wrong = wrong,
-        unknown = unknown,
-        falsePositives = falsePositives,
-        medianM = errors.takeIf { it.isNotEmpty() }?.let { percentile(it, 50.0) },
-        p95M = errors.takeIf { it.isNotEmpty() }?.let { percentile(it, 95.0) },
+        right = right.size,
+        wrong = errors.size - right.size,
+        unknown = if (reference.empty) 0 else counted.size - errors.size,
+        falsePositives = if (reference.empty) counted.size else 0,
+        medianM = right.quantile(50.0),
+        p95M = right.quantile(95.0),
         coverage = if (poseFrames <= 0) 0.0 else counted.size.toDouble() / poseFrames,
+        cameraCoverage = if (validFrames <= 0) null else counted.size.toDouble() / validFrames,
+        fullCoverage = counted.size.toDouble() / recordingFrames,
+        playCoverage = play?.let { it.count(counted::containsKey).toDouble() / it.size },
+        missed = reference.positions.keys.count { it in offsets && it !in counted },
+        allMedianM = errors.quantile(50.0),
+        allP95M = errors.quantile(95.0),
     )
 }
 

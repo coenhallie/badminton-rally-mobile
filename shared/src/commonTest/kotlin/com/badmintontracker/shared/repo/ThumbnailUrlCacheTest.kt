@@ -1,9 +1,13 @@
 package com.badmintontracker.shared.repo
 
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.Instant
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.minutes
 
 class ThumbnailUrlCacheTest {
@@ -31,5 +35,36 @@ class ThumbnailUrlCacheTest {
     fun a_failed_signature_is_not_remembered() = runTest {
         cache.get("a.jpg") { null } shouldBe null
         cache.get("a.jpg", sign) shouldBe "https://x/a.jpg?t=1"
+    }
+
+    @Test
+    fun cancelling_in_flight_signer_does_not_deadlock_waiters() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val never = CompletableDeferred<Unit>()
+        var attempts = 0
+
+        val first = async {
+            cache.get("a.jpg") {
+                attempts++
+                started.complete(Unit)
+                never.await()
+                "never"
+            }
+        }
+        started.await()
+
+        val waiter = async {
+            cache.get("a.jpg") { path ->
+                attempts++
+                "https://x/$path?recovered=$attempts"
+            }
+        }
+        testScheduler.runCurrent()
+
+        first.cancel(CancellationException("caller navigated away"))
+        assertFailsWith<CancellationException> { first.await() }
+
+        // Waiter must wake up, retry, and succeed rather than hanging forever.
+        waiter.await() shouldBe "https://x/a.jpg?recovered=2"
     }
 }

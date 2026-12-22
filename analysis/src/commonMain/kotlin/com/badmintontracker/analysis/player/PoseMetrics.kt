@@ -23,7 +23,7 @@ import kotlin.math.hypot
 enum class BodySide { LEFT, RIGHT }
 
 /**
- * What one frame of the near player's joints measures, or does not.
+ * What one frame of the player's joints measures, or does not.
  *
  * Every field is nullable and null means "not measurable in this frame": a
  * joint under the confidence threshold, no court homography, ankles that do
@@ -40,8 +40,8 @@ data class PoseMetrics(
     /** Distance between the two ankles on the court, metres. */
     val stanceM: Double?,
     /**
-     * Ankle midpoint's distance behind the near service line, metres, positive
-     * toward the baseline. Null on the far half: it is the near player's number.
+     * Ankle midpoint's distance behind the player's own service line in metres.
+     * Null if the physical end is unknown or the midpoint is on the wrong half.
      */
     val behindServiceLineM: Double?,
     /**
@@ -156,11 +156,13 @@ enum class MetricKind(
  * flip by 180 degrees for the same visible tilt.
  */
 fun lineTiltDeg(left: Point, right: Point): Double? {
+    if (!left.x.isFinite() || !left.y.isFinite() || !right.x.isFinite() || !right.y.isFinite()) return null
     val dx = right.x - left.x
     // Image y grows downward, so "right end higher" is left.y - right.y.
     val dy = left.y - right.y
-    if (dx == 0.0 && dy == 0.0) return null
+    if (!dx.isFinite() || !dy.isFinite() || (dx == 0.0 && dy == 0.0)) return null
     var deg = atan2(dy, dx) * 180.0 / PI
+    if (!deg.isFinite()) return null
     while (deg > 90.0) deg -= 180.0
     while (deg <= -90.0) deg += 180.0
     return deg
@@ -168,15 +170,18 @@ fun lineTiltDeg(left: Point, right: Point): Double? {
 
 /** The image-plane angle at [vertex] between [a] and [c], degrees in 0..180; null when a limb has no length. */
 fun jointAngleDeg(a: Point, vertex: Point, c: Point): Double? {
+    if (!a.x.isFinite() || !a.y.isFinite() || !vertex.x.isFinite() || !vertex.y.isFinite() ||
+        !c.x.isFinite() || !c.y.isFinite()) return null
     val ux = a.x - vertex.x
     val uy = a.y - vertex.y
     val vx = c.x - vertex.x
     val vy = c.y - vertex.y
     val lu = hypot(ux, uy)
     val lv = hypot(vx, vy)
-    if (lu == 0.0 || lv == 0.0) return null
-    val cos = ((ux * vx + uy * vy) / (lu * lv)).coerceIn(-1.0, 1.0)
-    return acos(cos) * 180.0 / PI
+    if (!lu.isFinite() || !lv.isFinite() || lu == 0.0 || lv == 0.0) return null
+    val cos = (ux * vx + uy * vy) / (lu * lv)
+    if (!cos.isFinite()) return null
+    return acos(cos.coerceIn(-1.0, 1.0)) * 180.0 / PI
 }
 
 /**
@@ -202,6 +207,7 @@ fun poseMetrics(
     confidence: List<Float>,
     homography: Matrix3x3?,
     minConfidence: Float = NearPlayerSelector.MIN_KEYPOINT_CONFIDENCE,
+    side: CourtSide? = null,
 ): PoseMetrics {
     if (keypoints.size < Coco.COUNT || confidence.size < Coco.COUNT) return PoseMetrics.NONE
     fun ok(vararg idx: Int) = idx.all { confidence[it] >= minConfidence }
@@ -218,8 +224,13 @@ fun poseMetrics(
             stance = hypot(l.x - r.x, l.y - r.y)
             val midX = (l.x + r.x) / 2.0
             val midY = (l.y + r.y) / 2.0
-            if (midY > Court.LENGTH / 2.0) {
-                behind = midY - (Court.LENGTH / 2.0 + Court.SERVICE_LINE)
+            val physicalEnd = when {
+                midY > Court.LENGTH / 2.0 -> CourtSide.NEAR
+                midY < Court.LENGTH / 2.0 -> CourtSide.FAR
+                else -> null
+            }
+            if (side != null && side == physicalEnd) {
+                behind = behindServiceLine(Point(midX, midY), side)
                 fromCentre = midX - Court.WIDTH_DOUBLES / 2.0
             }
         }
@@ -227,12 +238,21 @@ fun poseMetrics(
 
     var lean: Double? = null
     if (ok(Coco.LEFT_SHOULDER, Coco.RIGHT_SHOULDER, Coco.LEFT_HIP, Coco.RIGHT_HIP)) {
-        val sx = (keypoints[Coco.LEFT_SHOULDER].x + keypoints[Coco.RIGHT_SHOULDER].x) / 2.0
-        val sy = (keypoints[Coco.LEFT_SHOULDER].y + keypoints[Coco.RIGHT_SHOULDER].y) / 2.0
-        val hx = (keypoints[Coco.LEFT_HIP].x + keypoints[Coco.RIGHT_HIP].x) / 2.0
-        val hy = (keypoints[Coco.LEFT_HIP].y + keypoints[Coco.RIGHT_HIP].y) / 2.0
-        // Image y grows downward, so "up" is hy - sy.
-        if (sx != hx || sy != hy) lean = atan2(sx - hx, hy - sy) * 180.0 / PI
+        val ls = keypoints[Coco.LEFT_SHOULDER]
+        val rs = keypoints[Coco.RIGHT_SHOULDER]
+        val lh = keypoints[Coco.LEFT_HIP]
+        val rh = keypoints[Coco.RIGHT_HIP]
+        if (ls.x.isFinite() && ls.y.isFinite() && rs.x.isFinite() && rs.y.isFinite() &&
+            lh.x.isFinite() && lh.y.isFinite() && rh.x.isFinite() && rh.y.isFinite()) {
+            val sx = (ls.x + rs.x) / 2.0
+            val sy = (ls.y + rs.y) / 2.0
+            val hx = (lh.x + rh.x) / 2.0
+            val hy = (lh.y + rh.y) / 2.0
+            // Image y grows downward, so "up" is hy - sy.
+            if (sx.isFinite() && sy.isFinite() && hx.isFinite() && hy.isFinite() && (sx != hx || sy != hy)) {
+                lean = (atan2(sx - hx, hy - sy) * 180.0 / PI).takeIf { it.isFinite() }
+            }
+        }
     }
 
     fun tilt(left: Int, right: Int): Double? =

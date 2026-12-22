@@ -1,5 +1,6 @@
 package com.badmintontracker.shared.matchlist
 
+import com.badmintontracker.shared.analytics.cloudRallyWindows
 import com.badmintontracker.shared.localvideo.AnalyzeStage
 import com.badmintontracker.shared.localvideo.AnalyzeStep
 import com.badmintontracker.shared.localvideo.DevicePhase
@@ -101,6 +102,32 @@ class MatchListBuilderTest {
     // --- the join: one row per match ---
 
     @Test
+    fun uuid_case_does_not_split_video_analytics_rallies_and_points() {
+        val phone = "CFAE1287-2F17-431A-B42D-A45B9B755178"
+        val cloud = phone.lowercase()
+        val clips = listOf(clip(cloud, 1))
+        val item = build(input(
+            logs = listOf(log("score", videoId = cloud, points = 4)),
+            entries = listOf(entry(phone, AnalyzeStage.ANALYZED)),
+            clips = clips, tracks = setOf(phone), skeletons = setOf(phone),
+        )).mine.single()
+        item.entryId shouldBe phone
+        item.videoId shouldBe cloud
+        item.scoreLogId shouldBe "score"
+        item.heatmapId shouldBe phone
+        item.clipCount shouldBe 1
+        item.where shouldBe MatchWhere.BOTH
+        cloudRallyWindows(clips, phone).size shouldBe 1
+    }
+
+    @Test
+    fun arbitrary_non_uuid_recording_names_are_still_case_sensitive() {
+        val list = build(input(entries = listOf(entry("A")), clips = listOf(clip("a", 1))))
+        list.mine.size shouldBe 2
+        cloudRallyWindows(listOf(clip("a", 1)), "A").shouldBeEmpty()
+    }
+
+    @Test
     fun a_video_analysed_in_the_cloud_is_one_row_on_the_phone_and_in_the_cloud() {
         // The duplicate this design exists to remove: the entry keeps its id as
         // the cloud video's id and stays ANALYZED after the run.
@@ -132,7 +159,7 @@ class MatchListBuilderTest {
         val item = build(input(clips = listOf(clip("v9", 1), clip("v9", 2), clip("v9", 3)))).mine.single()
         item.where shouldBe MatchWhere.CLOUD
         item.entryId.shouldBeNull()
-        item.detail shouldBe "3 rallies · Sep 8, 2026"
+        item.detail shouldBe "3 clips · Sep 8, 2026"
         item.canRemoveFromPhone shouldBe false
         item.delete shouldBe MatchDelete.VIDEO_MATCH
     }
@@ -304,7 +331,7 @@ class MatchListBuilderTest {
             tracks = setOf("v1"), skeletons = setOf("v1"), deviceClips = mapOf("v1" to 7),
         )).mine.single()
         item.analyses shouldContainExactly listOf(MatchAnalysis.RALLIES, MatchAnalysis.HEATMAP, MatchAnalysis.SKELETON)
-        item.detail shouldBe "7 rallies · Sep 8, 2026"
+        item.detail shouldBe "7 clips · Sep 8, 2026"
         item.action shouldBe MatchAction.NONE
         item.statusText.shouldBeNull()
         item.canAnalyzeAgain shouldBe true
@@ -539,7 +566,7 @@ class MatchListBuilderTest {
     @Test
     fun the_status_line_reads_as_one_sentence() {
         val item = build(input(entries = listOf(entry("v1", AnalyzeStage.ANALYZED)), clips = listOf(clip("v1", 1)), tracks = setOf("v1"))).mine.single()
-        item.accessibilityStatus shouldBe "On this phone and in the cloud. Rallies, heatmap."
+        item.accessibilityStatus shouldBe "On this phone and in the cloud. Rally clips, heatmap."
     }
 
     @Test

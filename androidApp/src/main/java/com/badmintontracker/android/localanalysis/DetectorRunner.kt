@@ -21,9 +21,9 @@ import kotlin.math.min
  * (`modal_supabase_processor.py:2290`), which on this model resolves to index
  * 2.
  */
-class DetectorRunner(context: Context) : Closeable {
+class DetectorRunner(context: Context, useCpuArena: Boolean = true) : Closeable {
 
-    private val session = OnnxSession(ModelCatalog.path(context, Model.DETECTOR))
+    private val session = OnnxSession(ModelCatalog.path(context, Model.DETECTOR), useCpuArena = useCpuArena)
 
     companion object {
         const val SIZE = 640
@@ -54,8 +54,8 @@ class DetectorRunner(context: Context) : Closeable {
      * would put every detection in the wrong place.
      */
     fun detect(image: Image): List<ShuttleDetection> {
-        val srcW = image.width
-        val srcH = image.height
+        val crop = image.cropRect
+        val (srcW, srcH) = visibleImageSize(image.width, image.height, crop?.width(), crop?.height())
         // Ultralytics letterboxes: scale to fit, pad the short axis, centred.
         // Resizing to a square instead would stretch the image and move every
         // box, since the model was trained on letterboxed input.
@@ -122,3 +122,14 @@ class DetectorRunner(context: Context) : Closeable {
 
     override fun close() = session.close()
 }
+
+/** Visible picture dimensions matching [PoseRunner] and [FramePreprocessor]. */
+internal fun visibleImageSize(
+    width: Int,
+    height: Int,
+    cropWidth: Int?,
+    cropHeight: Int?,
+): Pair<Int, Int> = Pair(
+    cropWidth?.takeIf { it > 0 } ?: width,
+    cropHeight?.takeIf { it > 0 } ?: height,
+)

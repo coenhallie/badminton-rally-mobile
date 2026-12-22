@@ -1,13 +1,22 @@
 const INVITE_CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
-const QR_PREFIX = "shuttl-invite:";
+const QR_PREFIX = "volleya-invite:";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 8;
+const MAX_PASSWORD_LENGTH = 128;
+const MAX_BODY_BYTES = 4096;
 
-export const CORS_HEADERS: Record<string, string> = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
-  "access-control-allow-methods": "POST, OPTIONS",
-};
+export function buildCorsHeaders(allowedOrigin?: string): Record<string, string> {
+  const origin = (allowedOrigin ?? Deno.env.get("ALLOWED_ORIGIN") ?? "").trim();
+  if (!origin || origin === "*") {
+    return {};
+  }
+  return {
+    "access-control-allow-origin": origin,
+    "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
+    "access-control-allow-methods": "POST, OPTIONS",
+    "vary": "Origin",
+  };
+}
 
 export interface ActiveInviteRecord {
   id: string;
@@ -36,7 +45,7 @@ export interface InviteDeps {
 }
 
 /**
- * Strips whitespace, hyphens, and optional `shuttl-invite:` prefix, uppercases,
+ * Strips whitespace, hyphens, and optional `volleya-invite:` prefix, uppercases,
  * and checks the 8-character Crockford alphabet. Returns null when invalid.
  */
 export function normalizeInviteCode(raw: unknown): string | null {
@@ -53,10 +62,69 @@ function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
-      ...CORS_HEADERS,
+      ...buildCorsHeaders(),
+      "cache-control": "no-store",
       "content-type": "application/json; charset=utf-8",
     },
   });
+}
+
+async function readJsonWithLimit(
+  req: Request,
+  maxBytes: number,
+): Promise<
+  | { ok: true; value: Record<string, unknown> }
+  | { ok: false; status: 400 | 413; error: string }
+> {
+  const contentLength = req.headers.get("content-length");
+  if (contentLength !== null) {
+    const declared = Number(contentLength);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      return { ok: false, status: 413, error: "payload_too_large" };
+    }
+  }
+
+  if (!req.body) {
+    return { ok: false, status: 400, error: "invalid_request" };
+  }
+
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel();
+          return { ok: false, status: 413, error: "payload_too_large" };
+        }
+        chunks.push(value);
+      }
+    }
+  } catch {
+    return { ok: false, status: 400, error: "invalid_request" };
+  }
+
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(merged));
+  } catch {
+    return { ok: false, status: 400, error: "invalid_request" };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { ok: false, status: 400, error: "invalid_request" };
+  }
+  return { ok: true, value: parsed as Record<string, unknown> };
 }
 
 async function sha256Hex(input: string): Promise<string> {
@@ -82,37 +150,38 @@ function clientIp(req: Request): string {
 
 export async function handleInviteRequest(req: Request, deps: InviteDeps): Promise<Response> {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { status: 200, headers: CORS_HEADERS });
+    return new Response(null, { status: 204, headers: buildCorsHeaders() });
   }
   if (req.method !== "POST") {
     return jsonResponse(405, { error: "method_not_allowed" });
   }
 
-  let payload: Record<string, unknown>;
-  try {
-    const parsed = await req.json();
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return jsonResponse(400, { error: "invalid_request" });
-    }
-    payload = parsed as Record<string, unknown>;
-  } catch {
-    return jsonResponse(400, { error: "invalid_request" });
+  const bodyResult = await readJsonWithLimit(req, MAX_BODY_BYTES);
+  if (!bodyResult.ok) {
+    return jsonResponse(bodyResult.status, { error: bodyResult.error });
   }
+  const payload = bodyResult.value;
 
   const action = payload.action;
   if (action !== "preview" && action !== "redeem") {
     return jsonResponse(400, { error: "invalid_request" });
   }
 
-  const bucketKey = `ip:${await sha256Hex(clientIp(req))}`;
-  const allowed = await deps.checkRateLimit(bucketKey, 20, 900);
-  if (!allowed) {
+  const ipBucketKey = `ip:${await sha256Hex(clientIp(req))}`;
+  const ipAllowed = await deps.checkRateLimit(ipBucketKey, 20, 900);
+  if (!ipAllowed) {
     return jsonResponse(429, { error: "rate_limited" });
   }
 
   const normalizedCode = normalizeInviteCode(payload.code);
   if (!normalizedCode) {
     return jsonResponse(400, { error: "invalid_or_expired" });
+  }
+
+  const codeBucketKey = `code:${await sha256Hex(normalizedCode)}`;
+  const codeAllowed = await deps.checkRateLimit(codeBucketKey, 20, 900);
+  if (!codeAllowed) {
+    return jsonResponse(429, { error: "rate_limited" });
   }
 
   const invite = await deps.findActiveInvite(normalizedCode);
@@ -135,11 +204,14 @@ export async function handleInviteRequest(req: Request, deps: InviteDeps): Promi
   const rawEmail = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
   const password = typeof payload.password === "string" ? payload.password : "";
 
-  if (!EMAIL_RE.test(rawEmail)) {
+  if (!EMAIL_RE.test(rawEmail) || rawEmail.length > 254) {
     return jsonResponse(400, { error: "invalid_email" });
   }
   if (password.length < MIN_PASSWORD_LENGTH) {
     return jsonResponse(400, { error: "weak_password" });
+  }
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    return jsonResponse(400, { error: "invalid_request" });
   }
 
   const created = await deps.createPlayerUser(rawEmail, password);

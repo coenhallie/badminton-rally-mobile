@@ -1,6 +1,7 @@
 package com.badmintontracker.analysis.court
 
 import com.badmintontracker.analysis.geometry.COURT_KEYPOINT_POSITIONS
+import com.badmintontracker.analysis.geometry.Court
 import com.badmintontracker.analysis.geometry.Point
 import kotlin.math.abs
 import kotlin.math.floor
@@ -22,13 +23,13 @@ internal class ModelSamples(val x: DoubleArray, val y: DoubleArray, val segment:
  * `y = L`.
  */
 internal object CourtModel {
-    const val W = 6.1
-    const val L = 13.4
-    const val S = 1.98
+    const val W = Court.WIDTH_DOUBLES
+    const val L = Court.LENGTH
+    const val S = Court.SERVICE_LINE
     const val LS = 0.76
 
     /** Half the gap between the doubles and singles sidelines. */
-    const val O = (6.1 - 5.18) / 2
+    const val O = (Court.WIDTH_DOUBLES - Court.WIDTH_SINGLES) / 2
 
     /** The six across lines (both baselines, both doubles long service lines, both short service lines), y in metres. */
     val ACROSS = doubleArrayOf(0.0, LS, L / 2 - S, L / 2 + S, L - LS, L)

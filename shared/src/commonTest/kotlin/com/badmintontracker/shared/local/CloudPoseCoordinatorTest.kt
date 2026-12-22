@@ -9,7 +9,10 @@ import com.badmintontracker.analysis.raw.RawInference
 import com.badmintontracker.analysis.raw.RawInferenceCodec
 import com.badmintontracker.analysis.raw.RawKeypoint
 import com.badmintontracker.analysis.raw.RawPerson
+import com.badmintontracker.analysis.raw.RawShuttle
+import com.badmintontracker.analysis.replay.CourtReplay
 import com.badmintontracker.shared.model.CourtKeypoints
+import com.badmintontracker.shared.repo.CloudClipTiming
 import com.badmintontracker.shared.repo.CloudPoseArtifact
 import com.badmintontracker.shared.repo.CloudPoseRepository
 import io.kotest.matchers.shouldBe
@@ -31,8 +34,10 @@ class CloudPoseCoordinatorTest {
         private val bytes: ByteArray? = null,
         private val artifactError: Throwable? = null,
         private val downloadError: Throwable? = null,
+        val timings: Result<List<CloudClipTiming>> = Result.success(emptyList()),
     ) : CloudPoseRepository {
         var downloads = 0
+        override suspend fun clipTimings(videoId: String) = timings
 
         override suspend fun artifact(videoId: String): Result<CloudPoseArtifact?> =
             artifactError?.let { Result.failure(it) } ?: Result.success(artifact)
@@ -98,6 +103,22 @@ class CloudPoseCoordinatorTest {
     }
 
     @Test
+    fun storage_failure_does_not_signal_completion() = runTest {
+        val repository = FakeRepository(
+            artifact = CloudPoseArtifact("v1", "uid/v1/poses.raw", frameCount = 0, keypoints = marks),
+            bytes = streamOf(frames = 0),
+        )
+        val progress = mutableListOf<Float>()
+        val result = CloudPoseCoordinator(repository).installChecked("v1", { progress.add(it) }) { false }
+        result.isFailure shouldBe true
+        progress.contains(1f) shouldBe false
+        (result.exceptionOrNull() is CloudPoseStorageFailure) shouldBe true
+        val retry = CloudPoseCoordinator(repository).installChecked("v1", { progress.add(it) }) { true }
+        retry.getOrThrow() shouldBe true
+        progress.last() shouldBe 1f
+    }
+
+    @Test
     fun an_artifact_is_downloaded_decoded_and_handed_to_the_sink_once() = runTest {
         val repository = FakeRepository(
             artifact = CloudPoseArtifact("v1", "uid/v1/poses.raw", frameCount = 0, keypoints = marks),
@@ -114,6 +135,69 @@ class CloudPoseCoordinatorTest {
         // Both sides always, even from an empty stream: a panel needs to tell
         // "nobody was found" from "this build predates the far player".
         saved!!.selections.size shouldBe 2
+    }
+
+    @Test
+    fun cloudReplayUsesOnlyTheSavedClipTimesAndCanStillInstallWithoutThem() = runTest {
+        val person = RawPerson(RawBox(0, .9f, 850f, 500f, 1050f, 800f), List(17) { RawKeypoint(950f, 800f, .9f) })
+        val raw = RawInference(
+            RawHeader(2, 30.0, 90, 1920, 1080, "cloud:test"),
+            List(90) { i ->
+                val shuttle = if (i in 5..29 || i in 59..83)
+                    RawShuttle(500f + 8*i, 300f + 4*i, 1f, true) else null
+                RawFrame(i + 1, i / 30.0, shuttle, emptyList(), listOf(person))
+            },
+        )
+        suspend fun replay(timings: Result<List<CloudClipTiming>>, source: RawInference = raw): CourtReplay {
+            val repository = FakeRepository(
+                CloudPoseArtifact("v1", "uid/v1/poses.raw", 90, marks), RawInferenceCodec.encode(source),
+                timings = timings,
+            )
+            var result: CloudPoseOutcome? = null
+            CloudPoseCoordinator(repository).install("v1") { result = it }.getOrThrow() shouldBe true
+            val installed = checkNotNull(result)
+            return checkNotNull(CourtReplay.fromTracks(
+                installed.selections.first().track, installed.selections.last().track,
+                installed.fps, installed.replayData,
+            ))
+        }
+        val timings = Result.success(listOf(CloudClipTiming(1.8, 3.0)))
+        val replay = replay(timings)
+        replay.hasClipTiming shouldBe true
+        replay.videoShuttle(70 / 30.0)?.index shouldBe 70
+        replay.videoShuttle(15 / 30.0) shouldBe null
+        val partial = replay(Result.failure(IllegalStateException("offline")))
+        partial.hasSourceTimes shouldBe true
+        partial.hasClipTiming shouldBe false
+
+        val boxOnly = raw.copy(
+            header = raw.header.copy(modelVersion = "cloud:test:shuttle-v1"),
+            frames = raw.frames.map { frame ->
+                val s = frame.shuttle ?: return@map frame
+                frame.copy(shuttle = null, boxes = listOf(RawBox(2, .4f, s.x, s.y, s.x, s.y)))
+            },
+        )
+        val selected = replay(timings, boxOnly)
+        selected.hasClipTiming shouldBe true
+        selected.videoShuttle(70 / 30.0)?.index shouldBe 70
+        selected.videoShuttle(15 / 30.0) shouldBe null
+        replay(timings, boxOnly.copy(header = raw.header)).hasClipTiming shouldBe false
+    }
+
+    @Test
+    fun clipOffsetsUseTheSourceClockAndIgnoreUnusableOrDuplicateBounds() {
+        val raw = RawInference(
+            RawHeader(2, 30.0, 6, 1920, 1080, "cloud:test"),
+            listOf(.0, .021, .053, .131, .170, .240).mapIndexed { i, seconds ->
+                RawFrame(1+i, seconds, null, emptyList(), emptyList())
+            },
+        )
+        val windows = raw.cloudWindows(listOf(
+            CloudClipTiming(.15, .26), CloudClipTiming(.09, .08), CloudClipTiming(.018, .07),
+            CloudClipTiming(.15, .26), CloudClipTiming(Double.NaN, .12), CloudClipTiming(.30, .40),
+        ))
+        windows.map { it.rally.startFrame to it.rally.endFrame } shouldBe listOf(1 to 2, 4 to 5)
+        windows.map { it.clipStart to it.clipEnd } shouldBe listOf(.018 to .07, .15 to .26)
     }
 
     @Test

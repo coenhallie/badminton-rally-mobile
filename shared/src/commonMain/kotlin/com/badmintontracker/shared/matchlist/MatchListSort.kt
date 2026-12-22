@@ -24,7 +24,7 @@ private fun comparatorFor(sort: MatchListSort): Comparator<MatchListItem> = when
     // Not NEWEST_FIRST reversed: that would also reverse the key order on a
     // tie, and a tie should read the same whichever way the dates run.
     MatchListSort.OLDEST -> compareBy<MatchListItem> { it.sortAtEpochMs }.thenBy { it.key }
-    MatchListSort.MOST_RALLIES -> compareByDescending<MatchListItem> { it.rallyCount }.then(NEWEST_FIRST)
+    MatchListSort.MOST_RALLIES -> compareByDescending<MatchListItem> { it.clipCount }.then(NEWEST_FIRST)
     MatchListSort.MOST_NOTES -> compareByDescending<MatchListItem> { it.noteCount }.then(NEWEST_FIRST)
 }
 

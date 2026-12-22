@@ -5,11 +5,8 @@ import Shared
 /// Pose keypoints for the people in one frame.
 ///
 /// Port of Android's `PoseRunner`. `yolo26n-pose` at 960, chosen by measurement
-/// rather than by model card: on an S23 the medium model the cloud uses costs
-/// about 1570ms a frame cold and 2200 settled, which is eight hours for an
-/// eight-minute video; nano is 230ms. Nano's one real weakness is far-player
-/// coverage, 44% of frames against 93% near, and this pipeline tracks only the
-/// near player, so that weakness does not apply.
+/// rather than by model card. The same session can inspect a smaller
+/// region when the far player is missing in a full frame.
 ///
 /// 960 rather than 640 even though 640 is twice as fast and the difference is
 /// immaterial for a heatmap. At 640 the worst joint is the wrist, which is the
@@ -59,12 +56,12 @@ final class PoseRunner {
         }
     }
 
-    func detect(frame: Int, buffer: CVPixelBuffer) throws -> PoseFrame {
-        let box = Letterbox(source: buffer, size: Self.size)
+    func detect(frame: Int, buffer: CVPixelBuffer, crop: PoseCrop? = nil) throws -> PoseFrame {
+        let box = Letterbox(source: buffer, size: Self.size, crop: crop)
         refillPadding()
         guard FramePreprocessor.toRgbResizedInto(
             buffer, canvas: &letterboxed, canvasWidth: Self.size,
-            offsetX: box.padX, offsetY: box.padY, fitWidth: box.fitWidth, fitHeight: box.fitHeight
+            offsetX: box.padX, offsetY: box.padY, fitWidth: box.fitWidth, fitHeight: box.fitHeight, crop: crop
         ) else {
             throw VideoFrameSource.Failure.decodeFailed("unsupported pixel format in pose", nil)
         }

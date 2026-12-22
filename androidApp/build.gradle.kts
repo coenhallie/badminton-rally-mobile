@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -12,17 +13,25 @@ val localProperties = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-val supabaseUrl     = (localProperties["SUPABASE_URL"] as? String).orEmpty()
-val supabaseAnonKey = (localProperties["SUPABASE_ANON_KEY"] as? String).orEmpty()
-
-// The release signing key, from local.properties or the environment, never from
-// the repo: a build handed to anyone outside the team has to be installable, and
-// an unsigned release APK is not. Absent on a machine without the key (CI, a
+// Secrets from local.properties or the environment, never from the repo: a
+// build handed to anyone outside the team has to be installable, and an
+// unsigned release APK is not. Absent on a machine without the key (CI, a
 // fresh checkout), the release build type simply stays unsigned rather than fail,
 // so `assembleRelease` still works as a compile check there.
 fun releaseSecret(name: String): String? =
     (localProperties[name] as? String)?.takeIf { it.isNotBlank() } ?: System.getenv(name)?.takeIf { it.isNotBlank() }
-val releaseStoreFile = releaseSecret("RELEASE_STORE_FILE")?.let { file(it.replaceFirst("~", System.getProperty("user.home"))) }
+
+fun quoteBuildConfigString(value: String): String =
+    "\"" + value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r") + "\""
+
+val supabaseUrl       = releaseSecret("SUPABASE_URL").orEmpty()
+val supabaseAnonKey   = releaseSecret("SUPABASE_ANON_KEY").orEmpty()
+val releaseStoreFile  = releaseSecret("RELEASE_STORE_FILE")?.let { file(it.replaceFirst("~", System.getProperty("user.home"))) }
+val hasReleaseSigning = releaseStoreFile != null
 
 // Shared Android/iOS version source — see Config/Version.xcconfig.
 val versionConfig: Map<String, String> = rootProject.file("Config/Version.xcconfig")
@@ -64,8 +73,8 @@ android {
         versionCode = sharedVersionCode
         versionName = sharedVersionName
 
-        buildConfigField("String", "SUPABASE_URL",      "\"$supabaseUrl\"")
-        buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
+        buildConfigField("String", "SUPABASE_URL",      quoteBuildConfigString(supabaseUrl))
+        buildConfigField("String", "SUPABASE_ANON_KEY", quoteBuildConfigString(supabaseAnonKey))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -74,7 +83,7 @@ android {
         // boundary, every annotation on that clip has to move with it. A
         // version string someone forgets to bump makes that change invisible
         // and silently strands the annotations.
-        buildConfigField("String", "MODEL_VERSION", "\"$phase1ModelVersion\"")
+        buildConfigField("String", "MODEL_VERSION", quoteBuildConfigString(phase1ModelVersion))
     }
 
     buildFeatures {
@@ -223,21 +232,70 @@ val onnxTestAssetsDir = layout.buildDirectory.dir("generated/onnxTestAssets")
 // An APK built that way will not analyse anything, so do not pass it for a build
 // anyone intends to install.
 val verifyOnnxModels by tasks.registering {
-    description = "Fail when the ONNX graphs the app bundles have not been exported."
+    description = "Fail when the ONNX graphs the app bundles have not been exported or fail SHA-256 verification."
     val source = onnxSourceDir
+    val manifestFile = rootProject.layout.projectDirectory.file("tools/models/manifest.json")
+    val allModels = bundledModels + testOnlyModels
     val optional = providers.gradleProperty("onnxModelsOptional")
         .map { it.toBoolean() }.getOrElse(false)
+    val signingConfigured = hasReleaseSigning
     doLast {
-        val missing = (bundledModels + testOnlyModels).filterNot { source.file(it).asFile.exists() }
-        if (missing.isEmpty()) return@doLast
-        val problem = "missing ONNX graphs in ${source.asFile}: ${missing.joinToString()}\n" +
-            "Run: python tools/models/pull_weights.py --tracker-repo ../badminton-tracker\n" +
-            "then: python tools/models/export_tracknet.py --tracker-repo ../badminton-tracker\n" +
-            "then: python tools/models/export_yolo.py"
-        if (optional) {
-            logger.warn("WARNING: $problem\nBuilding anyway: -PonnxModelsOptional=true was set.")
-        } else {
-            error(problem)
+        val missing = allModels.filterNot { source.file(it).asFile.exists() }
+        if (missing.isNotEmpty()) {
+            val problem = "missing ONNX graphs in ${source.asFile}: ${missing.joinToString()}\n" +
+                "Run: python tools/models/pull_weights.py --tracker-repo ../badminton-tracker\n" +
+                "then: python tools/models/export_tracknet.py --tracker-repo ../badminton-tracker\n" +
+                "then: python tools/models/export_yolo.py"
+            if (optional && signingConfigured) {
+                error(
+                    "$problem\n-PonnxModelsOptional=true is forbidden when release signing is configured.",
+                )
+            } else if (optional) {
+                logger.warn("WARNING: $problem\nBuilding anyway: -PonnxModelsOptional=true was set.")
+            } else {
+                error(problem)
+            }
+        }
+        val manifest = manifestFile.asFile
+        if (manifest.exists()) {
+            val parsed = groovy.json.JsonSlurper().parse(manifest) as? Map<*, *>
+                ?: error("tools/models/manifest.json must be a JSON object")
+            if (parsed.containsKey("onnx")) {
+                val onnxHashes = parsed["onnx"] as? Map<*, *>
+                    ?: error("tools/models/manifest.json 'onnx' field must be a JSON object")
+                val sha256Pattern = Regex("^[0-9a-fA-F]{64}$")
+                val digest = MessageDigest.getInstance("SHA-256")
+                for (modelName in allModels) {
+                    val modelFile = source.file(modelName).asFile
+                    if (!modelFile.exists()) continue
+                    if (!onnxHashes.containsKey(modelName)) {
+                        error("tools/models/manifest.json 'onnx' section is missing entry for $modelName")
+                    }
+                    val expected = when (val entry = onnxHashes[modelName]) {
+                        is String -> entry
+                        is Map<*, *> -> entry["sha256"] as? String
+                        else -> null
+                    }?.trim()
+                    if (expected == null || !sha256Pattern.matches(expected)) {
+                        error("tools/models/manifest.json 'onnx' entry for $modelName has invalid sha256")
+                    }
+                    digest.reset()
+                    modelFile.inputStream().use { input ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            digest.update(buf, 0, n)
+                        }
+                    }
+                    val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                    if (!actual.equals(expected, ignoreCase = true)) {
+                        error(
+                            "ONNX SHA-256 mismatch for $modelName: expected $expected, got $actual",
+                        )
+                    }
+                }
+            }
         }
     }
 }

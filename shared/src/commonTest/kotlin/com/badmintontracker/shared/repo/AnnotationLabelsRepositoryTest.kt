@@ -6,8 +6,10 @@ import com.badmintontracker.shared.testing.TestSupabase
 import com.badmintontracker.shared.testing.jsonResponse
 import com.russhwolf.settings.MapSettings
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.SignOutScope
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.status.SessionStatus
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
@@ -17,10 +19,13 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 
 class AnnotationLabelsRepositoryTest {
 
@@ -477,5 +482,125 @@ class AnnotationLabelsRepositoryTest {
         coldClient.signInAs("u1")
         val cold = AnnotationLabelsRepositoryImpl(coldClient, settings)
         cold.labels.value.single().scope shouldBe LabelUsage.SCOREBOARD
+    }
+
+    @Test
+    fun stale_refresh_completing_after_account_switch_never_contaminates_next_users_state_or_cache() = runTest {
+        val settings = MapSettings()
+        val gate = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        val userBLabels = """
+          [{"id":"lb1","name":"B label","color_key":"blue","created_at":"2026-08-24T12:00:00Z"}]
+        """.trimIndent()
+        var currentReq = 0
+        val client = TestSupabase.client(settings) { request ->
+            when {
+                request.url.encodedPath.contains("/token") &&
+                    (request.body as? TextContent)?.text?.contains("user-a") == true ->
+                    jsonResponse(tokenResponseFor("user-a"))
+                request.url.encodedPath.contains("/token") -> jsonResponse(tokenResponseFor("user-b"))
+                else -> {
+                    val call = ++currentReq
+                    if (call == 1) {
+                        started.complete(Unit)
+                        gate.await()
+                        jsonResponse(seeded)
+                    } else {
+                        jsonResponse(userBLabels)
+                    }
+                }
+            }
+        }
+        client.signInAs("user-a")
+        val repo = AnnotationLabelsRepositoryImpl(client, settings)
+
+        val staleA = async { repo.refresh() }
+        started.await()
+
+        client.signInAs("user-b")
+        repo.reloadForCurrentOwner()
+        repo.refresh().isSuccess shouldBe true
+        repo.labels.value.map { it.id } shouldBe listOf("lb1")
+
+        gate.complete(Unit)
+        staleA.await().isSuccess shouldBe true
+
+        // User B's labels and disk cache must be completely untouched by User A's delayed response.
+        repo.labels.value.map { it.id } shouldBe listOf("lb1")
+        val persisted = settings.getStringOrNull(cacheKey).orEmpty()
+        persisted.shouldContain("\"owner_id\":\"user-b\"")
+        persisted.shouldContain("B label")
+        persisted.contains("Good shot") shouldBe false
+    }
+
+    @Test
+    fun clear_with_clearDisk_scrubs_cached_labels_and_cancellation_propagates() = runTest {
+        val settings = MapSettings()
+        val gate = CompletableDeferred<Unit>()
+        var blockNext = false
+        val client = TestSupabase.client(settings) { request ->
+            when {
+                request.url.encodedPath.contains("/token") -> jsonResponse(tokenResponseFor("u1"))
+                blockNext -> {
+                    gate.await()
+                    jsonResponse(seeded)
+                }
+                else -> jsonResponse(seeded)
+            }
+        }
+        client.signInAs("u1")
+        val repo = AnnotationLabelsRepositoryImpl(client, settings)
+        repo.refresh().isSuccess shouldBe true
+        settings.getStringOrNull(cacheKey)!!.shouldContain("Good shot")
+
+        repo.clear(clearDisk = true)
+        repo.labels.value.shouldBeEmpty()
+        settings.getStringOrNull(cacheKey) shouldBe null
+
+        blockNext = true
+        val job = async { repo.refresh() }
+        testScheduler.runCurrent()
+        job.cancel(CancellationException("stop"))
+        assertFailsWith<CancellationException> { job.await() }
+    }
+
+    @Test
+    fun cold_start_offline_refresh_failure_keeps_cached_owner_and_sign_out_clears_it() = runTest {
+        val settings = MapSettings()
+        val expiredToken = """
+            {
+              "access_token":"jwt-u1","token_type":"bearer","expires_in":1,
+              "refresh_token":"refresh-u1",
+              "user":{"id":"u1","aud":"authenticated","role":"authenticated",
+                      "email":"u1@example.com","created_at":"2026-08-24T12:00:00Z",
+                      "updated_at":"2026-08-24T12:00:00Z"}
+            }
+        """.trimIndent()
+        val warm = TestSupabase.client(settings) { request ->
+            if (request.url.encodedPath.contains("/token")) jsonResponse(expiredToken)
+            else jsonResponse(seeded)
+        }
+        warm.signInAs("u1")
+        AnnotationLabelsRepositoryImpl(warm, settings).refresh().isSuccess shouldBe true
+
+        // Cold start offline with a persisted session whose token refresh fails.
+        val offlineClient = TestSupabase.client(settings) { request ->
+            when {
+                request.url.encodedPath.contains("/token") ->
+                    respondError(HttpStatusCode.ServiceUnavailable, "offline")
+                request.url.encodedPath.contains("/logout") -> jsonResponse("{}")
+                else -> error("must not reach postgrest: ${request.url.encodedPath}")
+            }
+        }
+        val repo = AnnotationLabelsRepositoryImpl(offlineClient, settings)
+        offlineClient.auth.sessionStatus.first {
+            it is SessionStatus.Authenticated || it is SessionStatus.RefreshFailure
+        }
+        repo.cacheReconciliation.join()
+        repo.labels.first { it.size == 3 } shouldHaveSize 3
+
+        // Signing out locally clears in-memory labels immediately even offline.
+        offlineClient.auth.signOut(SignOutScope.LOCAL)
+        repo.labels.first { it.isEmpty() }.shouldBeEmpty()
     }
 }

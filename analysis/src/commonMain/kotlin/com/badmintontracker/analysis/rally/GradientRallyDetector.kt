@@ -35,6 +35,7 @@ fun detectRalliesGradient(
     totalFrames: Int,
     minRallyDurationS: Double = 0.8,
     minGapDurationS: Double = 3.0,
+    clock: DetectorClock = DetectorClock.FrameRate,
 ): List<Rally> {
     if (shuttlePositions.isEmpty() || fps <= 0) return emptyList()
 
@@ -47,8 +48,13 @@ fun detectRalliesGradient(
     }
     if (all.size < 5) return emptyList()
 
+    val times = clock.times
+    fun enoughGap(a: Int, b: Int, frames: Int, seconds: Double) =
+        if (times == null) b - a >= frames
+        else b - a >= 3 && times[b] - times[a] >= seconds - 1e-6
+
     val pts = arrayListOf(all.first())
-    for (p in all.drop(1)) if (p.first - pts.last().first >= strideFrames) pts.add(p)
+    for (p in all.drop(1)) if (enoughGap(pts.last().first, p.first, strideFrames, .3)) pts.add(p)
     if (pts.size < 3) return emptyList()
 
     val shotFrames = ArrayList<Int>()
@@ -63,7 +69,7 @@ fun detectRalliesGradient(
         val s2 = vx2 * vx2 + vy2 * vy2
         if (s1 < minSpeedSq && s2 < minSpeedSq) continue
         if (vx1 * vx2 + vy1 * vy2 >= 0.0) continue
-        if (f1 - lastShot < minShotGapFrames) continue
+        if (lastShot != NO_PREVIOUS_SHOT && !enoughGap(lastShot, f1, minShotGapFrames, .6)) continue
         shotFrames.add(f1)
         lastShot = f1
     }
@@ -76,24 +82,30 @@ fun detectRalliesGradient(
     val out = ArrayList<Rally>()
     var groupStart = 0
     for (i in 1 until shotFrames.size) {
-        val gap = shotFrames[i] - shotFrames[i - 1]
+        val withinGap = if (times == null) shotFrames[i] - shotFrames[i - 1] <= rallyGapFrames
+            else times[shotFrames[i]] - times[shotFrames[i - 1]] <= minGapDurationS + 1e-6
         val isLast = i == shotFrames.size - 1
-        if (gap <= rallyGapFrames && !isLast) continue
+        if (withinGap && !isLast) continue
 
-        val endIdx = if (isLast && gap <= rallyGapFrames) i else i - 1
+        val endIdx = if (isLast && withinGap) i else i - 1
         val group = shotFrames.subList(groupStart, endIdx + 1)
         if (group.size >= MIN_SHOTS) {
             val startFrame = group.first()
-            val endFrame = group.last() + landingBuffer
-            if (endFrame - startFrame >= minRallyFrames) {
+            val endFrame = if (times != null) clock.boundary(times[group.last()] + .5, fps, start = false)
+                else if (clock.cloud) group.last() + landingBuffer
+                else minOf(group.last() + landingBuffer, totalFrames - 1)
+            val duration = if (times != null) times[endFrame] - times[startFrame] else (endFrame - startFrame) / fps
+            val longEnough = if (times != null) duration >= minRallyDurationS - 1e-6
+                else endFrame - startFrame >= minRallyFrames
+            if (longEnough) {
                 out.add(
                     Rally(
                         id = out.size + 1,
                         startFrame = startFrame,
                         endFrame = endFrame,
-                        startTimestamp = startFrame / fps,
-                        endTimestamp = endFrame / fps,
-                        durationSeconds = (endFrame - startFrame) / fps,
+                        startTimestamp = clock.time(startFrame, fps),
+                        endTimestamp = clock.time(endFrame, fps),
+                        durationSeconds = duration,
                     )
                 )
             }

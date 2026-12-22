@@ -32,50 +32,100 @@ enum AnalysisFiles {
         }
     }
 
-    private enum OwnerScope {
+    enum OwnerScope: Equatable {
         case unscoped
         case signedOut
         case user(String)
     }
 
+    private enum OwnerMode {
+        case fixed(OwnerScope)
+        case provider(@Sendable () -> String?)
+    }
+
     private static let root = "Analysis"
     private static let legacyOwnerMarker = ".analysis-legacy-owner"
-    private static let ownerScope = OSAllocatedUnfairLock<OwnerScope>(initialState: .unscoped)
+    private static let ownerMode = OSAllocatedUnfairLock<OwnerMode>(initialState: .fixed(.unscoped))
+    private static let markerLock = NSLock()
+
+    static var currentScope: OwnerScope {
+        let mode = ownerMode.withLock { $0 }
+        switch mode {
+        case .fixed(let scope):
+            return scope
+        case .provider(let resolve):
+            if let uid = resolve(), isValidEntryId(uid) {
+                return .user(uid)
+            }
+            return .signedOut
+        }
+    }
+
+    /// Configures a live owner-ID provider (e.g. `{ app.auth.currentUserId() }`)
+    /// so `currentScope` and `activeDirectory` resolve atomically from the
+    /// active auth session with zero transient `.signedOut` window on account
+    /// switches and immediate availability on cold-start session restoration.
+    static func configureOwnerProvider(_ provider: @escaping @Sendable () -> String?) {
+        ownerMode.withLock { $0 = .provider(provider) }
+    }
 
     /// Updates the active signed-in user ID for on-disk track/skeleton isolation.
     /// Passing `nil` hides all accounts' cached files while signed out.
     static func setActiveOwner(_ ownerId: String?) {
-        ownerScope.withLock { state in
+        ownerMode.withLock { state in
             if let ownerId, isValidEntryId(ownerId) {
-                state = .user(ownerId)
+                state = .fixed(.user(ownerId))
             } else {
-                state = .signedOut
+                state = .fixed(.signedOut)
             }
         }
     }
 
     /// Restores legacy unscoped behavior (used in unit tests).
     static func resetOwnerScopeForTesting() {
-        ownerScope.withLock { $0 = .unscoped }
+        ownerMode.withLock { $0 = .fixed(.unscoped) }
+    }
+
+    private static func excludeFromBackup(_ url: URL) {
+        var target = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? target.setResourceValues(values)
+    }
+
+    /// Convenience wrapper resolving an explicit owner's root under `baseDirectory`.
+    static func accountRoot(ownerId: String?) -> URL? {
+        accountRoot(baseDir: baseDirectory, ownerId: ownerId)
     }
 
     /// Resolves the per-account root directory under `baseDir`. The first
     /// signed-in account claims `baseDir` so pre-upgrade coach files stay
     /// intact; subsequent accounts live under `baseDir/users/<ownerId>`.
+    ///
+    /// Serialized under `markerLock` and fails closed (`nil`) if creating
+    /// `baseDir` or writing the legacy owner marker fails.
     static func accountRoot(baseDir: URL, ownerId: String?) -> URL? {
         guard let ownerId, isValidEntryId(ownerId) else { return nil }
-        let marker = baseDir.appendingPathComponent(legacyOwnerMarker)
-        let existing = (try? String(contentsOf: marker, encoding: .utf8))?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if let existing, !existing.isEmpty {
-            if existing == ownerId { return baseDir }
-            let usersDir = baseDir.appendingPathComponent("users", isDirectory: true)
-            let candidate = usersDir.appendingPathComponent(ownerId, isDirectory: true)
-            return isStrictlyInside(candidate, base: usersDir) ? candidate : nil
+        return markerLock.withLock {
+            let marker = baseDir.appendingPathComponent(legacyOwnerMarker)
+            if let existing = (try? String(contentsOf: marker, encoding: .utf8))?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+               !existing.isEmpty {
+                excludeFromBackup(baseDir)
+                if existing == ownerId { return baseDir }
+                let usersDir = baseDir.appendingPathComponent("users", isDirectory: true)
+                let candidate = usersDir.appendingPathComponent(ownerId, isDirectory: true)
+                return isStrictlyInside(candidate, base: usersDir) ? candidate : nil
+            }
+            do {
+                try FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
+                excludeFromBackup(baseDir)
+                try Data(ownerId.utf8).write(to: marker, options: [.atomic, .completeFileProtectionUnlessOpen])
+                return baseDir
+            } catch {
+                return nil
+            }
         }
-        try? FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
-        try? ownerId.write(to: marker, atomically: true, encoding: .utf8)
-        return baseDir
     }
 
     /// Validates that `entryId` matches `^[A-Za-z0-9_-]{1,128}$` so it can
@@ -100,16 +150,16 @@ enum AnalysisFiles {
         return resolvedPath.hasPrefix(prefix) && resolvedPath.count > prefix.count
     }
 
-    static func validatedFile(in store: String, entryId: String, suffix: String) -> URL? {
-        guard isValidEntryId(entryId), let rootDir = activeDirectory else { return nil }
+    static func validatedFile(in store: String, entryId: String, suffix: String, root: URL? = nil) -> URL? {
+        guard isValidEntryId(entryId), let rootDir = root ?? activeDirectory else { return nil }
         let base = rootDir.appendingPathComponent(store, isDirectory: true)
         let target = base.appendingPathComponent(entryId + suffix)
         guard isStrictlyInside(target, base: base) else { return nil }
         return target
     }
 
-    static func validatedSubdirectory(in store: String, entryId: String) -> URL? {
-        guard isValidEntryId(entryId), let rootDir = activeDirectory else { return nil }
+    static func validatedSubdirectory(in store: String, entryId: String, root: URL? = nil) -> URL? {
+        guard isValidEntryId(entryId), let rootDir = root ?? activeDirectory else { return nil }
         let base = rootDir.appendingPathComponent(store, isDirectory: true)
         let target = base.appendingPathComponent(entryId, isDirectory: true)
         guard isStrictlyInside(target, base: base) else { return nil }
@@ -123,9 +173,8 @@ enum AnalysisFiles {
     }
 
     /// Active per-account Analysis folder, or nil when explicitly signed out.
-    private static var activeDirectory: URL? {
-        let scope = ownerScope.withLock { $0 }
-        switch scope {
+    static var activeDirectory: URL? {
+        switch currentScope {
         case .unscoped: return baseDirectory
         case .signedOut: return nil
         case .user(let uid): return accountRoot(baseDir: baseDirectory, ownerId: uid)
@@ -139,19 +188,25 @@ enum AnalysisFiles {
         activeDirectory ?? baseDirectory
     }
 
-    /// Creates a subdirectory of the analysis root, excluding the root from
-    /// backup the first time it is made.
+    /// Creates a subdirectory of the analysis root, unconditionally excluding
+    /// the root (and `baseDirectory` when nested beneath it) from iCloud backup.
     @discardableResult
-    static func directory(_ name: String) throws -> URL {
-        guard var base = activeDirectory else { throw Failure.signedOut }
-        let existed = FileManager.default.fileExists(atPath: base.path)
+    static func directory(_ name: String, root: URL? = nil) throws -> URL {
+        let base: URL
+        if let root {
+            base = root
+        } else if let active = activeDirectory {
+            base = active
+        } else {
+            throw Failure.signedOut
+        }
         let url = base.appendingPathComponent(name, isDirectory: true)
         guard isStrictlyInside(url, base: base) else { throw Failure.invalidPath(name) }
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        if !existed {
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try? base.setResourceValues(values)
+        excludeFromBackup(base)
+        if base.standardizedFileURL != baseDirectory.standardizedFileURL,
+           isStrictlyInside(base, base: baseDirectory) {
+            excludeFromBackup(baseDirectory)
         }
         return url
     }
@@ -186,8 +241,8 @@ enum AnalysisFiles {
     ///
     /// Mirrors Android's `AnalysisFiles.deleteAll`, over the same six names and
     /// the same rule.
-    static func deleteAll(entryId: String, reason: LocalVideoRemoval) {
-        guard isValidEntryId(entryId), let rootDir = activeDirectory else { return }
+    static func deleteAll(entryId: String, reason: LocalVideoRemoval, root: URL? = nil) {
+        guard isValidEntryId(entryId), let rootDir = root ?? activeDirectory else { return }
         let stores = reason == .discarded ? videoStores + trackStores : videoStores
         for store in stores {
             let base = rootDir.appendingPathComponent(store, isDirectory: true)

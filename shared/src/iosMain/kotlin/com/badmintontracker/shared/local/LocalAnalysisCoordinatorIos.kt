@@ -1,6 +1,9 @@
 package com.badmintontracker.shared.local
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val LEGACY_MARKING_TIMEOUT_MS = 30_000L
 
 /**
  * iOS composition helper: [LocalAnalysisCoordinator] with its legacy marking
@@ -17,7 +20,7 @@ import kotlinx.coroutines.CompletableDeferred
  *
  * So Swift takes a completion instead, and nothing blocks. [legacyMarkingTime]
  * must call `done` once; a second call is ignored rather than fatal, and a
- * missing one leaves the run waiting until it is cancelled.
+ * missing one falls back to `0.0` after 30 seconds instead of hanging forever.
  */
 fun createIosLocalAnalysisCoordinator(
     engine: LocalInferenceEngine,
@@ -29,6 +32,6 @@ fun createIosLocalAnalysisCoordinator(
     legacyMarkingTime = { videoPath ->
         val answer = CompletableDeferred<Double>()
         legacyMarkingTime(videoPath) { answer.complete(it) }
-        answer.await()
+        withTimeoutOrNull(LEGACY_MARKING_TIMEOUT_MS) { answer.await() } ?: 0.0
     },
 )

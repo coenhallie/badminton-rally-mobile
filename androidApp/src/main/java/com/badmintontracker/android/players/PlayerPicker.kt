@@ -21,7 +21,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.ui.components.ShuttlMenuField
+import com.badmintontracker.android.ui.components.VolleyaMenuField
 import com.badmintontracker.shared.players.Player
 import com.badmintontracker.shared.players.PlayersCopy
 import com.badmintontracker.shared.prefs.RacketArm
@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 typealias AddPlayer = suspend (name: String, racketArm: RacketArm?) -> PlayerCreation
 
 /**
- * One end's or one side's player: a ShuttlMenuField showing the chosen player
+ * One end's or one side's player: a VolleyaMenuField showing the chosen player
  * (their avatar and name), "Someone else" when [someoneElse] is chosen, or
  * "Choose a player", which opens a menu of [players] with the chosen one
  * ticked, then "Someone else" when [onSomeoneElse] is given, then "Add player".
@@ -69,7 +69,7 @@ internal fun PlayerPicker(
         else -> PlayersCopy.CHOOSE_PLAYER
     }
 
-    ShuttlMenuField(
+    VolleyaMenuField(
         text = shown,
         expanded = open,
         onExpandedChange = { open = it },

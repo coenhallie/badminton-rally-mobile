@@ -46,8 +46,8 @@ struct SchematicCourtGuide: View {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(CourtMarkingSpec.shared.guideLines(placedCount: Int32(placedCount)), id: \.self) { line in
                     Text(line)
-                        .shuttlType(ShuttlType.bodySmall)
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .volleyaType(VolleyaType.bodySmall)
+                        .foregroundStyle(Volleya.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -65,7 +65,7 @@ struct SchematicCourtGuide: View {
             let size = CGSize(width: canvasSize.width - Self.inset * 2, height: canvasSize.height - Self.inset * 2)
             let sx = size.width / Self.courtW
             let sy = size.height / Self.courtL
-            let line = Shuttl.accent
+            let line = Volleya.accent
             var outline = Path(); outline.addRect(CGRect(origin: .zero, size: size))
             context.stroke(outline, with: .color(line), lineWidth: 1)
             for y in [Self.courtL / 2, Self.courtL / 2 - Self.serviceLine, Self.courtL / 2 + Self.serviceLine] {
@@ -95,7 +95,7 @@ struct SchematicCourtGuide: View {
                 // SchematicCourtGuide rings its markers the same way.
                 context.stroke(
                     circle,
-                    with: .color(Shuttl.textSecondary.opacity(isPlaced || isNext ? 1 : 0.35)),
+                    with: .color(Volleya.textSecondary.opacity(isPlaced || isNext ? 1 : 0.35)),
                     lineWidth: 1
                 )
             }

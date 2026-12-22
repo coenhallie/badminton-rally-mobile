@@ -14,6 +14,7 @@ class FakeAuthRepository : AuthRepository {
     var nextEmailResult: Result<Unit> = Result.success(Unit)
     val emailCalls = mutableListOf<Pair<String, String>>()
     val signOutCalls = mutableListOf<Unit>()
+    var onSignOut: (suspend () -> Unit)? = null
 
     override fun currentUserId(): String? = currentUserIdValue
 
@@ -26,6 +27,7 @@ class FakeAuthRepository : AuthRepository {
         return nextEmailResult
     }
     override suspend fun signOut(): Result<Unit> {
+        onSignOut?.invoke()
         signOutCalls += Unit
         return Result.success(Unit)
     }

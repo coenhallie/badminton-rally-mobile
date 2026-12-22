@@ -1,4 +1,4 @@
-"""Build ~/shuttl-corpus/court-detect: frames, labels, reference keypoints, per-stage dumps.
+"""Build ~/volleya-corpus/court-detect: frames, labels, reference keypoints, per-stage dumps.
 
 Frames are extracted from videos that stay outside the repo (broadcast footage
 and the two handheld/club recordings). Labels were set by eye from the overlay
@@ -10,14 +10,14 @@ were extracted and labelled after the parameters were frozen.
 import cv2, json, os, subprocess, sys, numpy as np
 sys.path.insert(0, os.path.dirname(__file__))
 import court_probe as cp
-HOME = os.path.expanduser('~'); OUT = HOME + '/shuttl-corpus/court-detect'
+HOME = os.path.expanduser('~'); OUT = HOME + '/volleya-corpus/court-detect'
 V = {
     'hall': HOME + '/Downloads/IMG_4795.MOV',
-    'm5892': HOME + '/shuttl-corpus/IMG_5892/source.mov',
+    'm5892': HOME + '/volleya-corpus/IMG_5892/source.mov',
     'hk': HOME + '/Movies/short_test.mp4', 'hk1': HOME + '/Movies/short_test1.mp4',
     'cz': HOME + '/Downloads/syq-bd-short.mp4',
-    'b2eab': HOME + '/shuttl-corpus/2eabfc01-7ba6-4d0c-a481-0f7591a0851c/source.mp4',
-    'p743d': HOME + '/shuttl-corpus/743d7fb1-ad6e-44d2-bd35-f9a6c0892a87/source.mp4',
+    'b2eab': HOME + '/volleya-corpus/2eabfc01-7ba6-4d0c-a481-0f7591a0851c/source.mp4',
+    'p743d': HOME + '/volleya-corpus/743d7fb1-ad6e-44d2-bd35-f9a6c0892a87/source.mp4',
     'rev': HOME + '/Movies/shuttle-review.mp4',
     'dark': HOME + '/Movies/Screen Recording 2026-04-13 at 13.25.33.mp4',
     'par1': HOME + '/Movies/Screen Recording 2026-07-23 at 13.54.44.mp4',
@@ -67,9 +67,9 @@ def main():
     # independent references
     ref = dict(
         img_5892_marking_frame=dict(frame='m5892_ref.png', source='IMG_5892 frame the marks_ideal were fitted on',
-                                    keypoints=json.load(open(HOME + '/shuttl-corpus/IMG_5892/marks_ideal.json'))['manual_court_keypoints']),
+                                    keypoints=json.load(open(HOME + '/volleya-corpus/IMG_5892/marks_ideal.json'))['manual_court_keypoints']),
         p743d_human=dict(frames=['p743d_8', 'p743d_20', 'p743d_130', 'p743d_60', 'p743d_90'], source='stored manual_court_keypoints for 743d7fb1 (near/far labels as the user placed them)',
-                         keypoints=json.load(open(HOME + '/shuttl-corpus/743d7fb1-ad6e-44d2-bd35-f9a6c0892a87/video.json'))['manual_court_keypoints']))
+                         keypoints=json.load(open(HOME + '/volleya-corpus/743d7fb1-ad6e-44d2-bd35-f9a6c0892a87/video.json'))['manual_court_keypoints']))
     if not os.path.exists(OUT + '/frames/m5892_ref.png'):
         import shutil; shutil.copy('/tmp/hm/v/f3.png', OUT + '/frames/m5892_ref.png')
     json.dump(dict(frames=manifest, references=ref), open(OUT + '/manifest.json', 'w'), indent=1)

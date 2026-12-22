@@ -130,11 +130,11 @@ struct EditMatchDetailsSheet: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        ShuttlTextField("Match name", text: $title, maxLength: titleCap)
+                        VolleyaTextField("Match name", text: $title, maxLength: titleCap)
                         // Only a video carries one: a name that can be changed
                         // beside a note that cannot would be a stuck field.
                         if hasDescription {
-                            ShuttlTextField("Description", text: $description, maxLength: descriptionCap, minLines: 3)
+                            VolleyaTextField("Description", text: $description, maxLength: descriptionCap, minLines: 3)
                                 .focused($descriptionFocused)
                                 .revealedAboveKeyboard(focused: descriptionFocused, in: proxy)
                         }
@@ -143,12 +143,13 @@ struct EditMatchDetailsSheet: View {
                         if !who.byEnds && showsEnds { endsRow }
                         if let shown = refusal ?? problem {
                             Text(shown)
-                                .shuttlType(ShuttlType.bodySmall)
-                                .foregroundStyle(Shuttl.error)
+                                .volleyaType(VolleyaType.bodySmall)
+                                .foregroundStyle(Volleya.error)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .padding(.horizontal, ShuttlGutter.page)
+                    .courtsidePanel()
+                    .padding(.horizontal, VolleyaGutter.page)
                     .padding(.top, 8)
                     .padding(.bottom, 24)
                     .animation(.default, value: pairs)
@@ -157,10 +158,10 @@ struct EditMatchDetailsSheet: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(Shuttl.bgDialog)
+            .background(Courtside.enabled ? Courtside.canvas : Volleya.bgDialog)
             .navigationTitle("Match details")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Shuttl.bgDialog, for: .navigationBar)
+            .toolbarBackground(Volleya.bgDialog, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -171,7 +172,7 @@ struct EditMatchDetailsSheet: View {
                 }
             }
         }
-        .presentationBackground(Shuttl.bgDialog)
+        .presentationBackground(Volleya.bgDialog)
         .onChange(of: who) { _, _ in refusal = nil }
         .onChange(of: format) { _, _ in refusal = nil }
     }
@@ -183,7 +184,7 @@ struct EditMatchDetailsSheet: View {
         let selectedIndex = Self.formats.firstIndex(of: format) ?? 0
         let disabled = offersPairs ? [] : Self.pairsIndices
         return VStack(alignment: .leading, spacing: 6) {
-            Shuttl.sectionLabel("Format")
+            Volleya.sectionLabel("Format")
                 .accessibilityHidden(true)
             if dynamicTypeSize.isAccessibilitySize {
                 Menu {
@@ -196,12 +197,12 @@ struct EditMatchDetailsSheet: View {
                         .disabled(disabled.contains(index))
                     }
                 } label: {
-                    ShuttlMenuField(text: Self.formatLabel(format))
+                    VolleyaMenuField(text: Self.formatLabel(format))
                 }
                 .accessibilityLabel("Format")
                 .accessibilityValue(Self.formatLabel(format))
             } else {
-                ShuttlPillTabs(
+                VolleyaPillTabs(
                     labels: Self.formats.map(Self.formatLabel),
                     selectedIndex: selectedIndex,
                     onSelect: selectFormat,
@@ -263,7 +264,7 @@ struct EditMatchDetailsSheet: View {
         let label = home ? copy.SIDE_HOME : copy.SIDE_AWAY
         let otherId = home ? sides.awayPlayerId : sides.homePlayerId
         return VStack(alignment: .leading, spacing: 8) {
-            Shuttl.sectionLabel(label)
+            Volleya.sectionLabel(label)
                 .accessibilityHidden(true)
             PlayerPicker(
                 selectedId: home ? sides.homePlayerId : sides.awayPlayerId,
@@ -286,9 +287,9 @@ struct EditMatchDetailsSheet: View {
         let copy = PlayersCopy.shared
         let sides = who.sides
         return VStack(alignment: .leading, spacing: 6) {
-            Shuttl.sectionLabel(copy.HOME_WAS_AT_THE)
+            Volleya.sectionLabel(copy.HOME_WAS_AT_THE)
                 .accessibilityHidden(true)
-            ShuttlPillTabs(
+            VolleyaPillTabs(
                 labels: Self.endOptions.map(Self.endLabel),
                 selectedIndex: Self.endOptions.firstIndex(of: sides.nearSide) ?? 2,
                 onSelect: { index in
@@ -323,7 +324,7 @@ struct EditMatchDetailsSheet: View {
     }
 
     private func nameField(_ label: String, side: Side, index: Int) -> some View {
-        ShuttlTextField(
+        VolleyaTextField(
             label,
             text: Binding(
                 get: {

@@ -105,6 +105,18 @@ final class ClipListModelTests: XCTestCase {
         XCTAssertEqual(m.refreshGeneration, 2)
     }
 
+    func testOverlappingRefreshCallsCoalesceToSingleExecution() async {
+        let r = rig()
+        XCTAssertEqual(r.model.refreshGeneration, 0)
+
+        async let first: Void = r.model.refresh()
+        async let second: Void = r.model.refresh()
+        _ = await (first, second)
+
+        XCTAssertEqual(r.model.refreshGeneration, 1)
+        XCTAssertFalse(r.model.isRefreshing)
+    }
+
     // MARK: - Deletes act on the row's own entry
 
     // 2026-08-28T18:00:00Z. Fixed, because the store stamps created_at from it.
@@ -299,7 +311,7 @@ final class ClipListModelTests: XCTestCase {
     }
 
     func testAPausedRunIsAlsoNeverDiscarded() async {
-        let r = rig(liveDeviceRuns: { ["v1": DeviceRun(kind: .paused, phase: .analysing, message: "Paused - keep Shuttl open")] })
+        let r = rig(liveDeviceRuns: { ["v1": DeviceRun(kind: .paused, phase: .analysing, message: "Paused - keep Volleya open")] })
         r.localVideos.add(entry: analyzedEntry(id: "v1"))
 
         await r.model.deleteMatch(videoId: "v1", entryId: "v1")

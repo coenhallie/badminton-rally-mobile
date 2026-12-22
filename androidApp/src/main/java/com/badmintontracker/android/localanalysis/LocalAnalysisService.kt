@@ -53,11 +53,16 @@ class LocalAnalysisService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val text = intent?.getStringExtra(EXTRA_TEXT) ?: "Analyzing on device"
+        val intentText = intent?.getStringExtra(EXTRA_TEXT)
+        val initialText = notificationState.onStartCommandBegin(intentText)
         // ServiceCompat, not the framework call: the three-argument overload is
         // API 29 and minSdk is 26, where it is a NoSuchMethodError the moment a
         // device run starts.
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(this, text), foregroundType())
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(this, initialText), foregroundType())
+        notificationState.onStartCommandActive(initialText)?.let { latest ->
+            val manager = getSystemService(NotificationManager::class.java)
+            manager?.notify(NOTIFICATION_ID, buildNotification(this, latest))
+        }
 
         lockTimeoutMillis = intent?.getLongExtra(EXTRA_TIMEOUT, LOCK_TIMEOUT_MILLIS)
             ?: LOCK_TIMEOUT_MILLIS
@@ -69,7 +74,7 @@ class LocalAnalysisService : Service() {
             // pure computation and does not need the display on, and holding a
             // screen lock for an hour would be indefensible.
             wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "shuttl:local-analysis")
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "volleya:local-analysis")
                 .apply { setReferenceCounted(false) }
             heartbeat.post(refresh)
         }
@@ -82,14 +87,18 @@ class LocalAnalysisService : Service() {
     /**
      * Android 15+ enforces a 6-hour cumulative timeout on `dataSync` foreground
      * services. Failing to stop within a few seconds triggers a
-     * `RemoteServiceException` crash; release the wake lock and stop cleanly.
+     * `RemoteServiceException` crash; release the wake lock, cancel in-flight
+     * work, and stop cleanly.
      */
     override fun onTimeout(startId: Int, fgsType: Int) {
+        notificationState.onStopped()
         releaseWakeLock()
+        onServiceTimeout?.invoke()
         stopSelf(startId)
     }
 
     override fun onDestroy() {
+        notificationState.onStopped()
         releaseWakeLock()
         super.onDestroy()
     }
@@ -151,6 +160,12 @@ class LocalAnalysisService : Service() {
         /** Comfortably inside [LOCK_TIMEOUT_MILLIS] so a late tick cannot lapse it. */
         private const val REFRESH_INTERVAL_MILLIS = 5 * 60 * 1000L
 
+        private val notificationState = ServiceNotificationState()
+
+        /** Invoked when Android triggers [onTimeout] so in-flight work cancels promptly. */
+        @Volatile
+        var onServiceTimeout: (() -> Unit)? = null
+
         fun start(context: Context, text: String) =
             start(context, text, LOCK_TIMEOUT_MILLIS, REFRESH_INTERVAL_MILLIS)
 
@@ -166,19 +181,31 @@ class LocalAnalysisService : Service() {
                 .putExtra(EXTRA_TEXT, text)
                 .putExtra(EXTRA_TIMEOUT, lockTimeoutMillis)
                 .putExtra(EXTRA_REFRESH, refreshIntervalMillis)
-            androidx.core.content.ContextCompat.startForegroundService(context, i)
+            notificationState.onStartRequested(text)
+            try {
+                androidx.core.content.ContextCompat.startForegroundService(context, i)
+            } catch (t: Throwable) {
+                notificationState.onStartFailed()
+                throw t
+            }
         }
 
         /**
          * Updates the ongoing notification text in place without re-calling
          * `startForegroundService()` from a background coroutine mid-run.
+         * Caches updates arriving while the service start is still pending so
+         * `onStartCommand()` displays the latest phase, and no-ops once the
+         * service has stopped so an ongoing notification is never orphaned
+         * after [onTimeout] or [onDestroy].
          */
         fun updateText(context: Context, text: String) {
+            if (!notificationState.onUpdateText(text)) return
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
             manager.notify(NOTIFICATION_ID, buildNotification(context, text))
         }
 
         fun stop(context: Context) {
+            notificationState.onStopped()
             context.stopService(Intent(context, LocalAnalysisService::class.java))
         }
 
@@ -201,5 +228,58 @@ class LocalAnalysisService : Service() {
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build()
         }
+    }
+}
+
+/**
+ * Pure state machine for [LocalAnalysisService]'s notification lifecycle so
+ * early `updateText()` calls arriving before `onStartCommand()` are preserved
+ * without ever resurrecting notifications after `stop()`, `onTimeout()`, or
+ * `onDestroy()`.
+ */
+internal class ServiceNotificationState {
+    private val lock = Any()
+    private var active = false
+    private var startPending = false
+    private var pendingText: String? = null
+
+    fun onStartRequested(text: String) = synchronized(lock) {
+        startPending = true
+        pendingText = text
+    }
+
+    fun onStartFailed() = synchronized(lock) {
+        startPending = false
+        if (!active) pendingText = null
+    }
+
+    fun onStartCommandBegin(intentText: String?): String = synchronized(lock) {
+        val resolved = pendingText ?: intentText ?: DEFAULT_TEXT
+        pendingText = resolved
+        startPending = true
+        resolved
+    }
+
+    fun onStartCommandActive(shownText: String): String? = synchronized(lock) {
+        if (!startPending) return@synchronized null
+        startPending = false
+        active = true
+        pendingText?.takeIf { it != shownText }
+    }
+
+    fun onUpdateText(text: String): Boolean = synchronized(lock) {
+        if (!active && !startPending) return@synchronized false
+        pendingText = text
+        active
+    }
+
+    fun onStopped() = synchronized(lock) {
+        active = false
+        startPending = false
+        pendingText = null
+    }
+
+    companion object {
+        const val DEFAULT_TEXT = "Analyzing on device"
     }
 }

@@ -1,14 +1,21 @@
 package com.badmintontracker.android.localanalysis
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,15 +25,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.badmintontracker.analysis.player.CourtAnalysis
 import com.badmintontracker.analysis.player.CourtSide
 import com.badmintontracker.analysis.player.RallyFrames
 import com.badmintontracker.analysis.player.RallyWindow
+import com.badmintontracker.android.match.AnalysisFocus
+import com.badmintontracker.android.match.LocalFocusedAnalysisPlayer
+import com.badmintontracker.android.match.LocalMatchReview
+import com.badmintontracker.android.ui.components.CourtsideMenu
+import com.badmintontracker.android.ui.components.CourtsidePlayerSwitch
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
+import com.badmintontracker.android.ui.theme.VolleyaTypeExtras
 import com.badmintontracker.shared.analytics.CourtSideNames
 import com.badmintontracker.shared.analytics.HeatmapScope
 import com.badmintontracker.shared.analytics.heatmapScopes
-import com.badmintontracker.shared.analytics.sideToggleLabel
-import com.badmintontracker.android.ui.components.ShuttlPillTabs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -113,7 +129,12 @@ fun HeatmapPanel(
     usePreloadedTrack: Boolean = false,
     preloadedTrackLoaded: Boolean = false,
     preloadedTrack: PlayerTrackStore.Stored? = null,
+    study: CourtAnalysis? = null,
+    footer: (@Composable () -> Unit)? = null,
 ) {
+    val review = LocalMatchReview.current
+    val focusedPlayerId = LocalFocusedAnalysisPlayer.current
+
     // In memory if the run is still loaded, from AnalysisSection's cached disk
     // read when provided, or off disk otherwise. Avoids re-parsing ~1 MB of
     // track JSON whenever switching between Heatmap, Base, and Drills.
@@ -134,73 +155,136 @@ fun HeatmapPanel(
 
     // Scrolls because the court is 1.7x taller than it is wide: in landscape, or
     // portrait at a large font scale, it overflows and takes the summary line -
-    // which is how much of the map to trust - off the bottom with it. Fixed here
-    // rather than on either host so both get it.
+    // which is how much of the map to trust - off the bottom with it.
     Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         val source = loaded?.source
         when {
-            // The frames between the panel appearing and the read landing: show
-            // a subtle centered indicator rather than a blank screen or the
-            // "no longer loaded" message below.
             loaded == null -> Box(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 64.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
             }
-            // A run's state lives in memory, so it is gone after a process death.
-            // Said plainly rather than drawing an empty court, which would read as
-            // a player who never moved.
             source == null ->
                 PanelMessage("This analysis is no longer loaded. Run it again to see the heatmap.")
             else -> {
-                // Held by side rather than by index: a redraw that reordered
-                // or dropped a side would otherwise silently swap which
-                // player the court is showing.
-                var side by rememberSaveable { mutableStateOf(CourtSide.NEAR) }
-                val shown = source.tracks.firstOrNull { it.side == side } ?: source.tracks.first()
-                // Held as the coach's pick and resolved against what is on
-                // offer, so clips landing a beat after the section opens bring
-                // the toggle in on its default rather than on a stale choice.
-                var scope by rememberSaveable { mutableStateOf(HeatmapScope.Rallies) }
+                var localSide by rememberSaveable { mutableStateOf(CourtSide.NEAR) }
+                val activeSide = review?.startingSide(sideNames)
+                    ?: AnalysisFocus.side(focusedPlayerId, sideNames)
+                    ?: localSide
+                val shown = source.tracks.firstOrNull { it.side == activeSide } ?: source.tracks.first()
+                var localScope by rememberSaveable { mutableStateOf(HeatmapScope.Rallies) }
                 val scopes = heatmapScopes(windows)
-                val shownScope = if (scope in scopes) scope else scopes.first()
+                val selectedScope = review?.scope ?: localScope
+                val shownScope = if (selectedScope in scopes) selectedScope else scopes.first()
                 val rallies = remember(windows, source.fps) { RallyFrames.of(windows, source.fps) }
-                if (source.tracks.size > 1) {
-                    SideToggle(
-                        sides = source.tracks.map { it.side },
-                        selected = shown.side,
-                        onSelect = { side = it },
-                        names = sideNames,
-                        // The court's gutter, as on Base and Skeleton: at 16dp this
-                        // row stood wider than the section and panel rows above it
-                        // and jumped sideways on every switch to Base.
-                        modifier = Modifier.padding(horizontal = COURT_GUTTER, vertical = 8.dp),
-                    )
-                }
-                if (scopes.size > 1) {
-                    // Under Near | Far rather than beside it, so that row keeps
-                    // the full width it has on Base and does not change size
-                    // on a switch between the two.
-                    ShuttlPillTabs(
-                        labels = scopes.map { it.label },
-                        selectedIndex = scopes.indexOf(shownScope),
-                        onSelect = { scope = scopes[it] },
-                        modifier = Modifier.padding(
-                            start = COURT_GUTTER,
-                            end = COURT_GUTTER,
-                            top = if (source.tracks.size > 1) 0.dp else 8.dp,
-                            bottom = 8.dp,
-                        ),
-                        secondary = true,
-                        groupLabel = "Which part of the match",
-                    )
-                }
+
+                HeatmapControls(
+                    sides = source.tracks.map { it.side },
+                    selectedSide = shown.side,
+                    sideNames = sideNames,
+                    onSelectSide = { next ->
+                        if (review != null) review.select(next, sideNames) else localSide = next
+                    },
+                    scopes = scopes,
+                    selectedScope = shownScope,
+                    onSelectScope = { next ->
+                        if (review != null) review.scope = next else localScope = next
+                    },
+                )
                 CourtHeatmapView(
-                    track = shown.track,
+                    track = study?.player(shown.side)?.track ?: shown.track,
+                    study = study,
+                    side = shown.side,
                     fps = source.fps,
                     rallies = rallies.takeIf { shownScope == HeatmapScope.Rallies },
                 )
+                footer?.invoke()
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeatmapControls(
+    sides: List<CourtSide>,
+    selectedSide: CourtSide,
+    sideNames: CourtSideNames?,
+    onSelectSide: (CourtSide) -> Unit,
+    scopes: List<HeatmapScope>,
+    selectedScope: HeatmapScope,
+    onSelectScope: (HeatmapScope) -> Unit,
+) {
+    val fontScale = LocalDensity.current.fontScale
+    val scopeTitle: (HeatmapScope) -> String = { if (it == HeatmapScope.Rallies) "Rallies only" else it.label }
+
+    val scopeMenu: @Composable () -> Unit = {
+        if (scopes.size > 1) {
+            CourtsideMenu(
+                options = scopes,
+                selected = selectedScope,
+                name = "Heatmap range",
+                title = scopeTitle,
+                onSelect = onSelectScope,
+            ) {
+                Row(
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(VolleyaSpacing.rowGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = scopeTitle(selectedScope),
+                        style = VolleyaTypeExtras.tab,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Icon(
+                        imageVector = VolleyaIcons.ChevronDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .courtsideContentWidth()
+            .padding(horizontal = COURT_GUTTER)
+            .padding(bottom = VolleyaSpacing.rowGap),
+    ) {
+        val stacked = fontScale >= 1.3f || maxWidth < 310.dp
+        if (stacked) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                CourtsidePlayerSwitch(
+                    sides = sides,
+                    selected = selectedSide,
+                    names = sideNames,
+                    onSelect = onSelectSide,
+                )
+                scopeMenu()
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    CourtsidePlayerSwitch(
+                        sides = sides,
+                        selected = selectedSide,
+                        names = sideNames,
+                        onSelect = onSelectSide,
+                    )
+                }
+                scopeMenu()
             }
         }
     }
@@ -208,13 +292,7 @@ fun HeatmapPanel(
 
 /**
  * The two ends of the court, shown only where both were found.
- *
- * Each pill is the name of whoever stands at that end, per [names]
- * (`sideToggleLabel`), and "Near" / "Far" while the match does not say which end
- * Home was at. The tracks are assigned by net side, and the coach's own record of
- * which end each player took is what turns a side into a name; the pipeline
- * identifies no one. Names are the coach's own text, so each pill keeps to one
- * line and ellipsizes.
+ * Delegates to [CourtsidePlayerSwitch] left-aligned across the full width.
  */
 @Composable
 internal fun SideToggle(
@@ -224,16 +302,14 @@ internal fun SideToggle(
     names: CourtSideNames?,
     modifier: Modifier = Modifier,
 ) {
-    ShuttlPillTabs(
-        labels = sides.map { sideToggleLabel(it, names) },
-        selectedIndex = sides.indexOf(selected).coerceAtLeast(0),
-        onSelect = { onSelect(sides[it]) },
-        modifier = modifier,
-        // Inside a panel, under the section and panel rows: the lowest of the
-        // three, never their peer.
-        secondary = true,
-        singleLine = true,
-    )
+    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        CourtsidePlayerSwitch(
+            sides = sides,
+            selected = selected,
+            names = names,
+            onSelect = onSelect,
+        )
+    }
 }
 
 /**

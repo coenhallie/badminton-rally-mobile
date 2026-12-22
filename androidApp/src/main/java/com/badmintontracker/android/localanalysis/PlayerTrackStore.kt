@@ -6,6 +6,7 @@ import com.badmintontracker.analysis.player.PlayerSample
 import com.badmintontracker.analysis.player.PlayerSelection
 import com.badmintontracker.analysis.player.PlayerTrack
 import java.io.File
+import java.util.UUID
 
 /**
  * Which analysis produced an artifact: this phone's, or the cloud's.
@@ -177,10 +178,10 @@ class PlayerTrackStore(private val root: File) {
             val side = CourtSide.entries.firstOrNull { it.name == section.getOrNull(0) } ?: return null
             val framesWithPose = section[1].toInt()
             val sampleCount = section[2].toInt()
-            // Bounds-checked against the file's own length before the slice,
-            // so a truncated file returns null rather than throwing out of a
-            // runCatching that would swallow it as "no track".
-            if (at + 1 + sampleCount > lines.size) return null
+            // Bounds-checked against the file's own length without integer
+            // overflow before the slice, so a corrupted or truncated file
+            // returns null cleanly rather than throwing out of subList.
+            if (sampleCount < 0 || sampleCount > lines.size - (at + 1)) return null
             val samples = lines.subList(at + 1, at + 1 + sampleCount).mapNotNull(::parseSample)
             tracks.add(SideTrack(side, PlayerTrack(samples, framesWithPose, emptyMap())))
             at += 1 + sampleCount
@@ -195,6 +196,31 @@ class PlayerTrackStore(private val root: File) {
         return PlayerSample(f[0].toInt(), Point(f[1].toDouble(), f[2].toDouble()))
     }
 
+    // Keep the current generation playable until its replacement index commits.
+    // A failed rename or encode cannot overwrite even the first old clip.
+    internal fun replaceClips(entryId: String, cut: (File) -> List<ClipCutter.Clip>): List<ClipCutter.Clip> {
+        val dir = clipsDirFor(entryId)
+        val generation = UUID.randomUUID()
+        val stage = File(dir, ".cut-$generation")
+        check(stage.mkdirs()) { "Could not stage clips" }
+        val moved = mutableListOf<File>()
+        try {
+            val clips = cut(stage).map { clip ->
+                val file = File(dir, "rally-${clip.index}-$generation.mp4")
+                check(clip.file.parentFile == stage && clip.file.isFile && clip.file.renameTo(file))
+                moved.add(file)
+                clip.copy(file = file)
+            }
+            saveClips(entryId, clips)
+            moved.clear()
+            return clips
+        } finally {
+            moved.forEach { it.delete() }
+            stage.listFiles()?.forEach { it.delete() }
+            stage.delete()
+        }
+    }
+
     /**
      * The clips a run produced, so they outlive it too.
      *
@@ -205,7 +231,6 @@ class PlayerTrackStore(private val root: File) {
      */
     fun saveClips(entryId: String, clips: List<ClipCutter.Clip>) {
         requireSafeEntryId(entryId)
-        if (clips.isEmpty()) return
         clipIndexFor(entryId).writeTextAtomically(
             buildString {
                 append(VERSION).append('\n')
@@ -217,6 +242,11 @@ class PlayerTrackStore(private val root: File) {
                 }
             },
         )
+        // A header-only index records an explicitly requested, empty run.
+        val kept = clips.mapTo(mutableSetOf()) { it.file.name }
+        clipsDirFor(entryId).listFiles()?.forEach {
+            if (it.name !in kept && it.name.startsWith("rally-") && it.extension == "mp4" && it.isFile) it.delete()
+        }
     }
 
     fun loadClips(entryId: String): List<ClipCutter.Clip> {

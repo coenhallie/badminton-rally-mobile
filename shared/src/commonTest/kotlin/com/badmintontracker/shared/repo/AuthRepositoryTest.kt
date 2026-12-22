@@ -73,4 +73,35 @@ class AuthRepositoryTest {
             ?: error("expected a request to /auth/v1/token, got: ${requests.map { it.first }}")
         tokenCall.second.shouldContain(""""email":"a@b.co"""")
     }
+
+    @Test
+    fun accountRole_safely_handles_non_primitive_and_mixed_case_values() = runTest {
+        val nonPrimitiveToken = """
+            {
+              "access_token":"jwt-1","token_type":"bearer","expires_in":3600,
+              "refresh_token":"refresh-1",
+              "user":{"id":"u1","aud":"authenticated","role":"authenticated",
+                      "email":"a@b.co","app_metadata":{"account_role":{"nested":true}},
+                      "created_at":"2026-05-04T12:00:00Z","updated_at":"2026-05-04T12:00:00Z"}
+            }
+        """.trimIndent()
+        val clientObj = TestSupabase.client { jsonResponse(nonPrimitiveToken) }
+        val repoObj = AuthRepositoryImpl(clientObj)
+        repoObj.signInEmail("a@b.co", "secret").isSuccess shouldBe true
+        repoObj.accountRole() shouldBe AccountRole.COACH
+
+        val upperPlayerToken = """
+            {
+              "access_token":"jwt-2","token_type":"bearer","expires_in":3600,
+              "refresh_token":"refresh-2",
+              "user":{"id":"u2","aud":"authenticated","role":"authenticated",
+                      "email":"p@b.co","app_metadata":{"account_role":"PLAYER"},
+                      "created_at":"2026-05-04T12:00:00Z","updated_at":"2026-05-04T12:00:00Z"}
+            }
+        """.trimIndent()
+        val clientPlayer = TestSupabase.client { jsonResponse(upperPlayerToken) }
+        val repoPlayer = AuthRepositoryImpl(clientPlayer)
+        repoPlayer.signInEmail("p@b.co", "secret").isSuccess shouldBe true
+        repoPlayer.accountRole() shouldBe AccountRole.PLAYER
+    }
 }

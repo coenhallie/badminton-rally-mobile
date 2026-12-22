@@ -150,3 +150,200 @@ private final class Threads: @unchecked Sendable {
     var sawMainThread: Bool { lock.lock(); defer { lock.unlock() }; return main }
     var sawAnything: Bool { lock.lock(); defer { lock.unlock() }; return any }
 }
+
+/// Model-independent runner hardening tests (always executed even when
+/// `ONNX_MODELS_OPTIONAL=YES`).
+@MainActor
+final class LocalAnalysisRunnerHardeningTests: XCTestCase {
+
+    override func tearDown() {
+        AnalysisFiles.resetOwnerScopeForTesting()
+        super.tearDown()
+    }
+
+    private func sampleKeypoints() -> CourtKeypoints {
+        CourtKeypoints(
+            topLeft: [0, 0], topRight: [1, 0], bottomRight: [1, 1], bottomLeft: [0, 1],
+            netLeft: [0, 0.5], netRight: [1, 0.5],
+            serviceLineNearLeft: [0, 0.7], serviceLineNearRight: [1, 0.7],
+            serviceLineFarLeft: [0, 0.3], serviceLineFarRight: [1, 0.3],
+            centerNear: [0.5, 0.7], centerFar: [0.5, 0.3],
+            markedAtSeconds: nil
+        )
+    }
+
+    func testSignedOutStartFailsClosed() {
+        AnalysisFiles.setActiveOwner(nil)
+        let runner = LocalAnalysisRunner()
+        runner.start(entryId: "signed-out-run", videoPath: "/nonexistent.mp4", keypoints: sampleKeypoints())
+
+        guard case .failed(let message) = runner.state(for: "signed-out-run") else {
+            return XCTFail("expected .failed when signed out, got \(runner.state(for: "signed-out-run"))")
+        }
+        XCTAssertEqual(message, AnalysisFiles.Failure.signedOut.localizedDescription)
+        XCTAssertFalse(runner.isRunning)
+    }
+
+    func testCancelAllClearsStatesSettledRunsAndDeviceRuns() {
+        AnalysisFiles.setActiveOwner(nil)
+        let runner = LocalAnalysisRunner()
+        runner.start(entryId: "entry-cancel-1", videoPath: "/nonexistent.mp4", keypoints: sampleKeypoints())
+        XCTAssertTrue(runner.settledRuns.contains("entry-cancel-1"))
+        XCTAssertNotNil(runner.deviceRuns["entry-cancel-1"])
+
+        runner.cancelAll()
+
+        XCTAssertTrue(runner.states.isEmpty)
+        XCTAssertTrue(runner.settledRuns.isEmpty)
+        XCTAssertTrue(runner.deviceRuns.isEmpty)
+        XCTAssertFalse(runner.isRunning)
+        XCTAssertEqual(runner.state(for: "entry-cancel-1"), .idle)
+    }
+
+    func testSaveCloudAnalysisWithExplicitOwnerWritesToOwnersRootEvenWhenSignedOut() throws {
+        // Simulates the cold-start race (X-H4): AnalysisFiles is still signed out,
+        // yet AnalyzeCoordinator delivers a verified ownerId for cloud pose storage.
+        AnalysisFiles.setActiveOwner(nil)
+        let ownerId = "owner-\(UUID().uuidString)"
+        let entryId = "cloud-entry-\(UUID().uuidString)"
+        guard let ownerRoot = AnalysisFiles.accountRoot(ownerId: ownerId) else {
+            return XCTFail("could not resolve account root for \(ownerId)")
+        }
+        defer {
+            AnalysisFiles.deleteAll(entryId: entryId, reason: .discarded, root: ownerRoot)
+            if ownerRoot.standardizedFileURL != AnalysisFiles.baseDirectory.standardizedFileURL {
+                try? FileManager.default.removeItem(at: ownerRoot)
+            }
+        }
+
+        let sample = PlayerSample(frame: 1, courtPosition: Point(x: 2.0, y: 4.0))
+        let track = PlayerTrack(samples: [sample], framesWithPose: 1, rejections: [:])
+        let selection = PlayerSelection(side: .near, track: track, poses: [])
+        let outcome = CloudPoseOutcome(
+            replayData: nil,
+            selections: [selection],
+            fps: 30.0,
+            videoWidth: 1920,
+            videoHeight: 1080,
+            marks: sampleKeypoints().toAnalysis()
+        )
+
+        let runner = LocalAnalysisRunner()
+        // Without explicit owner while signed out: must fail closed.
+        XCTAssertFalse(runner.saveCloudAnalysis(entryId: entryId, outcome: outcome))
+
+        // With explicit ownerId: writes directly into ownerRoot even while activeDirectory is nil.
+        XCTAssertTrue(runner.saveCloudAnalysis(ownerId: ownerId, entryId: entryId, outcome: outcome))
+        XCTAssertTrue(PlayerTrackStore(root: ownerRoot).has(entryId: entryId, source: .cloud))
+    }
+
+    func testMeasuredThroughputRecordingMatchesAndroidBaseShareParity() {
+        let keys = [
+            "throughput.base.ms",
+            "throughput.pose.ms",
+            "throughput.cut.ms",
+            "throughput.measured",
+        ]
+        let defaults = UserDefaults.standard
+        let snapshot = Dictionary(uniqueKeysWithValues: keys.map { ($0, defaults.object(forKey: $0)) })
+        for key in keys { defaults.removeObject(forKey: key) }
+        defer {
+            for (key, value) in snapshot {
+                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+            }
+        }
+
+        let rally = RallyAppIosKt.createRallyApp(
+            url: "https://test.supabase.co",
+            anonKey: "test-anon-key",
+            deleteLocalVideoFile: { _ in },
+            deleteLocalAnalysis: { _, _ in },
+            allowPlaintextFallback: true,
+            debugLog: false
+        )
+        defer { rally.close() }
+        let repo = rally.deviceThroughput
+        XCTAssertFalse(repo.throughput.value.measured)
+
+        // Zero frames must not record.
+        LocalAnalysisRunner.recordMeasuredThroughput(into: repo, inferenceMs: 1000, totalFrames: 0, wantsPose: true)
+        XCTAssertFalse(repo.throughput.value.measured)
+
+        // First pose run replaces seed outright with BASE_SHARE = 0.51 split.
+        LocalAnalysisRunner.recordMeasuredThroughput(into: repo, inferenceMs: 1000, totalFrames: 10, wantsPose: true)
+        XCTAssertTrue(repo.throughput.value.measured)
+        XCTAssertEqual(repo.throughput.value.baseMsPerFrame, 51.0, accuracy: 1e-6)
+        XCTAssertEqual(repo.throughput.value.poseMsPerFrame, 49.0, accuracy: 1e-6)
+
+        // Subsequent rally-only run blends baseMsPerFrame (weight 0.4) and preserves poseMsPerFrame.
+        LocalAnalysisRunner.recordMeasuredThroughput(into: repo, inferenceMs: 2000, totalFrames: 10, wantsPose: false)
+        XCTAssertEqual(repo.throughput.value.baseMsPerFrame, 51.0 * 0.6 + 200.0 * 0.4, accuracy: 1e-6)
+        XCTAssertEqual(repo.throughput.value.poseMsPerFrame, 49.0, accuracy: 1e-6)
+    }
+
+    func testNoSuchVideoFailureOmitsFullContainerPath() {
+        let secretPath = "/var/mobile/Containers/Data/Application/12345678-SECRET/Documents/LocalVideos/match-42.mp4"
+        let message = IosLocalInferenceEngine.Failure.noSuchVideo(secretPath).localizedDescription
+        XCTAssertTrue(message.contains("match-42.mp4"))
+        XCTAssertFalse(message.contains("Containers"))
+        XCTAssertFalse(message.contains("12345678-SECRET"))
+    }
+
+    func testClearStatesBeforeGenerationPreservesNewerAccountRunAndClearsOlderRun() {
+        let runner = LocalAnalysisRunner()
+        let ownerA = "clear-gen-a-\(UUID().uuidString)"
+        let ownerB = "clear-gen-b-\(UUID().uuidString)"
+        var createdRoots: [URL] = []
+        defer {
+            runner.cancelAll()
+            for root in createdRoots where root.standardizedFileURL != AnalysisFiles.baseDirectory.standardizedFileURL {
+                try? FileManager.default.removeItem(at: root)
+            }
+        }
+
+        // Account A starts an entry at generation 0.
+        AnalysisFiles.setActiveOwner(ownerA)
+        if let rootA = AnalysisFiles.activeDirectory { createdRoots.append(rootA) }
+        runner.start(entryId: "entry-account-a", videoPath: "/nonexistent-a.mp4", keypoints: sampleKeypoints())
+        XCTAssertNotEqual(runner.state(for: "entry-account-a"), .idle)
+
+        // Account switch synchronously invalidates generation 0 -> returns generation G (1),
+        // before the main-actor cleanup runs.
+        let gen = runner.invalidateInFlightRuns()
+
+        // Account B starts a new entry at generation G before Account A's async cleanup executes.
+        AnalysisFiles.setActiveOwner(ownerB)
+        if let rootB = AnalysisFiles.activeDirectory { createdRoots.append(rootB) }
+        runner.start(entryId: "entry-account-b", videoPath: "/nonexistent-b.mp4", keypoints: sampleKeypoints())
+        let accountBStateBeforeCleanup = runner.state(for: "entry-account-b")
+        XCTAssertNotEqual(accountBStateBeforeCleanup, .idle)
+
+        // Account A's delayed main-actor cleanup runs for generation G.
+        runner.clearStatesBefore(generation: gen)
+
+        // Account A's entry (< G) must be cleared from every collection.
+        XCTAssertEqual(runner.state(for: "entry-account-a"), .idle)
+        XCTAssertNil(runner.states["entry-account-a"])
+        XCTAssertFalse(runner.settledRuns.contains("entry-account-a"))
+        XCTAssertNil(runner.deviceRuns["entry-account-a"])
+
+        // Account B's entry (>= G) must survive completely untouched.
+        XCTAssertEqual(runner.state(for: "entry-account-b"), accountBStateBeforeCleanup)
+        XCTAssertNotNil(runner.states["entry-account-b"])
+        if accountBStateBeforeCleanup.hasSettled {
+            XCTAssertTrue(runner.settledRuns.contains("entry-account-b"))
+        } else {
+            XCTAssertTrue(runner.isRunning)
+        }
+        XCTAssertNotNil(runner.deviceRuns["entry-account-b"])
+
+        // A later cleanup at generation > G clears Account B's entry too.
+        let nextGen = runner.invalidateInFlightRuns()
+        runner.clearStatesBefore(generation: nextGen)
+        XCTAssertEqual(runner.state(for: "entry-account-b"), .idle)
+        XCTAssertNil(runner.states["entry-account-b"])
+        XCTAssertFalse(runner.settledRuns.contains("entry-account-b"))
+        XCTAssertNil(runner.deviceRuns["entry-account-b"])
+        XCTAssertFalse(runner.isRunning)
+    }
+}

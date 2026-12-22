@@ -7,7 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.ui.icons.ShuttlIcons
+import com.badmintontracker.android.ui.icons.VolleyaIcons
 import com.badmintontracker.shared.prefs.ThemeMode
 
 /**
@@ -28,8 +28,8 @@ fun ThemeToggleButton(
     modifier:           Modifier = Modifier,
 ) {
     val icon = when (mode) {
-        ThemeMode.LIGHT -> ShuttlIcons.Moon
-        ThemeMode.DARK  -> ShuttlIcons.Sun
+        ThemeMode.LIGHT -> VolleyaIcons.Moon
+        ThemeMode.DARK  -> VolleyaIcons.Sun
     }
     IconButton(onClick = onToggle, modifier = modifier) {
         Icon(

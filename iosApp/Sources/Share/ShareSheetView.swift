@@ -13,90 +13,86 @@ struct ShareSheetView: View {
     @State private var pendingRevoke: MatchShare? = nil
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 16) {
+            if Courtside.enabled {
+                CourtsideHeading(title: "Share match", icon: "square.and.arrow.up")
+            } else {
                 Text("Share match")
-                    .shuttlType(ShuttlType.headlineMedium)
-                    .foregroundStyle(Shuttl.textHeading)
+                    .volleyaType(VolleyaType.headlineMedium)
+                    .foregroundStyle(Volleya.textHeading)
                     .accessibilityAddTraits(.isHeader)
-                ShuttlTextField("Email", text: $email)
-                    .keyboardType(.emailAddress)
-                    .textContentType(.emailAddress)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .onSubmit {
-                        if !isBusy && !email.trimmingCharacters(in: .whitespaces).isEmpty {
-                            share()
-                        }
+            }
+            VolleyaTextField("Email", text: $email)
+                .keyboardType(.emailAddress)
+                .textContentType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .onSubmit {
+                    if !isBusy && !email.trimmingCharacters(in: .whitespaces).isEmpty {
+                        share()
                     }
-                    .onChange(of: email) { _, _ in
-                        if error != nil { error = nil }
-                    }
-                if let error {
-                    ErrorBanner(message: error)
                 }
-                HStack {
-                    Spacer()
-                    Button("Share") { share() }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .frame(maxWidth: 120)
-                        .disabled(isBusy || email.trimmingCharacters(in: .whitespaces).isEmpty)
+                .onChange(of: email) { _, _ in
+                    if error != nil { error = nil }
                 }
-                Divider().overlay(Shuttl.border)
-                Shuttl.sectionLabel("People with access")
-                if isLoading {
-                    ProgressView()
-                        .tint(Shuttl.accent)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                } else if let loadError, recipients.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ErrorBanner(message: loadError)
-                        Button("Retry") {
-                            Task { await refresh(showLoading: true) }
-                        }
-                        .buttonStyle(CompactPillButtonStyle(secondary: true, fullTarget: true))
+            if let error {
+                ErrorBanner(message: error)
+            }
+            Button("Share") { share() }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(isBusy || email.trimmingCharacters(in: .whitespaces).isEmpty)
+            Divider().overlay(Volleya.border)
+            Volleya.sectionLabel("People with access")
+            if isLoading {
+                ProgressView()
+                    .tint(Volleya.accent)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            } else if let loadError, recipients.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    ErrorBanner(message: loadError)
+                    Button("Retry") {
+                        Task { await refresh(showLoading: true) }
                     }
-                } else if recipients.isEmpty {
-                    Text("No one yet.")
-                        .shuttlType(ShuttlType.bodyMedium)
-                        .foregroundStyle(Shuttl.textSecondary)
-                } else {
-                    if let loadError {
-                        ErrorBanner(message: loadError)
-                    }
-                    ForEach(recipients, id: \.sharedWithUserId) { r in
-                        HStack(spacing: 8) {
-                            Text(r.email ?? "Unknown user")
-                                .shuttlType(ShuttlType.bodyMedium)
-                                .foregroundStyle(Shuttl.text)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Button {
-                                pendingRevoke = r
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .shuttlType(ShuttlType.labelMedium)
-                                    .foregroundStyle(Shuttl.textSecondary)
-                                    .frame(width: ShuttlTarget.minimum, height: ShuttlTarget.minimum)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.borderless)
-                            .disabled(isBusy)
-                            .accessibilityLabel(r.email.map { "Remove \($0)" } ?? "Remove access")
+                    .buttonStyle(CompactPillButtonStyle(secondary: true, fullTarget: true))
+                }
+            } else if recipients.isEmpty {
+                Text("No one yet.")
+                    .volleyaType(VolleyaType.bodyMedium)
+                    .foregroundStyle(Volleya.textSecondary)
+            } else {
+                if let loadError {
+                    ErrorBanner(message: loadError)
+                }
+                ForEach(recipients, id: \.sharedWithUserId) { r in
+                    HStack(spacing: 8) {
+                        Text(r.email ?? "Unknown user")
+                            .volleyaType(VolleyaType.bodyMedium)
+                            .foregroundStyle(Volleya.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button {
+                            pendingRevoke = r
+                        } label: {
+                            Image(systemName: "xmark")
+                                .volleyaType(VolleyaType.labelMedium)
+                                .foregroundStyle(Volleya.textSecondary)
+                                .frame(width: VolleyaTarget.minimum, height: VolleyaTarget.minimum)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.borderless)
+                        .disabled(isBusy)
+                        .accessibilityLabel(r.email.map { "Remove \($0)" } ?? "Remove access")
                     }
                 }
             }
-            .padding(.horizontal, ShuttlGutter.page)
-            .padding(.top, 24)
-            .padding(.bottom, 16)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollDismissesKeyboard(.interactively)
-        .presentationDetents([.medium, .large])
+        .padding(.horizontal, VolleyaGutter.page)
+        .padding(.top, 24)
+        .padding(.bottom, 16)
+        .sizedToContentSheet(defaultHeight: 280, expandable: true)
         .presentationDragIndicator(.visible)
-        .presentationBackground(Shuttl.bgSecondary)
+        .presentationBackground(Volleya.bgSecondary)
         .task { await refresh(showLoading: true) }
         .alert(
             "Remove access?",

@@ -74,7 +74,7 @@ final class MatchListBridgingTests: XCTestCase {
         XCTAssertEqual(item.delete, .videoMatch)
         XCTAssertTrue(item.canRemoveFromPhone)
         XCTAssertEqual(item.action, .none)
-        XCTAssertEqual(item.accessibilityStatus, "On this phone and in the cloud. Rallies, heatmap, skeleton.")
+        XCTAssertEqual(item.accessibilityStatus, "On this phone and in the cloud. Rally clips, heatmap, skeleton.")
     }
 
     func testFiltersAndCountsCrossTheBridge() {
@@ -103,8 +103,8 @@ final class MatchListBridgingTests: XCTestCase {
         ))
         let byKey = Dictionary(uniqueKeysWithValues: list.mine.map { ($0.key, $0) })
         XCTAssertEqual(byKey["video-v1"]?.noteCount, 4)
-        XCTAssertEqual(byKey["video-v2"]?.rallyCount, 2)
-        XCTAssertEqual(byKey["video-e3"]?.rallyCount, 5)
+        XCTAssertEqual(byKey["video-v2"]?.clipCount, 2)
+        XCTAssertEqual(byKey["video-e3"]?.clipCount, 5)
 
         let keys = { (sort: MatchListSort) in MatchListSortKt.sortMatches(items: list.mine, sort: sort).map(\.key) }
         XCTAssertEqual(keys(.mostRallies), ["video-e3", "video-v2", "video-v1"])
@@ -112,7 +112,7 @@ final class MatchListBridgingTests: XCTestCase {
         XCTAssertEqual(MatchListSortKt.effectiveSort(chosen: .mostNotes, mineCount: 5), .newest)
         XCTAssertEqual(MatchListSortKt.effectiveSort(chosen: .mostNotes, mineCount: 6), .mostNotes)
         XCTAssertEqual(MatchListSort.allCases.map { MatchListCopy.shared.sortLabel(sort: $0) },
-                       ["Newest", "Oldest", "Most rallies", "Most notes"])
+                       ["Newest", "Oldest", "Most clips", "Most notes"])
     }
 
     func testARunningDeviceRunRaisesTheRowAndHoldsItsFile() {
@@ -150,7 +150,7 @@ final class MatchListBridgingTests: XCTestCase {
 
     func testAPausedRunSaysWhatTheOldRowSaid() {
         let run = LocalVideoStatus.deviceRun(for: .paused(.cutting(done: 1, total: 4)))
-        XCTAssertEqual(run, DeviceRun(kind: .paused, phase: .cutting, message: "Paused - keep Shuttl open"))
+        XCTAssertEqual(run, DeviceRun(kind: .paused, phase: .cutting, message: "Paused - keep Volleya open"))
         // One wording for every list, not a second copy of it: the shared
         // builder's own status line reads this same constant.
         XCTAssertEqual(run?.message, LocalVideoStatus.pausedText)

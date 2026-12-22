@@ -294,7 +294,7 @@ fields: "Match name", single line, 60 cap, live `n/60` counter, mirroring the
 web field; and "Description", multi line, 500 cap, same counter treatment. The
 dismiss action reads "Skip" when auto opened and "Cancel" when reached from the
 menu. Save normalizes, then calls `setDetails`. Android reuses
-`ShuttlOutlinedTextField` and `FieldLabel`; iOS follows the existing
+`VolleyaOutlinedTextField` and `FieldLabel`; iOS follows the existing
 `LabelsView` sheet.
 
 **The row menu.** "Edit details" sits above "Remove from app". The menu renders

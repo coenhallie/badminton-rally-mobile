@@ -26,7 +26,7 @@ object PlayerInviteCopy {
     const val ACCESS_REMOVE_CONFIRM = "Remove"
     const val ACCESS_CANCEL = "Cancel"
 
-    fun inviteCardHeading(playerName: String): String = "Invite $playerName to Shuttl"
+    fun inviteCardHeading(playerName: String): String = "Invite $playerName to Volleya"
     fun inviteCardBody(playerName: String): String =
         "Share a one-time code so $playerName can view their matches, analysis, and log drills."
     fun inviteButton(playerName: String): String = "Invite $playerName"
@@ -37,17 +37,17 @@ object PlayerInviteCopy {
     // Coach Invite bottom sheet
     fun inviteSheetTitle(playerName: String): String = "Invite $playerName"
     fun inviteSheetSubtitle(playerName: String): String =
-        "Have $playerName open Shuttl and enter or scan this code."
+        "Have $playerName open Volleya and enter or scan this code."
     const val TAP_TO_COPY = "Tap to copy"
     const val CODE_COPIED = "Invite code copied."
     const val SHARE_INVITE = "Share invite"
     const val GENERATE_NEW_CODE = "Generate new code"
-    const val SHARE_SUBJECT = "Your Shuttl invite"
+    const val SHARE_SUBJECT = "Your Volleya invite"
 
     fun shareInviteText(playerName: String, code: String): String {
         val formatted = formatInviteCode(code)
-        return "Hi $playerName, join me on Shuttl to view your matches, analysis, and drills.\n\n" +
-            "Open Shuttl, tap \"I have an invite code\", and enter:\n$formatted"
+        return "Hi $playerName, join me on Volleya to view your matches, analysis, and drills.\n\n" +
+            "Open Volleya, tap \"I have an invite code\", and enter:\n$formatted"
     }
 
     fun expiryCaption(expiresAt: Instant, nowEpochMs: Long): String {
@@ -88,9 +88,9 @@ object PlayerInviteCopy {
     const val JOIN_LINK_SUBMIT = "Sign in & link profile"
     const val JOIN_LINKING = "Linking profile…"
     const val JOIN_SWITCH_TO_SIGN_IN = "Already have an account? Sign in to link"
-    const val JOIN_SWITCH_TO_CREATE = "New to Shuttl? Create an account instead"
+    const val JOIN_SWITCH_TO_CREATE = "New to Volleya? Create an account instead"
     const val JOIN_QR_UNAVAILABLE = "QR scanning isn't available on this device. Enter the code manually."
-    const val JOIN_QR_INVALID = "That QR code isn't a Shuttl invite."
+    const val JOIN_QR_INVALID = "That QR code isn't a Volleya invite."
 
     fun invitedBy(coachEmail: String): String =
         if (coachEmail.isBlank()) "Invited by your coach" else "Invited by $coachEmail"
@@ -105,8 +105,12 @@ object PlayerInviteCopy {
     const val UNLINKED_BODY = "Ask your coach for an invite code to view your matches, analysis, and drills."
     const val UNLINKED_CTA = "Enter invite code"
     const val ANALYSIS_DOWNLOADING = "Downloading analysis…"
+    const val ANALYSIS_UNAVAILABLE = "No analysis is available for this video yet."
+    const val ANALYSIS_STORAGE_FAILED = "Couldn’t save the analysis. Check available storage and try again."
     const val ANALYSIS_DOWNLOAD_FAILED = "Couldn't download analysis. Check your connection and try again."
     const val ANALYSIS_RETRY = "Retry"
+    const val REFRESH_REPLAY = "Refresh cloud replay"
+    const val NO_REPLAY_TIMING = "This cloud replay has no rally timing yet."
 
     fun coachedBy(coachEmail: String): String =
         if (coachEmail.isBlank()) "Coached profile" else "Coach · $coachEmail"
@@ -122,7 +126,7 @@ object PlayerInviteCopy {
         InviteErrorKind.CANNOT_INVITE_SELF -> "You can't redeem your own coach invite."
         InviteErrorKind.RATE_LIMITED -> "Too many attempts. Wait a few minutes and try again."
         InviteErrorKind.NOT_OWNER -> "Only the coach who owns this player can manage invites."
-        InviteErrorKind.NETWORK -> "Couldn't reach Shuttl. Check your connection and try again."
+        InviteErrorKind.NETWORK -> "Couldn't reach Volleya. Check your connection and try again."
         InviteErrorKind.UNKNOWN -> "Something went wrong. Please try again."
     }
 }

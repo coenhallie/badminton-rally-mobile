@@ -97,6 +97,14 @@ kotlin {
     }
 }
 
+tasks.register<JavaExec>("rallyPredictions") {
+    group = "verification"
+    description = "Export the mobile rally estimates from a local pose capture for blinded review."
+    val main = kotlin.jvm().compilations.getByName("main")
+    classpath = main.output.allOutputs + main.runtimeDependencyFiles
+    mainClass.set("com.badmintontracker.shared.local.RallyPredictions")
+}
+
 android {
     namespace = "com.badmintontracker.shared"
     // 36, matching androidApp. Not a nicety: supabase-auth pulls

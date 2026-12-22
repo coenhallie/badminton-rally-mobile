@@ -3,6 +3,7 @@ package com.badmintontracker.shared.matchpage
 import com.badmintontracker.shared.matchlist.MatchAnalysis
 import com.badmintontracker.shared.matchlist.MatchList
 import com.badmintontracker.shared.matchlist.MatchListItem
+import com.badmintontracker.shared.util.videoJoinKey
 
 /**
  * The parts of one match page, in the order the toggle row draws them.
@@ -40,14 +41,12 @@ fun matchPageSections(item: MatchListItem): List<MatchPageSection> = buildList {
 }
 
 /**
- * Points before rallies before analysis before the raw recording: a scored
- * match opens where it always has, a filmed one on its rallies rather than the
- * whole video, and a video just imported on the Match section, which is where
- * its Analyze button is. The draw order ([MatchPageSection.entries]) is not the
- * opening order, which is why this list exists.
+ * Open analysed matches in Analysis so Replay can be shown first. Otherwise
+ * prefer the score, then rally clips, then the full recording. This order is
+ * independent of the display order in [MatchPageSection.entries].
  */
 private val OPENING_ORDER = listOf(
-    MatchPageSection.POINTS, MatchPageSection.RALLIES, MatchPageSection.ANALYSIS, MatchPageSection.MATCH,
+    MatchPageSection.ANALYSIS, MatchPageSection.POINTS, MatchPageSection.RALLIES, MatchPageSection.MATCH,
 )
 
 /** The section a page opens on, or null for a page with none (a match that is gone). */
@@ -67,10 +66,7 @@ fun shownSection(chosen: MatchPageSection?, sections: List<MatchPageSection>): M
  * Where a finished run's View takes the coach: the analysis it produced, or
  * the page's default when the run cut rallies but kept no track.
  */
-fun sectionAfterRun(item: MatchListItem): MatchPageSection? {
-    val sections = matchPageSections(item)
-    return if (MatchPageSection.ANALYSIS in sections) MatchPageSection.ANALYSIS else defaultSection(sections)
-}
+fun sectionAfterRun(item: MatchListItem): MatchPageSection? = defaultSection(matchPageSections(item))
 
 /**
  * Whether a match page draws the status banner above its sections: the row's
@@ -117,7 +113,8 @@ fun MatchList.matchPageItem(scoreLogId: String?, videoId: String?, entryId: Stri
     val all = mine + coached + shared
     if (scoreLogId != null) all.firstOrNull { it.scoreLogId == scoreLogId }?.let { return it }
     for (id in listOfNotNull(videoId, entryId)) {
-        all.firstOrNull { it.videoId == id || it.entryId == id }?.let { return it }
+        val key = id.videoJoinKey()
+        all.firstOrNull { it.videoId?.videoJoinKey() == key || it.entryId?.videoJoinKey() == key }?.let { return it }
     }
     return null
 }

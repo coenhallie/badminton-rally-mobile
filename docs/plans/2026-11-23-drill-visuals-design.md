@@ -13,7 +13,7 @@ When a coach or player expands a suggested exercise on the **Drills** panel, sho
 
 ### Goals
 - Define all 13 exercises' visuals once in `:shared` (`ExerciseVisuals.kt`): half-court paths + articulated pose keyframes + pure interpolation helpers.
-- Render natively on Android Compose `Canvas` and iOS SwiftUI `Canvas` using Shuttl's Light/Dark design tokens (`ShuttlTheme` / `Shuttl`) with zero new dependencies and zero image assets.
+- Render natively on Android Compose `Canvas` and iOS SwiftUI `Canvas` using Volleya's Light/Dark design tokens (`VolleyaTheme` / `Volleya`) with zero new dependencies and zero image assets.
 - Mirror poses and asymmetric drills automatically when the player profile's `racketArm` is `LEFT`.
 - Respect system Reduce Motion (show a clean static key pose and step through keyframes on tap when Reduce Motion is enabled) and animate **only while a card is expanded**.
 
@@ -26,7 +26,7 @@ When a coach or player expands a suggested exercise on the **Drills** panel, sho
 
 ## 2. Approaches Considered
 
-- **Option A: Shared Kotlin keyframes + native Compose/SwiftUI Canvas *(Chosen)*** - 100% offline, ~5 KB code, automatic Light/Dark & left-hand mirroring, matches Shuttl's `CourtCard` and `SkeletonOverlay` visual language, zero new deps.
+- **Option A: Shared Kotlin keyframes + native Compose/SwiftUI Canvas *(Chosen)*** - 100% offline, ~5 KB code, automatic Light/Dark & left-hand mirroring, matches Volleya's `CourtCard` and `SkeletonOverlay` visual language, zero new deps.
 - **Option B: Custom 2-frame vector/PNG illustrations *(Rejected for now)*** - clearer foot/grip detail, but requires authoring/QA across 13 dual-theme illustrations and doesn't animate multi-corner footwork.
 - **Option C: Lottie/Rive or short MP4 videos *(Rejected for now)*** - adds SDK dependencies or 10-20 MB of filmed clips before the drill catalog is finalized.
 
@@ -79,7 +79,7 @@ When a coach or player expands a suggested exercise on the **Drills** panel, sho
 ### Platform Views (`ExerciseVisualView.kt` / `ExerciseVisualView.swift`)
 - Rendered inside `ExerciseCard`'s `if (expanded)` block right above `Setup`, receiving `exerciseId` and `racketArm: RacketArm?`.
 - Android: `rememberInfiniteTransition` driving `phase01` (`0f..1f`) when expanded and animations are enabled; tap toggles pause / steps keyframes under Reduce Motion.
-- iOS: `TimelineView(.animation(paused: reduceMotion))` driving `phase01` cleanly with zero timer leaks; tapping steps keyframes when Reduce Motion is enabled. No `.font(` calls (uses `.shuttlType(...)`).
+- iOS: `TimelineView(.animation(paused: reduceMotion))` driving `phase01` cleanly with zero timer leaks; tapping steps keyframes when Reduce Motion is enabled. No `.font(` calls (uses `.volleyaType(...)`).
 
 ---
 

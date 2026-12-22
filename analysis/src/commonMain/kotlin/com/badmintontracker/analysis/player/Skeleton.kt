@@ -43,6 +43,6 @@ object Skeleton {
         edge: Pair<Int, Int>,
         minConfidence: Float = NearPlayerSelector.MIN_KEYPOINT_CONFIDENCE,
     ): Boolean =
-        edge.first < confidence.size && edge.second < confidence.size &&
+        edge.first in confidence.indices && edge.second in confidence.indices &&
             confidence[edge.first] >= minConfidence && confidence[edge.second] >= minConfidence
 }

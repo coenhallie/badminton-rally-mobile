@@ -96,15 +96,14 @@ enum MatchGrouping {
     }
 }
 
-private let matchDateFormatter: DateFormatter = {
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.dateFormat = "MMM d, yyyy"   // "Jan 5, 2026" — matches Android formatDate
-    return f
-}()
-
 func formatMatchDate(millis: Int64) -> String {
-    matchDateFormatter.string(from: Date(timeIntervalSince1970: Double(millis) / 1000))
+    let style = Date.FormatStyle(
+        date: .abbreviated,
+        time: .omitted,
+        locale: Locale(identifier: "en_US_POSIX"),
+        timeZone: .current
+    )
+    return Date(timeIntervalSince1970: Double(millis) / 1000).formatted(style)
 }
 
 /// Label for a single rally row. Every clip of a match carries the match name,

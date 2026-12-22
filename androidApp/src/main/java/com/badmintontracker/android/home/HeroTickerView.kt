@@ -23,8 +23,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.ui.theme.ShuttlTheme
-import com.badmintontracker.android.ui.theme.ShuttlTypeExtras
+import com.badmintontracker.android.ui.theme.VolleyaTheme
+import com.badmintontracker.android.ui.theme.VolleyaTypeExtras
 import com.badmintontracker.shared.home.HeroTicker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -42,7 +42,7 @@ import kotlinx.coroutines.isActive
  * sized to the tallest phrase, and the same Reduce Motion rule (the first
  * phrase only, and only its height reserved).
  *
- * The second line is [ShuttlTheme.extended.textMuted], which is the only
+ * The second line is [VolleyaTheme.extended.textMuted], which is the only
  * place that token is allowed: it clears the 3:1 large-text threshold at this
  * size but not the 4.5:1 body threshold, and it is only legible on `bg`.
  */
@@ -109,7 +109,7 @@ fun HeroTickerView(
     ) {
         Text(
             text = HeroTicker.leadLine,
-            style = ShuttlTypeExtras.display,
+            style = VolleyaTypeExtras.display,
             color = MaterialTheme.colorScheme.onBackground,
         )
         // Sized to the tallest phrase, not the current one: some phrases wrap
@@ -125,14 +125,14 @@ fun HeroTickerView(
             (if (reduceMotion) HeroTicker.phrases.take(1) else HeroTicker.phrases).forEach { phrase ->
                 Text(
                     text = phrase,
-                    style = ShuttlTypeExtras.display,
+                    style = VolleyaTypeExtras.display,
                     modifier = Modifier.alpha(0f).clearAndSetSemantics {},
                 )
             }
             Text(
                 text = HeroTicker.phrases[index],
-                style = ShuttlTypeExtras.display,
-                color = ShuttlTheme.extended.textMuted,
+                style = VolleyaTypeExtras.display,
+                color = VolleyaTheme.extended.textMuted,
                 modifier = Modifier.graphicsLayer {
                     alpha = phraseAlpha
                     translationY = phraseOffset.toPx()

@@ -1503,7 +1503,7 @@ Expected: PASS, 4 tests.
 `LabelsScreen.kt`: a `Scaffold` with a `TopAppBar` titled `"LABELS"` in `MaterialTheme.typography.labelSmall.copy(fontSize = 14.sp)` to match `ClipListScreen`, a back `IconButton`, and a `LazyColumn` of rows. Each row is a `SwipeToRemoveRow` wrapping a `Column`:
 
 - Collapsed: a `Row` with a 12.dp circle in the label's background colour, 12.dp spacing, the name in `bodyLarge`, and `Modifier.clickable { vm.expand(label.id) }.padding(horizontal = 24.dp, vertical = 14.dp)`.
-- Expanded: adds a `ShuttlOutlinedTextField` bound to a local `remember(label.id) { mutableStateOf(label.name) }`, committing through `vm.rename` on focus loss or the Done action, and a `FlowRow` over `vm.palette` of ten 28.dp swatch circles calling `vm.recolor`, the selected one drawn with a 2.dp border in `MaterialTheme.colorScheme.onSurface`.
+- Expanded: adds a `VolleyaOutlinedTextField` bound to a local `remember(label.id) { mutableStateOf(label.name) }`, committing through `vm.rename` on focus loss or the Done action, and a `FlowRow` over `vm.palette` of ten 28.dp swatch circles calling `vm.recolor`, the selected one drawn with a 2.dp border in `MaterialTheme.colorScheme.onSurface`.
 
 Below the list, a single `TextButton` reading `"New label"`, which expands into the same inline name field with no swatch row, calling `vm.create`.
 
@@ -1685,10 +1685,10 @@ struct LabelBadge: View {
 
     private var swatch: LabelColor? { LabelColor.companion.from(key: colorKey) }
     private var container: Color {
-        swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Shuttl.bgTertiary
+        swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Volleya.bgTertiary
     }
     private var onContainer: Color {
-        swatch.map { Color(rgb: UInt32($0.foreground & 0xFFFFFF)) } ?? Shuttl.text
+        swatch.map { Color(rgb: UInt32($0.foreground & 0xFFFFFF)) } ?? Volleya.text
     }
 
     var body: some View {
@@ -1734,8 +1734,8 @@ struct AddAnnotationSheet: View {
                         .font(.footnote)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(Capsule().fill(Shuttl.bgTertiary))
-                        .foregroundStyle(Shuttl.text)
+                        .background(Capsule().fill(Volleya.bgTertiary))
+                        .foregroundStyle(Volleya.text)
                 }
             }
             if creating {
@@ -1747,7 +1747,7 @@ struct AddAnnotationSheet: View {
                         creating = false
                     }
                     .padding(12)
-                    .background(Shuttl.bgInput)
+                    .background(Volleya.bgInput)
             }
 ```
 
@@ -1870,7 +1870,7 @@ enum LabelsLogic {
 `LabelsView.swift`: a `List` of rows in a `NavigationStack` destination, titled `"Labels"`.
 
 - Collapsed row: an `HStack` with a 12pt `Circle` filled from `LabelColor.companion.from(key:)`, 12pt spacing, the name, and `.contentShape(Rectangle()).onTapGesture { model.expand(label.id) }`.
-- Expanded row: adds a `TextField` seeded from the name, committing through `model.rename(_:to:)` on submit, and a `LazyVGrid` over `LabelColor.companion.PALETTE` of ten 28pt swatch circles calling `model.recolor(_:to:)`, the selected one carrying a 2pt `Shuttl.text` stroke.
+- Expanded row: adds a `TextField` seeded from the name, committing through `model.rename(_:to:)` on submit, and a `LazyVGrid` over `LabelColor.companion.PALETTE` of ten 28pt swatch circles calling `model.recolor(_:to:)`, the selected one carrying a 2pt `Volleya.text` stroke.
 - `.swipeActions(edge: .trailing, allowsFullSwipe: true)` with a destructive `Button("Delete")` that sets a `@State private var pendingDelete: AnnotationLabel?`, driving a `.confirmationDialog` titled `"Delete label?"` with the message `"\"\(name)\" leaves the picker. Notes already tagged with it keep their badge."`.
 - A trailing `Section` with a `Button("New label")` that reveals the same inline name field, with no swatch row, calling `model.create(_:)`.
 

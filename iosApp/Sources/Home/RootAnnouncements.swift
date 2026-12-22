@@ -16,7 +16,7 @@ import Shared
 ///
 /// The message ends by its own time or action, or when the coach leaves the
 /// list screens (`listsLeft`), which HomeView reads off its path rather than
-/// off a screen disappearing: see `View.shuttlToast(_:bottomInset:endsWhenScreenGoes:)`.
+/// off a screen disappearing: see `View.volleyaToast(_:bottomInset:endsWhenScreenGoes:)`.
 struct RootToasts {
     /// The message on screen, drawn by whichever list screen is in front.
     private(set) var showing: ToastMessage? = nil

@@ -50,37 +50,44 @@ struct NewMatchView: View {
         let setOptions = MatchSets.allCases
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                ShuttlTextField("Match name", text: typedTitle, maxLength: Int(ScoreLogKt.MAX_MATCH_TITLE))
+                VolleyaTextField("Match name", text: typedTitle, maxLength: Int(ScoreLogKt.MAX_MATCH_TITLE))
                     .submitLabel(.done)
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Shuttl.sectionLabel("Points")
-                        .accessibilityHidden(true)
-                    ShuttlPillTabs(
-                        labels: pointOptions.map { "\($0.pointsToWin)" },
-                        selectedIndex: pointOptions.firstIndex(of: points) ?? 0,
-                        onSelect: { points = pointOptions[$0] },
-                        accessibilityLabel: "Points"
-                    )
-                }
+                VStack(alignment: .leading, spacing: 16) {
+                    if Courtside.enabled {
+                        CourtsideHeading(title: "Match format", icon: "number", tint: Courtside.violet)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Volleya.sectionLabel("Points")
+                            .accessibilityHidden(true)
+                        VolleyaPillTabs(
+                            labels: pointOptions.map { "\($0.pointsToWin)" },
+                            selectedIndex: pointOptions.firstIndex(of: points) ?? 0,
+                            onSelect: { points = pointOptions[$0] },
+                            accessibilityLabel: "Points"
+                        )
+                    }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Shuttl.sectionLabel("Sets")
-                        .accessibilityHidden(true)
-                    ShuttlPillTabs(
-                        labels: setOptions.map { "\($0.sets)" },
-                        selectedIndex: setOptions.firstIndex(of: sets) ?? 0,
-                        onSelect: { sets = setOptions[$0] },
-                        accessibilityLabel: "Sets"
-                    )
+                    VStack(alignment: .leading, spacing: 6) {
+                        Volleya.sectionLabel("Sets")
+                            .accessibilityHidden(true)
+                        VolleyaPillTabs(
+                            labels: setOptions.map { "\($0.sets)" },
+                            selectedIndex: setOptions.firstIndex(of: sets) ?? 0,
+                            onSelect: { sets = setOptions[$0] },
+                            accessibilityLabel: "Sets"
+                        )
+                    }
+
                 }
+                .courtsidePanel()
 
                 if titleEdited, let problem {
-                    // Shuttl.error rather than a literal red: it is the same
+                    // Volleya.error rather than a literal red: it is the same
                     // token Android reaches for (colorScheme.error) for this line.
                     Text(problem)
-                        .foregroundStyle(Shuttl.error)
-                        .shuttlType(ShuttlType.bodySmall)
+                        .foregroundStyle(Volleya.error)
+                        .volleyaType(VolleyaType.bodySmall)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -89,13 +96,13 @@ struct NewMatchView: View {
                     .disabled(problem != nil || isCreating)
                     .padding(.top, 8)
             }
-            .padding(.horizontal, ShuttlGutter.page)
+            .padding(.horizontal, VolleyaGutter.page)
             .padding(.top, 16)
             .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Shuttl.bg)
-        .shuttlNavigationBarBackground()
+        .background(Volleya.bg)
+        .volleyaNavigationBarBackground()
         .navigationTitle("New match")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -26,14 +26,14 @@ struct HomeEndPrompt: View {
         let copy = PlayersCopy.shared
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .shuttlType(ShuttlType.headlineMedium)
-                .foregroundStyle(Shuttl.textHeading)
+                .volleyaType(VolleyaType.headlineMedium)
+                .foregroundStyle(Volleya.textHeading)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             // Android's AlertDialog title-to-text gap.
             Text(copy.ATTACH_SUBTITLE)
-                .shuttlType(ShuttlType.bodyMedium)
-                .foregroundStyle(Shuttl.textSecondary)
+                .volleyaType(VolleyaType.bodyMedium)
+                .foregroundStyle(Volleya.textSecondary)
                 // Wraps, as the title does: the sheet is sized to its
                 // content, which otherwise held the line to one.
                 .fixedSize(horizontal: false, vertical: true)
@@ -49,13 +49,13 @@ struct HomeEndPrompt: View {
                 .buttonStyle(SecondaryPillButtonStyle())
                 .padding(.top, 12)
         }
-        .padding(.horizontal, ShuttlGutter.page)
+        .padding(.horizontal, VolleyaGutter.page)
         .padding(.top, 24)
         .padding(.bottom, 16)
         .sizedToContentSheet()
         .presentationDragIndicator(.visible)
         // See `PlayerNameSheet`: the sheets' usual fill is the pill track's.
-        .presentationBackground(Shuttl.bgDialog)
+        .presentationBackground(Volleya.bgDialog)
     }
 
     private func answer(_ nearSide: Side?) {

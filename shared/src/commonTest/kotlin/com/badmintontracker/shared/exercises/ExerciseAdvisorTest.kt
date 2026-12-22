@@ -55,6 +55,68 @@ class ExerciseAdvisorTest {
         speedDropFraction = speedDrop,
     )
 
+    private fun tracked(side: CourtSide, offset: (Int) -> Double): ExerciseReport {
+        val windows = List(4) { RallyWindow(it + 1, it * 2.0, it * 2.0 + 1.9) }
+        val y = if (side == CourtSide.NEAR) 10.0 else 3.4
+        val samples = List(80) { PlayerSample(it, Point(3.05 + offset(it), y)) }
+        return adviseExercisesForTrack(PlayerTrack(samples, 80, emptyMap()), 10.0, windows, side, null)
+    }
+
+    @Test
+    fun movement_summary_reports_centre_separately_and_mirrors_left_and_right() {
+        for (side in CourtSide.entries) {
+            val report = tracked(side) { when (it % 20) {
+                in 0..4 -> -0.8
+                in 5..14 -> 0.0
+                else -> 0.15
+            } }
+            val summary = report.summary.shouldNotBeNull()
+            summary.centrePercent shouldBe 75
+            summary.leftPercent shouldBe if (side == CourtSide.NEAR) 25 else 0
+            summary.rightPercent shouldBe if (side == CourtSide.FAR) 25 else 0
+        }
+    }
+
+    @Test
+    fun doubles_cannot_generate_a_single_player_summary_or_prescription() {
+        val profile = balancedProfile(behind = 2.5)
+        adviseExercises(profile, null, isDoubles = false).status shouldBe ExerciseReportStatus.SUGGESTIONS
+        val doubles = adviseExercises(profile, null, isDoubles = true)
+        doubles.summary.shouldBeNull()
+        doubles.suggestions.shouldBeEmpty()
+        doubles.message.shouldNotBeNull()
+        val windows = List(4) { RallyWindow(it + 1, it * 2.0, it * 2.0 + 1.9) }
+        val samples = List(80) { PlayerSample(it, Point(3.05, 11.18)) }
+        val report = adviseExercisesForTrack(PlayerTrack(samples, 80, emptyMap()), 10.0, windows,
+            CourtSide.NEAR, null, isDoubles = true)
+        report shouldBe doubles
+    }
+
+    @Test
+    fun centred_or_noisy_tracks_do_not_prescribe_lateral_drills() {
+        for (side in CourtSide.entries) {
+            tracked(side) { 0.0 }.status shouldBe ExerciseReportStatus.BALANCED
+            tracked(side) { if (it % 2 == 0) 0.08 else -0.08 }.status shouldBe ExerciseReportStatus.BALANCED
+            tracked(side) { 0.08 }.status shouldBe ExerciseReportStatus.BALANCED
+        }
+    }
+
+    @Test
+    fun sustained_bias_is_player_relative_on_both_ends() {
+        for (side in CourtSide.entries) {
+            val direction = if (side == CourtSide.NEAR) "right" else "left"
+            val report = tracked(side) { 0.7 }
+            report.suggestions.first().finding shouldBe FindingKind.LATERAL_BIAS
+            report.suggestions.first().evidence shouldContain direction
+        }
+    }
+
+    @Test
+    fun short_excursions_do_not_justify_an_offset_finding() {
+        val brief = balancedProfile(lateral = 0.5, left = 0.01, right = 0.06)
+        adviseExercises(brief, null).suggestions.shouldBeEmpty()
+    }
+
     @Test
     fun insufficient_data_gates() {
         val tooFew = adviseExercises(balancedProfile(countedRallies = 3, rallyCoverage = 0.90), null)

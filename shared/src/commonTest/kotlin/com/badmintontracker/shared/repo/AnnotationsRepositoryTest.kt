@@ -7,8 +7,13 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
+import io.ktor.http.headersOf
+import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.Instant
 import kotlin.test.Test
@@ -30,6 +35,36 @@ class AnnotationsRepositoryTest {
          "created_at":"2026-05-04T12:00:02Z"}
       ]
     """.trimIndent()
+
+    @Test
+    fun match_rollup_keeps_all_annotations_beyond_the_server_row_limit() = runTest {
+        val repo = AnnotationsRepositoryImpl(pagedAnnotations(total = 1001, pageSize = 1000))
+        val rows = repo.listForClips(listOf("c1")).getOrThrow()
+        rows.map { it.id }.distinct() shouldHaveSize 1001
+    }
+
+    @Test
+    fun clip_list_pages_even_when_server_returns_less_than_requested() = runTest {
+        val repo = AnnotationsRepositoryImpl(pagedAnnotations(total = 3, pageSize = 2))
+        repo.list("c1").map { it.id } shouldBe listOf("a0", "a1", "a2")
+    }
+
+    private fun pagedAnnotations(total: Int, pageSize: Int) = TestSupabase.client { request ->
+        val offset = request.url.parameters["offset"]?.toInt() ?: 0
+        val end = minOf(total, offset + pageSize)
+        val page = (offset until end).joinToString(",") { i ->
+            """{"id":"a$i","clip_id":"c1","timestamp_seconds":1,"body":"note",
+                "created_at":"2026-05-04T12:00:00Z"}"""
+        }
+        respond(
+            ByteReadChannel("[$page]"),
+            status = HttpStatusCode.OK,
+            headers = headersOf(
+                HttpHeaders.ContentType to listOf(ContentType.Application.Json.toString()),
+                HttpHeaders.ContentRange to listOf("$offset-${end - 1}/$total"),
+            ),
+        )
+    }
 
     @Test
     fun listForClips_filters_by_an_in_list() = runTest {

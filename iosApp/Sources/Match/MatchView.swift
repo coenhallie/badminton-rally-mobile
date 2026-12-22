@@ -20,17 +20,29 @@ struct MatchRoute: Hashable {
     /// The section to open on, from a finished run's View; nil opens the
     /// default.
     var section: MatchPageSection? = nil
+    var focusedPlayerId: String? = nil
+
+    /// Prefer analysis from a player history, with the normal match opening
+    /// order for a recording or score that has no tracking yet.
+    static func forPlayer(_ id: String, item: MatchListItem, section: MatchPageSection? = nil) -> Self {
+        let available = MatchPageSectionKt.matchPageSections(item: item)
+        let target = MatchPageSectionKt.shownSection(chosen: section ?? .analysis, sections: available)
+        return Self(
+            scoreLogId: item.scoreLogId, videoId: item.videoId, entryId: item.entryId,
+            section: target, focusedPlayerId: id == item.homePlayerId || id == item.awayPlayerId ? id : nil
+        )
+    }
 }
 
 /// The match page's vertical rhythm, androidApp's `MatchSectionGap` and
-/// `MatchRowInset`. The side margin is `ShuttlGutter.page`, the same 24pt for
+/// `MatchRowInset`. The side margin is `VolleyaGutter.page`, the same 24pt for
 /// every section.
 enum MatchPageLayout {
     /// Between the section row (or the bar, on a page with one section) and
     /// the first thing the section draws, the same for every section: each
     /// draws from its own top edge. 16 is what the Analysis section already
     /// had between its two pill rows.
-    static let sectionGap: CGFloat = 16
+    static let sectionGap: CGFloat = Courtside.enabled ? 10 : 16
     /// The top inset of a list section's first row (a rally row's, the Points
     /// header's, the label strip's), counted into `sectionGap` so a list's
     /// first line lands where the video card and the panel row do.
@@ -166,6 +178,7 @@ struct MatchView: View {
     /// empties during a refresh, and re-keying on that would snap a reader on
     /// Rallies back to Points mid-read.
     @State private var chosenSection: MatchPageSection?
+    @State private var review = MatchReview()
 
     init(
         rally: RallyApp,
@@ -363,24 +376,24 @@ struct MatchView: View {
         VStack(spacing: 0) {
             if let intakeError = intake.error {
                 ErrorBanner(message: intakeError)
-                    .padding(.horizontal, ShuttlGutter.page)
+                    .padding(.horizontal, VolleyaGutter.page)
                     .padding(.top, 8)
             }
             // Its own banner line, not the intake's: removing this match's video
             // is the one thing this page does that can fail on its own.
             if let removeError = matchModel.error {
                 ErrorBanner(message: removeError)
-                    .padding(.horizontal, ShuttlGutter.page)
+                    .padding(.horizontal, VolleyaGutter.page)
                     .padding(.top, 8)
             }
             Group {
                 if isMissing {
                     VStack {
                         Text(MatchPageCopy.shared.MISSING)
-                            .shuttlType(ShuttlType.bodyLarge)
-                            .foregroundStyle(Shuttl.textSecondary)
+                            .volleyaType(VolleyaType.bodyLarge)
+                            .foregroundStyle(Volleya.textSecondary)
                             .multilineTextAlignment(.center)
-                            .padding(.horizontal, ShuttlGutter.page)
+                            .padding(.horizontal, VolleyaGutter.page)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -400,18 +413,15 @@ struct MatchView: View {
                         // one: the row shows what is on screen, but a fallback
                         // (a section going) must not overwrite what the coach
                         // picked - see `chosenSection`.
-                        if sections.count > 1, let section {
-                            ShuttlPillTabs(
+                        if !Courtside.enabled, sections.count > 1, let section {
+                            VolleyaPillTabs(
                                 labels: sections.map(\.label),
                                 selectedIndex: sections.firstIndex(of: section) ?? 0,
                                 onSelect: { chosenSection = sections[$0] },
                                 accessibilityLabel: MatchPageCopy.shared.SECTIONS,
-                                // The secondary rows in the sections below
-                                // (Analysis's panels, Near and Far) draw no larger
-                                // than this row. See ShuttlPillTabs.
                                 setsCeiling: true
                             )
-                            .padding(.horizontal, ShuttlGutter.page)
+                            .padding(.horizontal, VolleyaGutter.page)
                             .padding(.top, 8)
                         }
                         sectionContent(ownedVideo: currentOwnedVideo)
@@ -437,8 +447,8 @@ struct MatchView: View {
         // The page's own background behind every section, the lists included,
         // so toggling between them never changes it, and on the bar, so a
         // section scrolled under it does not show through the title.
-        .background(Shuttl.bg)
-        .shuttlNavigationBarBackground()
+        .background(Volleya.bg)
+        .volleyaNavigationBarBackground()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent(ownedVideo: currentOwnedVideo) }
@@ -592,6 +602,10 @@ struct MatchView: View {
                     isImportingVideo = false
                     intake.error = "Couldn't import the video. Please try again."
                 },
+                onOversize: { message in
+                    isImportingVideo = false
+                    intake.error = message
+                },
                 onBeginImport: { isImportingVideo = true }
             )
         }
@@ -709,13 +723,18 @@ struct MatchView: View {
                     // hand; the players are followed, so a list still loading
                     // names them once it lands.
                     sideNames: CourtSideNamesKt.courtSideNames(item: item, players: matchModel.players),
+                    focusedPlayerId: route.focusedPlayerId,
+                    isDoubles: (matchModel.log?.format ?? metadata?.format ?? ownedVideo?.format)?.playersPerSide == 2,
+                    onLinkPlayer: editsDetails(ownedVideo: ownedVideo) ? { activeSheet = .details } : nil,
                     hasCloudPose: item.hasCloudPose,
                     onCloudPoseInstalled: { listModel.refreshStoredResults() },
                     currentUserId: rally.auth.currentUserId(),
                     otherPartyLabel: item.isOwned ? nil : "Coach",
                     isCoach: item.isOwned,
-                    onSyncDrills: { listModel.syncDrills() }
+                    onSyncDrills: { listModel.syncDrills() },
+                    review: review
                 )
+                .id(id)
             }
         case nil:
             EmptyView()
@@ -1001,12 +1020,46 @@ struct MatchView: View {
         .scrollContentBackground(.hidden)
     }
 
+    private func sectionLabel(_ section: MatchPageSection) -> String {
+        switch section {
+        case .match: "Full match"
+        case .rallies: "Rally clips"
+        default: section.label
+        }
+    }
+
     @ToolbarContentBuilder
     private func toolbarContent(ownedVideo: MatchSummary?) -> some ToolbarContent {
         let isOwned = isOwnedMatch(ownedVideo: ownedVideo)
         let isOwnedVideo = isOwned && ownedVideo != nil
         let canEditDetails = editsDetails(ownedVideo: ownedVideo)
         let canAnalyzeAgain = isOwned && item?.canAnalyzeAgain == true
+        if Courtside.enabled, let section, sections.count > 1 {
+            ToolbarItem(placement: .principal) {
+                CourtsideMenu(options: sections, selected: section, name: "Match section",
+                              identifier: "match.section", title: sectionLabel,
+                              select: { chosenSection = $0 }) {
+                    VStack(spacing: 1) {
+                        HStack(spacing: 6) {
+                            Text(sectionLabel(section))
+                                .volleyaType(VolleyaType.titleLarge)
+                                .foregroundStyle(Volleya.text)
+                            Image(systemName: "chevron.down")
+                                .volleyaFixedType(VolleyaType.labelSmall)
+                                .foregroundStyle(Courtside.accent)
+                                .layoutPriority(1)
+                        }
+                        Text(title)
+                            .volleyaType(VolleyaType.bodySmall)
+                            .foregroundStyle(Volleya.textSecondary)
+                    }
+                    .lineLimit(1)
+                    .frame(minHeight: 44)
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                }
+                .accessibilityHint(title)
+            }
+        }
         // The chrome indicator, on coach matches only. See `BackgroundWorkAction`.
         if isOwned {
             ToolbarItem(placement: .topBarTrailing) { BackgroundWorkAction() }
@@ -1110,20 +1163,20 @@ private struct StatusBanner: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(item.statusText ?? "")
-                .shuttlType(ShuttlType.bodyMedium)
-                .foregroundStyle(item.statusIsError ? Shuttl.error : Shuttl.textSecondary)
+                .volleyaType(VolleyaType.bodyMedium)
+                .foregroundStyle(item.statusIsError ? Volleya.error : Volleya.textSecondary)
                 .lineLimit(2)
             Spacer()
             if let label = MatchListCopy.shared.actionLabel(action: item.action) {
                 Button(action: onAction) {
                     Text(label)
-                        .shuttlType(ShuttlType.labelMedium)
-                        .foregroundStyle(Shuttl.onAccent)
+                        .volleyaType(VolleyaType.labelMedium)
+                        .foregroundStyle(Volleya.onAccent)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(Shuttl.accent)
+                        .background(Volleya.accent)
                         .clipShape(Capsule())
                 }
                 .buttonStyle(.borderless)
@@ -1139,7 +1192,7 @@ private struct StatusBanner: View {
             }
         }
         // The page's gutter, which every section below it keeps.
-        .padding(.horizontal, ShuttlGutter.page)
+        .padding(.horizontal, VolleyaGutter.page)
         .padding(.vertical, 12)
     }
 }
@@ -1164,8 +1217,8 @@ private struct RallySortRow: View {
                 }
             } label: {
                 Label(current, systemImage: "arrow.up.arrow.down")
-                    .shuttlType(ShuttlType.labelMedium)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.labelMedium)
+                    .foregroundStyle(Volleya.textSecondary)
                     .lineLimit(1)
                     // The platform's minimum touch target, the label centred
                     // in it: the reason this row's text sits a few points
@@ -1180,7 +1233,7 @@ private struct RallySortRow: View {
         // The page's gutter either side, no inset above or below: the touch
         // target is the row's height. No separator: it is a control over the
         // list, not one of its rows.
-        .listRowInsets(EdgeInsets(top: 0, leading: ShuttlGutter.page, bottom: 0, trailing: ShuttlGutter.page))
+        .listRowInsets(EdgeInsets(top: 0, leading: VolleyaGutter.page, bottom: 0, trailing: VolleyaGutter.page))
         .listRowSeparator(.hidden)
         .listSectionSeparator(.hidden, edges: .top)
         .listRowBackground(Color.clear)

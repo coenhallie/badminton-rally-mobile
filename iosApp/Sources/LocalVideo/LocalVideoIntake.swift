@@ -13,7 +13,7 @@ struct MatchTarget {
 }
 
 /// Mirrors Android's VideoIntake.addEntryFromUri: copy into the store, extract
-/// metadata, enforce the 1 GB cap, persist a LOCAL-stage entry.
+/// metadata, enforce the shared size cap (`LocalVideoLimits`), persist a LOCAL-stage entry.
 @MainActor @Observable
 final class LocalVideoIntake {
     let rally: RallyApp
@@ -28,7 +28,7 @@ final class LocalVideoIntake {
 
     /// tempURL: file handed over by the picker/camera (consumed by this call).
     /// suggestedName: picker-provided name; recordings pass nil and get the
-    /// shuttl_<epochMillis>.mp4 pattern. isRecording additionally saves to Photos.
+    /// volleya_<epochMillis>.mp4 pattern. isRecording additionally saves to Photos.
     /// forMatch: the score log this pick is for, or nil for a video-first import.
     /// forPlayer: the player it is for (their page's Add match), or nil from
     /// anywhere else; see `newEntry`.
@@ -52,7 +52,7 @@ final class LocalVideoIntake {
         }
 
         let epochMs = Int64(Date().timeIntervalSince1970 * 1000)
-        let displayName = suggestedName ?? "shuttl_\(epochMs).mp4"
+        let displayName = suggestedName ?? "volleya_\(epochMs).mp4"
 
         if isRecording {
             await saveToPhotos(tempURL) // best-effort; in-app copy is authoritative
@@ -133,7 +133,12 @@ final class LocalVideoIntake {
             .appendingPathComponent("photos-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: photosCopy) }
         let copied = await Task.detached(priority: .userInitiated) {
-            (try? FileManager.default.copyItem(at: url, to: photosCopy)) != nil
+            guard (try? FileManager.default.copyItem(at: url, to: photosCopy)) != nil else { return false }
+            try? FileManager.default.setAttributes(
+                [.protectionKey: FileProtectionType.completeUnlessOpen],
+                ofItemAtPath: photosCopy.path
+            )
+            return true
         }.value
         guard copied else { return }
         try? await PHPhotoLibrary.shared().performChanges {

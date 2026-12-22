@@ -2,7 +2,6 @@ package com.badmintontracker.android.clipdetail
 
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -28,12 +28,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.badmintontracker.android.ui.components.CourtsideGlyph
 import com.badmintontracker.android.ui.components.FieldLabel
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.components.LARGE_FONT_SCALE
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
 import com.badmintontracker.shared.prefs.PlaybackOptions
 
 /**
@@ -54,6 +59,7 @@ fun PlaybackSettingsSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val largeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -66,12 +72,28 @@ fun PlaybackSettingsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = VolleyaSpacing.page)
                 .padding(bottom = 24.dp)
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Playback", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 4.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!largeFont) {
+                    CourtsideGlyph(icon = VolleyaIcons.Sliders)
+                }
+                Text(
+                    text = "Playback",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
 
             FieldLabel("Speed")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
@@ -99,8 +121,9 @@ fun PlaybackSettingsSheet(
 }
 
 /**
- * ShuttlChip styling inside a 48dp minimum touch target, so compact option pills
- * remain easy to tap without inflating their visual height.
+ * Courtside option pill inside a 48dp minimum touch target: lime fill when
+ * selected, raised (`surfaceContainer`) fill when unselected so pills stand
+ * clear of the `surfaceVariant` sheet.
  */
 @Composable
 private fun SettingsOptionChip(
@@ -108,10 +131,9 @@ private fun SettingsOptionChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(ShuttlRadius.pill)
-    val container = if (selected) MaterialTheme.colorScheme.onBackground else ShuttlTheme.extended.bgTertiary
-    val content = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface
-    val border = if (selected) Color.Transparent else MaterialTheme.colorScheme.outline
+    val shape = RoundedCornerShape(VolleyaRadius.pill)
+    val container = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer
+    val content = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
@@ -133,7 +155,6 @@ private fun SettingsOptionChip(
             modifier = Modifier
                 .clip(shape)
                 .background(container, shape)
-                .border(1.dp, border, shape)
                 .indication(interactionSource, LocalIndication.current)
                 .padding(horizontal = 14.dp, vertical = 9.dp),
         )

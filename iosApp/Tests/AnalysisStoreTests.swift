@@ -1,3 +1,4 @@
+import os
 import Shared
 import XCTest
 @testable import iosApp
@@ -54,6 +55,49 @@ final class AnalysisStoreTests: XCTestCase {
         XCTAssertTrue(store.has(entryId: entry))
     }
 
+    func testRallyEndingSurvivesTrackReloadOnSourceClock() throws {
+        let store = PlayerTrackStore()
+        let far = PlayerTrack(samples: [0, 2].map {
+            PlayerSample(frame: Int32($0), courtPosition: Point(x: 1.0, y: 2.0))
+        }, framesWithPose: 2, rejections: [:])
+        let data = #"{"firstFrame":0,"times":[0.0,0.065,0.1],"flights":[],"rallies":[{"start":0.0,"end":0.1,"review":0.0,"action":{"start":0.0,"end":0.1,"possibleWide":true}}]}"#
+        try store.saveAll(entryId: entry, source: .local, selections: [
+            PlayerSelection(side: .near, track: track(samples: 1), poses: []),
+            PlayerSelection(side: .far, track: far, poses: [])
+        ], fps: 30, replayData: data)
+        let replay = try XCTUnwrap(store.load(entryId: entry)?.courtReplay())
+        let ending = try XCTUnwrap(replay.rallyEnding(index: 0))
+        XCTAssertTrue(ending.possibleWide)
+        XCTAssertEqual(ending.farZone, "Far · rear court · right")
+        XCTAssertNil(ending.nearZone)
+        XCTAssertEqual(replay.stepTime(seconds: 0.1, delta: -1), 0.065)
+    }
+
+    func testLineReviewKeepsTheObservedFrameWhenTheActionEndsLater() throws {
+        let store = PlayerTrackStore()
+        let data = #"{"firstFrame":0,"times":[0.0,0.065,0.1],"flights":[],"rallies":[{"start":0.0,"end":0.1,"review":0.0,"action":{"start":0.0,"end":0.1,"cue":{"kind":"SIDELINE","time":0.065}}}]}"#
+        try store.saveAll(entryId: entry, source: .local, selections: [
+            PlayerSelection(side: .near, track: track(samples: 3), poses: [])
+        ], fps: 30, replayData: data)
+        let ending = try XCTUnwrap(store.load(entryId: entry)?.courtReplay()?.rallyEnding(index: 0))
+        XCTAssertFalse(ending.possibleWide)
+        XCTAssertEqual(ending.cue?.time, 0.065)
+        XCTAssertEqual(ending.finish, 0.1)
+    }
+
+    func testReloadedContactKeepsSourceTimeAndWaitsForTheRacketHand() throws {
+        let store = PlayerTrackStore()
+        let data = #"{"firstFrame":0,"times":[0.0,0.065,0.1],"flights":[],"rallies":[{"start":0.0,"end":0.1,"review":0.0,"contacts":[{"time":0.065,"point":{"x":1.5,"y":1.1,"z":1.9},"arm":"RIGHT","reach":"LEFT"}]}]}"#
+        try store.saveAll(entryId: entry, source: .local, selections: [
+            PlayerSelection(side: .near, track: track(samples: 3), poses: [])
+        ], fps: 30, replayData: data)
+        let ending = try XCTUnwrap(store.load(entryId: entry)?.courtReplay()?.rallyEnding(index: 0))
+        let contact = try XCTUnwrap(ending.contacts.first)
+        XCTAssertEqual(contact.time, 0.065)
+        XCTAssertNil(ContactReview(contact: contact, hand: nil).stroke)
+        XCTAssertEqual(ContactReview(contact: contact, hand: .right).stroke, "Likely backhand")
+    }
+
     func testReplayIsReplacedTogetherWithItsTrack() throws {
         let store = PlayerTrackStore()
         let selection = PlayerSelection(side: .near, track: track(samples: 3), poses: [])
@@ -76,6 +120,40 @@ final class AnalysisStoreTests: XCTestCase {
     }
 
     // MARK: - Clips
+
+    func testCompletedEmptyCutClearsTheIndexAndMedia() throws {
+        let store = PlayerTrackStore()
+        let url = try AnalysisFiles.directory("local-clips/\(entry)").appendingPathComponent("rally-1.mp4")
+        try Data([7]).write(to: url)
+        try store.saveClips(entryId: entry, clips: [.init(index: 1, url: url, startSeconds: 1, endSeconds: 3)])
+        try store.saveClips(entryId: entry, clips: [])
+        XCTAssertTrue(PlayerTrackStore().loadClips(entryId: entry).isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testRecuttingPublishesOnlyACompleteSet() async throws {
+        let store = PlayerTrackStore()
+        let old = try AnalysisFiles.directory("local-clips/\(entry)").appendingPathComponent("rally-1.mp4")
+        try Data([7]).write(to: old)
+        try store.saveClips(entryId: entry, clips: [.init(index: 1, url: old, startSeconds: 1, endSeconds: 3)])
+        do {
+            _ = try await store.replaceClips(entryId: entry) { stage in
+                try Data([8]).write(to: stage.appendingPathComponent("rally-1.mp4"))
+                throw CancellationError()
+            }
+            XCTFail("An interrupted cut must fail")
+        } catch is CancellationError {}
+        let original = try XCTUnwrap(store.loadClips(entryId: entry).first)
+        XCTAssertEqual(try Data(contentsOf: original.url), Data([7]))
+        let clips = try await store.replaceClips(entryId: entry) { stage in
+            let url = stage.appendingPathComponent("rally-1.mp4")
+            try Data([9]).write(to: url)
+            return [.init(index: 1, url: url, startSeconds: 2, endSeconds: 4)]
+        }
+        XCTAssertEqual(PlayerTrackStore().loadClips(entryId: entry), clips)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(clips.first).url), Data([9]))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+    }
 
     func testTheClipIndexRoundTrips() throws {
         let store = PlayerTrackStore()
@@ -672,5 +750,169 @@ final class AnalysisStoreTests: XCTestCase {
 
         XCTAssertFalse(tracks.has(entryId: entry, source: .cloud))
         XCTAssertFalse(skeletons.has(entryId: entry, source: .cloud))
+    }
+
+    // MARK: - Backup exclusion, fail-closed marker, file protection & owner-pinned roots
+
+    func testAnalysisDirectoryIsExcludedFromBackupForPrimaryUserAfterAccountRoot() throws {
+        // Previously accountRoot created baseDir first, then directory(_:) checked
+        // `if !existed` and skipped setting `isExcludedFromBackup = true` for the
+        // primary user.
+        let tempBase = FileManager.default.temporaryDirectory
+            .appendingPathComponent("backup-excl-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempBase) }
+
+        let root = try XCTUnwrap(AnalysisFiles.accountRoot(baseDir: tempBase, ownerId: "primary-coach"))
+        XCTAssertEqual(root.standardizedFileURL, tempBase.standardizedFileURL)
+        let afterRootValues = try root.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        XCTAssertEqual(afterRootValues.isExcludedFromBackup, true)
+
+        // Even if the directory already existed and had backup exclusion cleared,
+        // `AnalysisFiles.directory(_:root:)` must unconditionally re-apply it.
+        var mutableRoot = root
+        var cleared = URLResourceValues()
+        cleared.isExcludedFromBackup = false
+        try mutableRoot.setResourceValues(cleared)
+
+        _ = try AnalysisFiles.directory("player-tracks", root: root)
+        let afterDirValues = try root.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        XCTAssertEqual(afterDirValues.isExcludedFromBackup, true)
+    }
+
+    func testAccountRootFailsClosedWhenMarkerCannotBeWritten() throws {
+        // Case 1: baseDir path is blocked by an existing regular file.
+        let blockingFile = FileManager.default.temporaryDirectory
+            .appendingPathComponent("blocking-file-\(UUID().uuidString)")
+        try Data("not-a-dir".utf8).write(to: blockingFile)
+        defer { try? FileManager.default.removeItem(at: blockingFile) }
+        XCTAssertNil(AnalysisFiles.accountRoot(baseDir: blockingFile, ownerId: "coach-1"))
+
+        // Case 2: `.analysis-legacy-owner` is a directory so writing the marker fails.
+        let tempBase = FileManager.default.temporaryDirectory
+            .appendingPathComponent("blocking-marker-\(UUID().uuidString)", isDirectory: true)
+        let markerDir = tempBase.appendingPathComponent(".analysis-legacy-owner", isDirectory: true)
+        try FileManager.default.createDirectory(at: markerDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempBase) }
+        XCTAssertNil(AnalysisFiles.accountRoot(baseDir: tempBase, ownerId: "coach-1"))
+    }
+
+    func testPinnedRootIsolatesWritesEvenWhenActiveOwnerChanges() throws {
+        let rootA = FileManager.default.temporaryDirectory
+            .appendingPathComponent("pinned-a-\(UUID().uuidString)", isDirectory: true)
+        let rootB = FileManager.default.temporaryDirectory
+            .appendingPathComponent("pinned-b-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            AnalysisFiles.resetOwnerScopeForTesting()
+            try? FileManager.default.removeItem(at: rootA)
+            try? FileManager.default.removeItem(at: rootB)
+        }
+
+        let tracksA = PlayerTrackStore(root: rootA)
+        let skeletonsA = SkeletonStore(root: rootA)
+        let tracksB = PlayerTrackStore(root: rootB)
+        let skeletonsB = SkeletonStore(root: rootB)
+
+        // Simulate signing out / switching active owner before the pinned store writes.
+        AnalysisFiles.setActiveOwner(nil)
+
+        try tracksA.saveAll(
+            entryId: entry,
+            source: .local,
+            selections: [sideTrack(.near, x: 1.5, y: 2.5)],
+            fps: 30
+        )
+        try skeletonsA.saveAll(
+            entryId: entry,
+            source: .local,
+            selections: [sidePoses(.near, count: 2)],
+            fps: 30,
+            videoWidth: 1920,
+            videoHeight: 1080,
+            marks: nil
+        )
+
+        XCTAssertTrue(tracksA.has(entryId: entry, source: .local))
+        XCTAssertTrue(skeletonsA.has(entryId: entry, source: .local))
+        XCTAssertFalse(tracksB.has(entryId: entry, source: .local))
+        XCTAssertFalse(skeletonsB.has(entryId: entry, source: .local))
+
+        // Verify files reside under rootA with completeUnlessOpen protection when supported.
+        let trackUrl = try XCTUnwrap(
+            AnalysisFiles.validatedFile(in: TrackSource.local.trackDir, entryId: entry, suffix: ".track", root: rootA)
+        )
+        let skelUrl = try XCTUnwrap(
+            AnalysisFiles.validatedFile(in: TrackSource.local.skeletonDir, entryId: entry, suffix: ".skel", root: rootA)
+        )
+        XCTAssertTrue(FileManager.default.fileExists(atPath: trackUrl.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: skelUrl.path))
+        if let protection = try FileManager.default.attributesOfItem(atPath: trackUrl.path)[.protectionKey] as? FileProtectionType,
+           protection != .none {
+            XCTAssertEqual(protection, .completeUnlessOpen)
+        }
+        if let protection = try FileManager.default.attributesOfItem(atPath: skelUrl.path)[.protectionKey] as? FileProtectionType,
+           protection != .none {
+            XCTAssertEqual(protection, .completeUnlessOpen)
+        }
+    }
+
+    func testConfigureOwnerProviderResolvesAtomicallyAcrossSignedOutAndAccountSwitchTransitions() throws {
+        let currentOwner = OSAllocatedUnfairLock<String?>(initialState: nil)
+        let ownerA = "provider-a-\(UUID().uuidString)"
+        let ownerB = "provider-b-\(UUID().uuidString)"
+        let testEntry = "provider-entry-\(UUID().uuidString)"
+        var createdRoots: [URL] = []
+        defer {
+            for root in createdRoots {
+                AnalysisFiles.deleteAll(entryId: testEntry, reason: .discarded, root: root)
+                if root.standardizedFileURL != AnalysisFiles.baseDirectory.standardizedFileURL {
+                    try? FileManager.default.removeItem(at: root)
+                }
+            }
+            AnalysisFiles.resetOwnerScopeForTesting()
+        }
+
+        AnalysisFiles.configureOwnerProvider { currentOwner.withLock { $0 } }
+
+        // Cold start / signed out: nil owner -> .signedOut and nil activeDirectory.
+        XCTAssertEqual(AnalysisFiles.currentScope, .signedOut)
+        XCTAssertNil(AnalysisFiles.activeDirectory)
+
+        // Session restores to Account A immediately without needing any observer callback.
+        currentOwner.withLock { $0 = ownerA }
+        XCTAssertEqual(AnalysisFiles.currentScope, .user(ownerA))
+        let rootA = try XCTUnwrap(AnalysisFiles.activeDirectory)
+        createdRoots.append(rootA)
+
+        let tracks = PlayerTrackStore()
+        try tracks.saveAll(
+            entryId: testEntry,
+            source: .local,
+            selections: [sideTrack(.near, x: 1.0, y: 2.0)],
+            fps: 30
+        )
+        XCTAssertTrue(tracks.has(entryId: testEntry, source: .local))
+
+        // Atomic switch A -> B: zero transient .signedOut window, isolated directory.
+        currentOwner.withLock { $0 = ownerB }
+        XCTAssertEqual(AnalysisFiles.currentScope, .user(ownerB))
+        let rootB = try XCTUnwrap(AnalysisFiles.activeDirectory)
+        createdRoots.append(rootB)
+        XCTAssertNotEqual(rootA.standardizedFileURL, rootB.standardizedFileURL)
+        XCTAssertFalse(tracks.has(entryId: testEntry, source: .local))
+
+        // Invalid owner ID fails closed.
+        currentOwner.withLock { $0 = "../escape" }
+        XCTAssertEqual(AnalysisFiles.currentScope, .signedOut)
+        XCTAssertNil(AnalysisFiles.activeDirectory)
+
+        // Switching back to Account A sees its saved track again.
+        currentOwner.withLock { $0 = ownerA }
+        XCTAssertEqual(AnalysisFiles.currentScope, .user(ownerA))
+        XCTAssertTrue(tracks.has(entryId: testEntry, source: .local))
+
+        // Signing out returns to .signedOut.
+        currentOwner.withLock { $0 = nil }
+        XCTAssertEqual(AnalysisFiles.currentScope, .signedOut)
+        XCTAssertNil(AnalysisFiles.activeDirectory)
     }
 }

@@ -37,8 +37,18 @@ object Luma {
         rowStride: Int,
         outWidth: Int,
         outHeight: Int,
-    ): GreyImage = downsampleWith(width, height, outWidth, outHeight) { x, y ->
-        plane[offset + y * rowStride + x].toInt() and 0xFF
+    ): GreyImage {
+        require(width > 0 && height > 0) { "invalid source dimensions: ${width}x$height" }
+        require(outWidth > 0 && outHeight > 0) { "invalid output dimensions: ${outWidth}x$outHeight" }
+        require(offset >= 0) { "negative offset: $offset" }
+        require(rowStride >= width) { "rowStride $rowStride < width $width" }
+        val requiredEnd = offset.toLong() + (height - 1).toLong() * rowStride.toLong() + width.toLong()
+        require(requiredEnd <= plane.size.toLong()) {
+            "plane size ${plane.size} too small for ${width}x$height at offset $offset with stride $rowStride"
+        }
+        return downsampleWith(width, height, outWidth, outHeight) { x, y ->
+            plane[offset + y * rowStride + x].toInt() and 0xFF
+        }
     }
 
     /**
@@ -57,9 +67,13 @@ object Luma {
         outHeight: Int,
         read: (x: Int, y: Int) -> Int,
     ): GreyImage {
+        require(width > 0 && height > 0) { "invalid source dimensions: ${width}x$height" }
+        require(outWidth > 0 && outHeight > 0) { "invalid output dimensions: ${outWidth}x$outHeight" }
+        val outSize = outWidth.toLong() * outHeight.toLong()
+        require(outSize <= Int.MAX_VALUE.toLong()) { "output size overflow: ${outWidth}x$outHeight" }
         val x0 = IntArray(outWidth) { (it.toLong() * width / outWidth).toInt() }
         val x1 = IntArray(outWidth) { max(x0[it] + 1, ((it + 1).toLong() * width / outWidth).toInt()) }
-        val out = FloatArray(outWidth * outHeight)
+        val out = FloatArray(outSize.toInt())
         for (oy in 0 until outHeight) {
             val y0 = (oy.toLong() * height / outHeight).toInt()
             val y1 = max(y0 + 1, ((oy + 1).toLong() * height / outHeight).toInt())
@@ -77,6 +91,9 @@ object Luma {
      * `x_src = (x_t + 0.5) * sx - 0.5`. Design §4.1.
      */
     fun trackerToSource(width: Int, height: Int, trackerWidth: Int, trackerHeight: Int): Matrix3x3 {
+        require(width > 0 && height > 0 && trackerWidth > 0 && trackerHeight > 0) {
+            "invalid dimensions: ${width}x$height -> ${trackerWidth}x$trackerHeight"
+        }
         val sx = width.toDouble() / trackerWidth
         val sy = height.toDouble() / trackerHeight
         return listOf(

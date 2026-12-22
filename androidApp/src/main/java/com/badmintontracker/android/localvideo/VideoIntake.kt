@@ -1,9 +1,11 @@
 package com.badmintontracker.android.localvideo
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -21,6 +23,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
 import com.badmintontracker.shared.localvideo.LocalVideoLimits
 import com.badmintontracker.shared.scoring.Side
@@ -47,7 +50,7 @@ class VideoIntake(
 data class MatchTarget(val scoreLogId: String, val title: String)
 
 /**
- * Record via the system camera (output owned by the app in MediaStore Movies/Shuttl)
+ * Record via the system camera (output owned by the app in MediaStore Movies/Volleya)
  * or import via the Photo Picker (persistable read permission taken best-effort).
  */
 @Composable
@@ -97,6 +100,11 @@ fun rememberVideoIntake(
     var pendingRecordMatchTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingRecordPlayer by rememberSaveable { mutableStateOf<String?>(null) }
 
+    // Holds the target while requesting WRITE_EXTERNAL_STORAGE on API 26-28.
+    var pendingPermissionMatchId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPermissionMatchTitle by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPermissionPlayer by rememberSaveable { mutableStateOf<String?>(null) }
+
     val recordLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CaptureVideo(),
     ) { ok ->
@@ -118,35 +126,72 @@ fun rememberVideoIntake(
         }
     }
 
+    fun launchRecord(forMatch: MatchTarget?, forPlayer: String?) {
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, "volleya_${System.currentTimeMillis()}.mp4")
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Volleya")
+            }
+        }
+        val uri = try {
+            appContext.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+        } catch (_: SecurityException) {
+            currentOnError("Storage permission is required to record video")
+            return
+        }
+        if (uri == null) {
+            currentOnError("Couldn't create a recording destination")
+        } else {
+            pendingRecordUri = uri.toString()
+            pendingRecordMatchId = forMatch?.scoreLogId
+            pendingRecordMatchTitle = forMatch?.title
+            pendingRecordPlayer = forPlayer
+            try {
+                recordLauncher.launch(uri)
+            } catch (_: ActivityNotFoundException) {
+                pendingRecordUri = null
+                pendingRecordMatchId = null
+                pendingRecordMatchTitle = null
+                pendingRecordPlayer = null
+                runCatching { appContext.contentResolver.delete(uri, null, null) }
+                currentOnError("No camera app found to record video")
+            }
+        }
+    }
+
+    val writePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val matchId = pendingPermissionMatchId
+        val matchTitle = pendingPermissionMatchTitle
+        val target = if (matchId != null && matchTitle != null) MatchTarget(matchId, matchTitle) else null
+        val player = pendingPermissionPlayer
+        pendingPermissionMatchId = null
+        pendingPermissionMatchTitle = null
+        pendingPermissionPlayer = null
+        if (granted) {
+            launchRecord(target, player)
+        } else {
+            currentOnError("Storage permission is required to record video")
+        }
+    }
+
     return remember(appContext, scope) {
         VideoIntake(
             record = { forMatch, forPlayer ->
-                val values = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, "shuttl_${System.currentTimeMillis()}.mp4")
-                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Shuttl")
-                    }
-                }
-                val uri = appContext.contentResolver
-                    .insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                if (uri == null) {
-                    currentOnError("Couldn't create a recording destination")
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                    ContextCompat.checkSelfPermission(
+                        appContext,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    pendingPermissionMatchId = forMatch?.scoreLogId
+                    pendingPermissionMatchTitle = forMatch?.title
+                    pendingPermissionPlayer = forPlayer
+                    writePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 } else {
-                    pendingRecordUri = uri.toString()
-                    pendingRecordMatchId = forMatch?.scoreLogId
-                    pendingRecordMatchTitle = forMatch?.title
-                    pendingRecordPlayer = forPlayer
-                    try {
-                        recordLauncher.launch(uri)
-                    } catch (_: ActivityNotFoundException) {
-                        pendingRecordUri = null
-                        pendingRecordMatchId = null
-                        pendingRecordMatchTitle = null
-                        pendingRecordPlayer = null
-                        runCatching { appContext.contentResolver.delete(uri, null, null) }
-                        currentOnError("No camera app found to record video")
-                    }
+                    launchRecord(forMatch, forPlayer)
                 }
             },
             import = { forMatch, forPlayer ->

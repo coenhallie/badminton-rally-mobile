@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreVideo
 import XCTest
+import Shared
 @testable import iosApp
 
 /// The two decode-parity findings, held to the numbers that established them.
@@ -83,6 +84,19 @@ final class FramePreprocessorTests: XCTestCase {
             }
         }
         return pixels
+    }
+
+    func testFarCropUsesTheVisibleOriginAndClampsInterpolationAtItsEdges() {
+        let pixels = solidFrame(y: 16, cb: 128, cr: 128)
+        CVPixelBufferLockBaseAddress(pixels, [])
+        defer { CVPixelBufferUnlockBaseAddress(pixels, []) }
+        let y = CVPixelBufferGetBaseAddressOfPlane(pixels, 0)!.assumingMemoryBound(to: UInt8.self)
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(pixels, 0)
+        for row in 1...2 { for col in 1...2 { y[row * stride + col] = 235 } }
+        var canvas = [UInt8](repeating: 0, count: 48)
+        XCTAssertTrue(FramePreprocessor.toRgbResizedInto(pixels, canvas: &canvas, canvasWidth: 4,
+            offsetX: 0, offsetY: 0, fitWidth: 4, fitHeight: 4, crop: PoseCrop(left: 1, top: 1, width: 2, height: 2)))
+        XCTAssertTrue(canvas.allSatisfy { $0 == 255 })
     }
 
     func testChromaIsReadFromTheInterleavedPlaneInCbCrOrder() {
@@ -169,6 +183,72 @@ final class FramePreprocessorTests: XCTestCase {
         }
         for row in 2...5 {
             XCTAssertEqual(canvas[row * size * 3], 255, "row \(row) should be image")
+        }
+    }
+
+    func testInvalidPixelFormatIsRejectedSafely() {
+        var buffer: CVPixelBuffer?
+        let status = CVPixelBufferCreate(
+            kCFAllocatorDefault, 8, 8,
+            kCVPixelFormatType_32BGRA,
+            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary,
+            &buffer
+        )
+        XCTAssertEqual(status, kCVReturnSuccess)
+        guard let pixels = buffer else { return XCTFail("failed to allocate BGRA buffer") }
+        CVPixelBufferLockBaseAddress(pixels, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+
+        var rgb = [UInt8](repeating: 0, count: 8 * 8 * 3)
+        XCTAssertFalse(FramePreprocessor.toRgb(pixels, into: &rgb))
+        var resized = [UInt8](repeating: 0, count: 4 * 4 * 3)
+        XCTAssertFalse(FramePreprocessor.toRgbResized(pixels, into: &resized, width: 4, height: 4))
+    }
+
+    func testOddDimensionBiplanarBufferIsHandledSafely() {
+        for format in [
+            kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+        ] {
+            var buffer: CVPixelBuffer?
+            let status = CVPixelBufferCreate(
+                kCFAllocatorDefault, 7, 5,
+                format,
+                [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary,
+                &buffer
+            )
+            XCTAssertEqual(status, kCVReturnSuccess)
+            guard let pixels = buffer else { return XCTFail("failed to allocate odd biplanar buffer") }
+            CVPixelBufferLockBaseAddress(pixels, [])
+            if let luma = CVPixelBufferGetBaseAddressOfPlane(pixels, 0) {
+                let lumaH = CVPixelBufferGetHeightOfPlane(pixels, 0)
+                let lumaStride = CVPixelBufferGetBytesPerRowOfPlane(pixels, 0)
+                memset(luma, 235, lumaH * lumaStride)
+            }
+            if let chroma = CVPixelBufferGetBaseAddressOfPlane(pixels, 1) {
+                let chromaH = CVPixelBufferGetHeightOfPlane(pixels, 1)
+                let chromaStride = CVPixelBufferGetBytesPerRowOfPlane(pixels, 1)
+                memset(chroma, 128, chromaH * chromaStride)
+            }
+            CVPixelBufferUnlockBaseAddress(pixels, [])
+
+            CVPixelBufferLockBaseAddress(pixels, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+
+            let chromaH = CVPixelBufferGetHeightOfPlane(pixels, 1)
+            let chromaStride = CVPixelBufferGetBytesPerRowOfPlane(pixels, 1)
+            let hasExpectedChroma = chromaH >= (5 + 1) / 2 && chromaStride >= ((7 + 1) / 2) * 2
+
+            var rgb = [UInt8](repeating: 0, count: 7 * 5 * 3)
+            let okRgb = FramePreprocessor.toRgb(pixels, into: &rgb)
+            XCTAssertEqual(okRgb, hasExpectedChroma)
+            if okRgb {
+                XCTAssertEqual(rgb.last, 255)
+            }
+
+            var resized = [UInt8](repeating: 0, count: 4 * 4 * 3)
+            let okResized = FramePreprocessor.toRgbResized(pixels, into: &resized, width: 4, height: 4)
+            XCTAssertEqual(okResized, hasExpectedChroma)
         }
     }
 }

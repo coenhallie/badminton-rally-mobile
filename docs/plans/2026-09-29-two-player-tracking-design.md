@@ -90,7 +90,7 @@ Traced on the same video, off-device (scripts and numbers in section 9):
 
 | video | what it tests |
 |---|---|
-| `d71b0798` "aSASa" (new to the corpus, `~/shuttl-corpus/d71b0798-.../`) | club hall, fixed camera, small far player, umpire and bystanders just off the court |
+| `d71b0798` "aSASa" (new to the corpus, `~/volleya-corpus/d71b0798-.../`) | club hall, fixed camera, small far player, umpire and bystanders just off the court |
 | `743d7fb1` (Paris 2024 broadcast) | far player about as small, seated line judges, umpire's chair, photographers, cuts to other cameras |
 | `IMG_5892` (handheld) | camera followed while it pans; a small far player at the net, an umpire in a high chair and a seated line judge |
 
@@ -463,8 +463,8 @@ nothing else heavy running (not a GPU figure; see §7):
 - **The A10G.** CPU ratios only. The first deployed run's Phase 2 time per
   frame against the previous deploy is the owner's to record, and a go/no-go:
   Phase 2's timeout is 7200 s and long matches already run long on a T4.
-  `SHUTTL_ZOOM_PASS=0` in the worker's environment turns the zoom off without
-  a code change, and each run's zoom call counts are logged
+  The worker's zoom flag can disable zoom without a code change.
+  Each run's zoom call counts are logged
   ("Zoom pass: ...") and returned in `tracking_state["player_zoom"]`.
 - **The iOS far-side panels on a simulator.** Android was checked on the
   emulator (planted track, light and dark); iOS compiles and its Base and

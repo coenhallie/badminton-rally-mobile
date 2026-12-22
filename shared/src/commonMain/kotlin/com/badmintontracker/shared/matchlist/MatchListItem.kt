@@ -38,7 +38,7 @@ data class MatchListItem(
     val key: String,
     val sortAtEpochMs: Long,
     val title: String,
-    /** "3-1 · 12 rallies · Sep 8, 2026". */
+    /** "3-1 · 4 points · 2 clips · Sep 8, 2026". */
     val detail: String,
     /** "Marco vs Li", from [homeNames] and [awayNames]; null while neither side is named. */
     val playersLine: String?,
@@ -68,8 +68,10 @@ data class MatchListItem(
     val delete: MatchDelete,
     /** Rallies an on-device run cut, for the Rallies section of a match with no cloud clips. */
     val deviceClipCount: Int,
-    /** The rallies [detail] prints: the cloud's clips, else what a device run cut. What "Most rallies" sorts by. */
-    val rallyCount: Int,
+    /** Available clips, preferring the cloud set over the device set. */
+    val clipCount: Int,
+    /** Points across all games, including corrections. Null without a recorded score. */
+    val scoredPointCount: Int? = null,
     /**
      * Every note on the match, labelled or not, and what "Most notes" sorts
      * by: the notes on its cloud clips (the "N notes" each rally shows on the

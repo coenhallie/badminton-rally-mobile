@@ -1,6 +1,6 @@
 {
   "provenance": {
-    "video": "/Users/coenhallie/shuttl-corpus/2eabfc01-7ba6-4d0c-a481-0f7591a0851c/source.mp4",
+    "video": "/Users/coenhallie/volleya-corpus/2eabfc01-7ba6-4d0c-a481-0f7591a0851c/source.mp4",
     "tracker_repo": "../badminton-tracker",
     "tracker_repo_commit": "da46dbde8b5055f7861ddf79b9daa85dc39e39cd",
     "tracknet_weights": "tools/models/weights/tracknet.pt",

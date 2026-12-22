@@ -34,4 +34,9 @@ fun CourtKeypoints.toAnalysis(): AnalysisCourtKeypoints = AnalysisCourtKeypoints
     centerFar = centerFar.toPoint(),
 )
 
-private fun List<Float>.toPoint(): Point = Point(this[0].toDouble(), this[1].toDouble())
+private fun List<Float>.toPoint(): Point {
+    require(size >= 2 && this[0].isFinite() && this[1].isFinite()) {
+        "Court keypoint must contain at least two finite coordinates, got $this"
+    }
+    return Point(this[0].toDouble(), this[1].toDouble())
+}

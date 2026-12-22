@@ -1,22 +1,39 @@
 package com.badmintontracker.android.match
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.cliplist.ClipRow
+import com.badmintontracker.android.cliplist.DrawerList
 import com.badmintontracker.android.cliplist.MatchLabelStrip
-import com.badmintontracker.android.ui.components.ShuttlEmptyState
-import com.badmintontracker.android.ui.icons.ShuttlIcons
+import com.badmintontracker.android.cliplist.clipRowTitle
+import com.badmintontracker.android.ui.components.CourtsideGlyph
+import com.badmintontracker.android.ui.components.CourtsideHeading
+import com.badmintontracker.android.ui.components.VolleyaEmptyState
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.components.courtsidePanel
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
+import com.badmintontracker.shared.matchlist.rallyRowMeta
 import com.badmintontracker.shared.model.MatchLabelSummary
 import com.badmintontracker.shared.model.RallyClip
 import com.badmintontracker.shared.repo.MediaRepository
@@ -32,14 +49,7 @@ fun sortClips(clips: List<RallyClip>, sort: ClipSort): List<RallyClip> = when (s
 
 /**
  * The rally half of a match: the label summary strip, who played, the match
- * description and one row per clip. A `LazyListScope` extension rather than a
- * screen, because the match page's Rallies section renders it inside a list the
- * page owns, under the section's own sort row: one scroll container for the
- * section, not one nested in another.
- *
- * @param details "Coen vs Marco · Doubles" from [matchDetailsLine], or null. The
- *   Points section has its own legend for this; here it is what a match that was
- *   only ever filmed has to say about itself once its details are filled in.
+ * description and one card row per clip. Mirrors iOS `RalliesFacet` + `RallyRowLabel`.
  */
 fun LazyListScope.ralliesFacet(
     clips: List<RallyClip>,
@@ -47,80 +57,136 @@ fun LazyListScope.ralliesFacet(
     matchTitle: String?,
     details: String?,
     description: String?,
-    media: MediaRepository,
+    @Suppress("UNUSED_PARAMETER") media: MediaRepository,
     isRefreshing: Boolean,
     onSummaryClick: () -> Unit,
     onClipClick: (RallyClip) -> Unit,
 ) {
-    // summary and clips both derive from the same clip cache (MatchSummaryViewModel
-    // observes clips.observeClips() filtered to this video, same as clipsForMatch in
-    // MatchScreen), so they cannot disagree about whether the match has rallies: a
-    // non-empty summary never coincides with an empty clips list. That is why the
-    // branches below are not mutually exclusive the way the original screen's
-    // Box-vs-LazyColumn split was - the invariant holds, just incidentally rather
-    // than structurally.
-    if (summary != null && !summary.isEmpty) {
+    if (summary != null && !summary.isEmpty && clips.isNotEmpty()) {
         item(key = "match-label-summary") {
+            // MatchLabelStrip already applies its own courtsidePanel(inset = 0.dp) card chrome.
             MatchLabelStrip(
                 summary = summary,
                 onClick = onSummaryClick,
+                modifier = Modifier
+                    .courtsideContentWidth()
+                    .padding(horizontal = MatchPageGutter, vertical = 4.dp),
             )
-            HorizontalDivider(color = RallyDivider)
         }
     }
-    // One block for both lines, so a match with a players line and a description
-    // gets one divider under them rather than a ruled row each.
     if (details != null || description != null) {
         item(key = "match-details") {
-            Column(Modifier.padding(horizontal = MatchPageGutter, vertical = MatchRowInset)) {
+            Column(Modifier.courtsideContentWidth().padding(horizontal = MatchPageGutter, vertical = 8.dp)) {
                 details?.let { d ->
                     Text(
                         text = d,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 description?.let { d ->
                     Text(
                         text = d,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = if (details != null) Modifier.padding(top = 4.dp) else Modifier,
                     )
                 }
             }
-            HorizontalDivider(color = RallyDivider)
         }
     }
-    // Matches MatchClipsScreen's original gate: while a refresh is in flight an
-    // empty clip list is "still loading", not "confirmed empty" - showing the
-    // message here would flash it on every fresh view-model, including the very
-    // first open of any match.
     if (clips.isEmpty() && !isRefreshing) {
         item(key = "no-rallies") {
             Box(
                 Modifier.fillParentMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                ShuttlEmptyState(
-                    icon = ShuttlIcons.Video,
+                VolleyaEmptyState(
+                    icon = VolleyaIcons.Video,
                     title = "No rallies yet",
                     body = "Rallies show up here once this match's video has been clipped.",
                 )
             }
         }
     } else if (clips.isNotEmpty()) {
+        item(key = "rallies-heading") {
+            CourtsideHeading(
+                title = if (clips.size == 1) "1 rally" else "${clips.size} rallies",
+                modifier = Modifier
+                    .courtsideContentWidth()
+                    .padding(horizontal = MatchPageGutter, vertical = 8.dp),
+            )
+        }
         items(clips, key = { it.id }) { clip ->
-            ClipRow(clip, media, onClick = { onClipClick(clip) }, matchTitle = matchTitle)
-            HorizontalDivider(color = RallyDivider)
+            CourtsideRallyRow(
+                title = clipRowTitle(clip, matchTitle),
+                meta = rallyRowMeta(clip.durationSeconds.toDouble(), clip.annotationCount),
+                onClick = { onClipClick(clip) },
+            )
+        }
+        item(key = "rallies-bottom-spacer") {
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
 
 /**
- * The rule between rally rows, cloud and device alike: the border token, set
- * here rather than left to DividerDefaults so the two lists cannot drift.
+ * Shared Courtside rally card used by both cloud rallies ([ralliesFacet]) and
+ * on-device rallies ([DeviceRalliesSection]). Mirrors iOS `RallyRowLabel`.
  */
+@Composable
+internal fun CourtsideRallyRow(
+    title: String,
+    meta: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val largeFont = LocalDensity.current.fontScale >= 1.3f
+    val textMaxLines = if (largeFont) 3 else 2
+    Row(
+        modifier = modifier
+            .courtsideContentWidth()
+            .padding(horizontal = MatchPageGutter, vertical = 4.dp)
+            .courtsidePanel(inset = 0.dp, radius = VolleyaRadius.medium)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = DrawerList.rowPaddingH, vertical = DrawerList.rowPaddingV),
+        horizontalArrangement = Arrangement.spacedBy(DrawerList.gap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CourtsideGlyph(
+            icon = VolleyaIcons.Play,
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(VolleyaSpacing.textGap),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = textMaxLines,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (meta != null) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = textMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Icon(
+            imageVector = VolleyaIcons.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(14.dp),
+        )
+    }
+}
+
+/** The rule color retained for callers that still reference it. */
 internal val RallyDivider: Color
     @Composable get() = MaterialTheme.colorScheme.outlineVariant
-

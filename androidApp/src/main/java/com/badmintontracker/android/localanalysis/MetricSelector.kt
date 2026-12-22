@@ -24,8 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.local.AnalysisMetric
 import com.badmintontracker.shared.local.DeviceThroughput
 import com.badmintontracker.shared.local.estimateAnalysis
@@ -80,7 +80,7 @@ fun MetricSelector(
             Text(
                 "Estimated time",
                 style = MaterialTheme.typography.bodySmall,
-                color = ShuttlTheme.extended.textTertiary,
+                color = VolleyaTheme.extended.textTertiary,
                 modifier = Modifier.weight(1f),
             )
             Text(
@@ -98,7 +98,7 @@ fun MetricSelector(
                 "First estimate, from a reference phone. It corrects itself after one run."
             },
             style = MaterialTheme.typography.bodySmall,
-            color = ShuttlTheme.extended.textTertiary,
+            color = VolleyaTheme.extended.textTertiary,
         )
         // The estimate and the choice above it both price the on-device run.
         // The cloud's cost is someone else's GPU and its worker decides its own
@@ -107,7 +107,7 @@ fun MetricSelector(
         Text(
             "A cloud run decides its own stages and takes as long as it takes.",
             style = MaterialTheme.typography.bodySmall,
-            color = ShuttlTheme.extended.textTertiary,
+            color = VolleyaTheme.extended.textTertiary,
         )
     }
 }
@@ -119,7 +119,7 @@ private fun MetricCard(
     selected: Boolean,
     onToggle: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(ShuttlRadius.large)
+    val shape = RoundedCornerShape(VolleyaRadius.large)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -145,21 +145,21 @@ private fun MetricCard(
             Text(
                 detail,
                 style = MaterialTheme.typography.bodySmall,
-                color = ShuttlTheme.extended.textTertiary,
+                color = VolleyaTheme.extended.textTertiary,
             )
         }
         Spacer(Modifier.size(16.dp))
         Box(
             modifier = Modifier
                 .size(22.dp)
-                .clip(RoundedCornerShape(ShuttlRadius.pill))
+                .clip(RoundedCornerShape(VolleyaRadius.pill))
                 .background(
                     if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                 )
                 .border(
                     width = if (selected) 0.dp else 1.dp,
                     color = MaterialTheme.colorScheme.outline,
-                    shape = RoundedCornerShape(ShuttlRadius.pill),
+                    shape = RoundedCornerShape(VolleyaRadius.pill),
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -167,7 +167,7 @@ private fun MetricCard(
                 Icon(
                     Icons.Default.Check,
                     contentDescription = null,
-                    tint = ShuttlTheme.extended.onAccent,
+                    tint = VolleyaTheme.extended.onAccent,
                     modifier = Modifier.size(14.dp),
                 )
             }

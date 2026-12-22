@@ -6,11 +6,10 @@ import android.content.ContextWrapper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -23,20 +22,25 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import com.badmintontracker.android.ui.components.ShuttlPillTabs
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.badmintontracker.android.localanalysis.BackgroundWorkAction
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlOutlinedTextField
+import com.badmintontracker.android.ui.components.CourtsideHeading
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaOutlinedTextField
+import com.badmintontracker.android.ui.components.VolleyaPillTabs
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.components.courtsidePanel
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.scoring.GamePoints
 import com.badmintontracker.shared.scoring.MAX_MATCH_TITLE
 import com.badmintontracker.shared.scoring.MatchSets
@@ -58,6 +62,7 @@ fun NewMatchScreen(
     PlaceForTitle(onAllowed = vm::addPlaceToTitle)
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text("New match") },
@@ -67,57 +72,78 @@ fun NewMatchScreen(
                     }
                 },
                 actions = { BackgroundWorkAction() },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface,
+                ),
             )
         },
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
                 .imePadding()
-                .padding(horizontal = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .verticalScroll(rememberScrollState()),
         ) {
-            Spacer(Modifier.height(4.dp))
+            Column(
+                modifier = Modifier
+                    .courtsideContentWidth()
+                    .padding(horizontal = VolleyaSpacing.page, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                VolleyaOutlinedTextField(
+                    value = state.title,
+                    onValueChange = vm::setTitle,
+                    label = "Match name",
+                    maxLength = MAX_MATCH_TITLE,
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
-            ShuttlOutlinedTextField(
-                value = state.title,
-                onValueChange = vm::setTitle,
-                label = "Match name",
-                maxLength = MAX_MATCH_TITLE,
-                modifier = Modifier.fillMaxWidth(),
-            )
+                Column(
+                    modifier = Modifier.courtsidePanel(),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    CourtsideHeading(
+                        title = "Match format",
+                        icon = VolleyaIcons.Hash,
+                        tint = VolleyaTheme.extended.violet,
+                    )
 
-            SectionLabel("Points")
-            ShuttlPillTabs(
-                labels = GamePoints.entries.map { "${it.pointsToWin}" },
-                selectedIndex = state.points.ordinal,
-                onSelect = { vm.setPoints(GamePoints.entries[it]) },
-            )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SectionLabel("Points")
+                        VolleyaPillTabs(
+                            labels = GamePoints.entries.map { "${it.pointsToWin}" },
+                            selectedIndex = state.points.ordinal,
+                            onSelect = { vm.setPoints(GamePoints.entries[it]) },
+                        )
+                    }
 
-            SectionLabel("Sets")
-            ShuttlPillTabs(
-                labels = MatchSets.entries.map { "${it.sets}" },
-                selectedIndex = state.sets.ordinal,
-                onSelect = { vm.setSets(MatchSets.entries[it]) },
-            )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SectionLabel("Sets")
+                        VolleyaPillTabs(
+                            labels = MatchSets.entries.map { "${it.sets}" },
+                            selectedIndex = state.sets.ordinal,
+                            onSelect = { vm.setSets(MatchSets.entries[it]) },
+                        )
+                    }
+                }
 
-            state.problem?.let {
-                Text(
-                    text = it,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
+                state.problem?.let {
+                    Text(
+                        text = it,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+
+                VolleyaButton(
+                    text = "Create match",
+                    onClick = { vm.create()?.let(onCreated) },
+                    enabled = state.canCreate,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-
-            ShuttlButton(
-                text = "Create match",
-                onClick = { vm.create()?.let(onCreated) },
-                enabled = state.canCreate,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(16.dp))
         }
     }
 }
@@ -154,9 +180,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 internal fun SectionLabel(text: String) {
     Text(
         text = text.uppercase(),
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = 0.55.sp,
+        style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }

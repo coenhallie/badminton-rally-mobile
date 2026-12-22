@@ -31,6 +31,39 @@ final class BasePositionPanelTests: XCTestCase {
         )
     }
 
+    func testStoredAnalysisUsesItsOwnClockWithoutExportedClips() throws {
+        let player = track(samples: 4)
+        let stored = PlayerTrackStore.Stored(
+            tracks: [.init(side: .near, track: player)], fps: 25,
+            replayData: """
+            {"firstFrame":0,"times":[0,0.04,0.11,0.14],"flights":[],
+             "timing":{"run":"fresh","bounds":[]}}
+            """
+        )
+        let replay = try XCTUnwrap(stored.courtReplay())
+        let analysis = CourtAnalysis(near: player, far: nil, fps: 25, replay: replay,
+                                     storedWindows: [RallyWindow(index: 9, startSeconds: 1, endSeconds: 4)],
+                                     cloud: false, changes: "")
+        XCTAssertTrue(analysis.windows.isEmpty)
+        XCTAssertTrue(analysis.hasSourceTimes)
+        let map = analysis.heat(side: .near, ralliesOnly: false, estimates: false)
+        XCTAssertEqual(map.observedSeconds, 0.17, accuracy: 0.00001)
+        XCTAssertEqual(map.coverage, 1)
+    }
+
+    func testReplayNamesFollowConfirmedChangesOfEnds() {
+        let windows = [
+            RallyWindow(index: 1, startSeconds: 0, endSeconds: 2),
+            RallyWindow(index: 2, startSeconds: 3, endSeconds: 5)
+        ]
+        let study = CourtAnalysis(near: track(samples: 126), far: track(samples: 126),
+                                  fps: 25, replay: nil, storedWindows: windows, cloud: false, changes: "3000")
+        let names = CourtSideNames(near: "Alex", far: "Jo", nearArm: .left, farArm: .right)
+        XCTAssertEqual(names.atTime(study: study, seconds: 2.9).near, "Alex")
+        XCTAssertEqual(names.atTime(study: study, seconds: 3).near, "Jo")
+        XCTAssertEqual(names.atTime(study: study, seconds: 4.5).farArm, .left)
+    }
+
     // MARK: - Which clips the windows come from
 
     func testARunStillInMemoryWinsOverTheSidecar() {

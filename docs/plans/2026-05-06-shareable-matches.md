@@ -2,7 +2,7 @@
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
-**Goal:** Let an owner share a match with another registered Shuttl user (looked up by email). The recipient can view the match, its clips, and its annotations as read-only; the owner retains full edit rights and changes propagate via the same database rows.
+**Goal:** Let an owner share a match with another registered Volleya user (looked up by email). The recipient can view the match, its clips, and its annotations as read-only; the owner retains full edit rights and changes propagate via the same database rows.
 
 **Architecture:** New `match_shares` table. Existing SELECT policies on `rally_clips`, `rally_annotations`, and the `clips` / `thumbnails` storage buckets are extended so recipients see shared rows / files. Three `security definer` RPCs (`share_match`, `unshare_match`, `list_match_shares`) handle email lookup and grant management without exposing `auth.users` to the client. Mobile app gains a "Share" sheet on owned matches and a "Shared with me" section on the matches list.
 
@@ -1149,7 +1149,7 @@ class ShareSheetViewModelTest {
         vm.onEmailChange("ghost@example.com")
         vm.onShareClicked()
         advanceUntilIdle()
-        vm.state.value.error shouldBe "No Shuttl user found with that email."
+        vm.state.value.error shouldBe "No Volleya user found with that email."
     }
 
     @Test
@@ -1244,7 +1244,7 @@ class ShareSheetViewModel(
 
 private fun ShareError?.toMessage(): String = when (this) {
     ShareError.NotOwner        -> "You can only share matches you uploaded."
-    ShareError.NoSuchUser      -> "No Shuttl user found with that email."
+    ShareError.NoSuchUser      -> "No Volleya user found with that email."
     ShareError.CannotShareSelf -> "You can't share a match with yourself."
     is ShareError.Unknown      -> "Could not share — please try again."
     null                       -> "Unknown error."
@@ -1386,7 +1386,7 @@ Update the navigation graph / DI so `MatchClipsScreen` receives the `SharesRepos
 
 **Step 6: Manual check**
 
-Open an owned match → tap share icon → bottom sheet opens with email field. Enter a real registered user's email → "Share" → snackbar/text confirmation, recipient appears in list. Enter a non-existent email → "No Shuttl user found with that email." appears as supporting text. Open a shared (non-owned) match → no share icon.
+Open an owned match → tap share icon → bottom sheet opens with email field. Enter a real registered user's email → "Share" → snackbar/text confirmation, recipient appears in list. Enter a non-existent email → "No Volleya user found with that email." appears as supporting text. Open a shared (non-owned) match → no share icon.
 
 **Step 7: Commit**
 
@@ -1403,7 +1403,7 @@ git commit -m "feat(share): MatchClipsScreen share button + ShareSheet bottom-sh
 
 **Step 1: On two devices (or one device + one emulator), sign in as user A and user B**
 
-A and B should both have working Shuttl accounts with confirmed emails.
+A and B should both have working Volleya accounts with confirmed emails.
 
 **Step 2: A shares a match with B**
 
@@ -1437,7 +1437,7 @@ A and B should both have working Shuttl accounts with confirmed emails.
 **Step 7: Negative checks**
 
 - A tries to share with their own email → "You can't share a match with yourself."
-- A tries to share with `not-a-real-user@example.com` → "No Shuttl user found with that email."
+- A tries to share with `not-a-real-user@example.com` → "No Volleya user found with that email."
 
 **Step 8: No commit — manual verification only**
 

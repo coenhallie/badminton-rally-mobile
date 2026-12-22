@@ -107,6 +107,7 @@ class MomentsTest {
             when (it) {
                 is TimelineEntry.Rally -> "r${it.point.ordinal}"
                 is TimelineEntry.Moment -> it.moment.id
+                is TimelineEntry.Correction -> it.label
             }
         } shouldBe listOf("before", "r0", "between", "r1", "end")
     }

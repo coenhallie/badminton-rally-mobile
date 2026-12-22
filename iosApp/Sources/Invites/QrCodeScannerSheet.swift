@@ -6,32 +6,44 @@ import Shared
 /// permission (`NSCameraUsageDescription`) and shows a friendly fallback on
 /// devices without a camera or when camera access is denied.
 struct QrCodeScannerSheet: View {
+    private enum CameraState: Equatable {
+        case checking
+        case authorized
+        case unavailable(String)
+    }
+
     let onScanned: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var unavailableReason: String? = nil
+    @State private var cameraState: CameraState = .checking
 
     var body: some View {
         NavigationStack {
             Group {
-                if let unavailableReason {
+                switch cameraState {
+                case .checking:
+                    ProgressView()
+                        .tint(Volleya.accent)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Volleya.bg)
+                case .unavailable(let reason):
                     VStack(spacing: 16) {
-                        Text(unavailableReason)
-                            .shuttlType(ShuttlType.bodyMedium)
-                            .foregroundStyle(Shuttl.textSecondary)
+                        Text(reason)
+                            .volleyaType(VolleyaType.bodyMedium)
+                            .foregroundStyle(Volleya.textSecondary)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 32)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Shuttl.bg)
-                } else {
+                    .background(Volleya.bg)
+                case .authorized:
                     QrCameraRepresentable(
                         onScanned: { payload in
                             onScanned(payload)
                             dismiss()
                         },
                         onUnavailable: {
-                            unavailableReason = PlayerInviteCopy.shared.JOIN_QR_UNAVAILABLE
+                            cameraState = .unavailable(PlayerInviteCopy.shared.JOIN_QR_UNAVAILABLE)
                         }
                     )
                     .ignoresSafeArea(edges: .bottom)
@@ -52,21 +64,21 @@ struct QrCodeScannerSheet: View {
 
     private func checkCameraAvailability() async {
         guard AVCaptureDevice.default(for: .video) != nil else {
-            unavailableReason = PlayerInviteCopy.shared.JOIN_QR_UNAVAILABLE
+            cameraState = .unavailable(PlayerInviteCopy.shared.JOIN_QR_UNAVAILABLE)
             return
         }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
-            unavailableReason = nil
+            cameraState = .authorized
         case .notDetermined:
             let granted = await AVCaptureDevice.requestAccess(for: .video)
-            if !granted {
-                unavailableReason = PlayerInviteCopy.shared.JOIN_QR_UNAVAILABLE
-            }
+            cameraState = granted
+                ? .authorized
+                : .unavailable(PlayerInviteCopy.shared.JOIN_QR_UNAVAILABLE)
         case .denied, .restricted:
-            unavailableReason = PlayerInviteCopy.shared.JOIN_QR_UNAVAILABLE
+            cameraState = .unavailable(PlayerInviteCopy.shared.JOIN_QR_UNAVAILABLE)
         @unknown default:
-            unavailableReason = PlayerInviteCopy.shared.JOIN_QR_UNAVAILABLE
+            cameraState = .unavailable(PlayerInviteCopy.shared.JOIN_QR_UNAVAILABLE)
         }
     }
 }
@@ -86,8 +98,22 @@ private final class QrScannerViewController: UIViewController, AVCaptureMetadata
     private let onScanned: (String) -> Void
     private let onUnavailable: () -> Void
     private let session = AVCaptureSession()
+    /// Single serial queue owning every `AVCaptureSession` configuration,
+    /// `startRunning()`, and `stopRunning()` call so AVFoundation never races
+    /// or blocks the main thread.
+    private let sessionQueue = DispatchQueue(
+        label: "com.badmintontracker.qr-scanner.session",
+        qos: .userInitiated
+    )
     private var previewLayer: AVCaptureVideoPreviewLayer?
+    /// Accessed exclusively on the main thread.
     private var hasDelivered = false
+    /// Accessed exclusively on `sessionQueue`.
+    private var isStopped = false
+    /// Accessed exclusively on `sessionQueue`.
+    private var isConfigured = false
+    /// Accessed exclusively on `sessionQueue`.
+    private var isDelivered = false
 
     init(onScanned: @escaping (String) -> Void, onUnavailable: @escaping () -> Void) {
         self.onScanned = onScanned
@@ -98,27 +124,18 @@ private final class QrScannerViewController: UIViewController, AVCaptureMetadata
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
+    deinit {
+        let captureSession = session
+        sessionQueue.async {
+            if captureSession.isRunning {
+                captureSession.stopRunning()
+            }
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-
-        guard let device = AVCaptureDevice.default(for: .video),
-              let input = try? AVCaptureDeviceInput(device: device),
-              session.canAddInput(input)
-        else {
-            onUnavailable()
-            return
-        }
-        session.addInput(input)
-
-        let output = AVCaptureMetadataOutput()
-        guard session.canAddOutput(output) else {
-            onUnavailable()
-            return
-        }
-        session.addOutput(output)
-        output.setMetadataObjectsDelegate(self, queue: .main)
-        output.metadataObjectTypes = [.qr]
 
         let preview = AVCaptureVideoPreviewLayer(session: session)
         preview.videoGravity = .resizeAspectFill
@@ -126,8 +143,8 @@ private final class QrScannerViewController: UIViewController, AVCaptureMetadata
         view.layer.addSublayer(preview)
         previewLayer = preview
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            self?.session.startRunning()
+        sessionQueue.async { [weak self] in
+            self?.configureAndStartSession()
         }
     }
 
@@ -136,11 +153,64 @@ private final class QrScannerViewController: UIViewController, AVCaptureMetadata
         previewLayer?.frame = view.bounds
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        guard !hasDelivered else { return }
+        sessionQueue.async { [weak self] in
+            guard let self, !self.isDelivered else { return }
+            self.isStopped = false
+            if self.isConfigured && !self.session.isRunning {
+                self.session.startRunning()
+            }
+        }
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        if session.isRunning {
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                self?.session.stopRunning()
+        stopSessionAsync()
+    }
+
+    private func configureAndStartSession() {
+        guard !isStopped, !isDelivered else { return }
+        session.beginConfiguration()
+        guard let device = AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: device),
+              session.canAddInput(input)
+        else {
+            session.commitConfiguration()
+            DispatchQueue.main.async { [weak self] in self?.onUnavailable() }
+            return
+        }
+        session.addInput(input)
+
+        let output = AVCaptureMetadataOutput()
+        guard session.canAddOutput(output) else {
+            session.commitConfiguration()
+            DispatchQueue.main.async { [weak self] in self?.onUnavailable() }
+            return
+        }
+        session.addOutput(output)
+        guard output.availableMetadataObjectTypes.contains(.qr) else {
+            session.commitConfiguration()
+            DispatchQueue.main.async { [weak self] in self?.onUnavailable() }
+            return
+        }
+        output.setMetadataObjectsDelegate(self, queue: .main)
+        output.metadataObjectTypes = [.qr]
+        session.commitConfiguration()
+        isConfigured = true
+
+        guard !isStopped, !isDelivered else { return }
+        session.startRunning()
+    }
+
+    private func stopSessionAsync(delivered: Bool = false) {
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            self.isStopped = true
+            if delivered { self.isDelivered = true }
+            if self.session.isRunning {
+                self.session.stopRunning()
             }
         }
     }
@@ -155,7 +225,7 @@ private final class QrScannerViewController: UIViewController, AVCaptureMetadata
               let value = first.stringValue
         else { return }
         hasDelivered = true
-        session.stopRunning()
+        stopSessionAsync(delivered: true)
         onScanned(value)
     }
 }

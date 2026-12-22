@@ -32,12 +32,12 @@ class InviteCodeFormatTest {
     @Test
     fun qrPayload_round_trips_and_rejects_unrelated_qr_codes() {
         val payload = qrPayloadForCode("k7m4-qp9r")
-        payload shouldBe "shuttl-invite:K7M4QP9R"
+        payload shouldBe "volleya-invite:K7M4QP9R"
         parseQrInvitePayload(payload) shouldBe "K7M4QP9R"
-        parseQrInvitePayload("SHUTTL-INVITE:k7m4-qp9r") shouldBe "K7M4QP9R"
+        parseQrInvitePayload("VOLLEYA-INVITE:k7m4-qp9r") shouldBe "K7M4QP9R"
         parseQrInvitePayload("K7M4-QP9R") shouldBe "K7M4QP9R"
         parseQrInvitePayload("https://example.com/menu") shouldBe null
-        parseQrInvitePayload("shuttl-invite:INVALID0") shouldBe null
+        parseQrInvitePayload("volleya-invite:INVALID0") shouldBe null
     }
 
     @Test
@@ -49,7 +49,7 @@ class InviteCodeFormatTest {
 
     @Test
     fun inviteCodeEntry_keeps_only_code_characters_uppercased_and_capped_at_eight() {
-        inviteCodeEntry("shuttl-invite:k7m4-qp9r").chars shouldBe "K7M4QP9R"
+        inviteCodeEntry("volleya-invite:k7m4-qp9r").chars shouldBe "K7M4QP9R"
         inviteCodeEntry(" k7m4 qp9r extra").chars shouldBe "K7M4QP9R"
         inviteCodeEntry("k7-m").chars shouldBe "K7M"
         inviteCodeEntry("").chars shouldBe ""

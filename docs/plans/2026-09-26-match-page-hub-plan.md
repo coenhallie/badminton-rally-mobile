@@ -27,10 +27,10 @@
   ```
   `iosAppTests` and `iosAppUITests` report separately; add both counts. `** TEST SUCCEEDED **` also prints for skipped UI tests: read the `Test Case '...' (passed|skipped)` lines in `/tmp/ios-test.log`. After adding or deleting a Swift file, commit the regenerated `iosApp/iosApp.xcodeproj/project.pbxproj` (tracked and generated: never hand-edit), and confirm a new file's `.o` exists under `iosApp/build/DerivedData` before trusting a green build.
 - **SKIE:** Kotlin enums are Swift enums (`MatchPageSection.analysis`); a nullable Kotlin enum is a Swift optional (`MatchWhere?` already works this way); top-level functions are `FileNameKt.fn(...)` (`MatchPageSectionKt.matchPageSections(item:)`); a Kotlin extension function is a method on its receiver (`list.matchPageItem(scoreLogId:videoId:entryId:)`); objects are `Thing.shared`; Kotlin default arguments do not reach Swift.
-- **iOS lint tests** walk `Sources`: `TypographyAdoptionTests` fails any `.font(` outside `Theme/` (use `.shuttlType(ShuttlType.x)`); `SystemImageTests` checks every `Image(systemName: "literal")` resolves.
+- **iOS lint tests** walk `Sources`: `TypographyAdoptionTests` fails any `.font(` outside `Theme/` (use `.volleyaType(VolleyaType.x)`); `SystemImageTests` checks every `Image(systemName: "literal")` resolves.
 - **iOS deployment target is 17.**
 - **Copy:** no em dash in any string, comment or commit message. Sentence case. US spelling ("analyze"). Every new user-facing string lives in shared `MatchPageCopy` (Task 1), never re-typed per platform. Section labels are exactly `Points`, `Match`, `Rallies`, `Analysis`; panel labels stay `Heatmap`, `Base`, `Skeleton`.
-- **Colour:** tokens only (`ShuttlTheme.extended.*` / `MaterialTheme.colorScheme.*` on Android, `Shuttl.*` on iOS). Material components get every colour and shape set explicitly. Light theme: `bgInput == bgTertiary`, so never stack one on the other.
+- **Colour:** tokens only (`VolleyaTheme.extended.*` / `MaterialTheme.colorScheme.*` on Android, `Volleya.*` on iOS). Material components get every colour and shape set explicitly. Light theme: `bgInput == bgTertiary`, so never stack one on the other.
 - **Commits:** conventional prefix, body says why. **No `Co-Authored-By` trailer, no "Generated with" footer.** Do not hand-edit `CHANGELOG.md`.
 - **Comments:** this codebase explains *why*, generously, at decisions that look arbitrary. Match it. When you move or delete code, rewrite every comment that describes a tab, the Analytics list, the local player screen, the heatmap route or "Clips on this phone"; do not leave one describing code that is gone.
 
@@ -54,7 +54,7 @@
 **Android (modified):** `match/MatchScreen.kt`, `nav/Route.kt`, `AuthGate.kt`, `cliplist/ClipListScreen.kt`, `home/HomeScreen.kt`.
 **Android (deleted):** `localvideo/LocalPlayerScreen.kt` (Task 3), `home/HomeNavigationBar.kt`, `home/MatchesTab.kt`, `home/SettingsTab.kt`, `home/TabTopBar.kt`, `analytics/AnalyticsScreen.kt`, `analytics/AnalyticsRows.kt`, `analytics/AnalyticsDetailScreen.kt`, tests `analytics/AnalyticsRowsTest.kt`, `analytics/DetailSubtitleTest.kt` (Task 4). `analytics/CloudAnalysisPanelsTest.kt` moves to `match/`.
 
-**iOS (new):** `iosApp/Sources/Match/MatchVideoSection.swift`, `Match/AnalysisSection.swift`, `Match/DeviceRalliesSection.swift`, `Components/ShuttlToast.swift`, `Home/MatchesScreen.swift` (from `Home/MatchesTabView.swift`), `Home/HomeHeader.swift` (from `Home/TabHeader.swift`).
+**iOS (new):** `iosApp/Sources/Match/MatchVideoSection.swift`, `Match/AnalysisSection.swift`, `Match/DeviceRalliesSection.swift`, `Components/VolleyaToast.swift`, `Home/MatchesScreen.swift` (from `Home/MatchesTabView.swift`), `Home/HomeHeader.swift` (from `Home/TabHeader.swift`).
 **iOS (modified):** `Match/MatchView.swift`, `Home/HomeView.swift`, `ClipList/ClipListView.swift`, `Home/SettingsView.swift`, the four `iosApp/UITests/*.swift`.
 **iOS (deleted):** `LocalVideo/LocalPlayerView.swift`, `LocalVideo/LocalPlayerRoute.swift` (its `LocalVideoEntry: Identifiable` extension moves), `LocalAnalysis/LocalClipsView.swift` (Task 7); `Analytics/AnalyticsListView.swift`, `Analytics/AnalyticsRows.swift`, `Analytics/AnalyticsDetailView.swift` (helpers move), `Tests/AnalyticsRowsTests.swift` (Task 8).
 
@@ -646,7 +646,7 @@ fun DeviceRalliesSection(entryId: String, localAnalysis: LocalAnalysisRunner, mo
     val clips = remember(entryId) { localAnalysis.storedClips(entryId) }
     var playing by remember { mutableStateOf<ClipCutter.Clip?>(null) }
     playing?.let { LocalClipPlayerDialog(clip = it, onDismiss = { playing = null }) }
-    val shape = RoundedCornerShape(ShuttlRadius.large)
+    val shape = RoundedCornerShape(VolleyaRadius.large)
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 12.dp)) {
         if (clips.isEmpty()) item(key = "empty") { PanelMessage(MatchPageCopy.DEVICE_CLIPS_EMPTY) }
         items(clips, key = { it.index }) { clip ->
@@ -668,7 +668,7 @@ fun DeviceRalliesSection(entryId: String, localAnalysis: LocalAnalysisRunner, mo
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Icon(ShuttlIcons.Play, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                Icon(VolleyaIcons.Play, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -718,7 +718,7 @@ fun AnalysisSection(
 ) {
     // ... the moved lines, with every `entryId` renamed `analysisId` ...
     Column(modifier.fillMaxSize()) {
-        // ... the moved `if (panels.size > 1) ShuttlPillTabs(...) else Text("HEATMAP", ...)` and `when (panel)` ...
+        // ... the moved `if (panels.size > 1) VolleyaPillTabs(...) else Text("HEATMAP", ...)` and `when (panel)` ...
     }
 }
 ```
@@ -765,10 +765,10 @@ fun MatchVideoSection(
 
 ```kotlin
                 analyzeLabel?.let { label ->
-                    ShuttlButton(
+                    VolleyaButton(
                         text = label,
                         onClick = onAnalyze,
-                        variant = ShuttlButtonVariant.Primary,
+                        variant = VolleyaButtonVariant.Primary,
                         modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp),
                     )
                 }
@@ -1003,7 +1003,7 @@ Replace `pageBody` and the `if (videoId != null) PullToRefreshBox ... else ...` 
                 }
                 // A row over one section is a control that does nothing.
                 if (sections.size > 1 && section != null) {
-                    ShuttlPillTabs(
+                    VolleyaPillTabs(
                         labels = sections.map { it.label },
                         selectedIndex = sections.indexOf(section),
                         onSelect = { chosenSection = sections[it] },
@@ -1092,7 +1092,7 @@ private fun RallySortRow(sort: ClipSort, onSort: (ClipSort) -> Unit) {
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
                 modifier = Modifier.semantics { contentDescription = MatchPageCopy.SORT },
             ) {
-                Icon(ShuttlIcons.ListOrdered, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(VolleyaIcons.ListOrdered, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
                     if (sort == ClipSort.RallyOrder) MatchPageCopy.SORT_RALLY_ORDER else MatchPageCopy.SORT_MOST_NOTES,
@@ -1293,7 +1293,7 @@ fun HomeScreen(
             HomeTopBar(HomeCopy.TAB_MATCHES) {
                 BackgroundWorkAction()
                 IconButton(onClick = onSettings) {
-                    Icon(ShuttlIcons.Settings, contentDescription = MatchPageCopy.SETTINGS, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(VolleyaIcons.Settings, contentDescription = MatchPageCopy.SETTINGS, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -1328,7 +1328,7 @@ fun HomeScreen(
 }
 ```
 
-Keep `HorizontalSafeDrawing` and `ADD_BUTTON_CLEARANCE` (rewrite their comments: no bar any more; the clearance is the button's footprint above the gesture inset). `ShuttlIcons.Settings` is the gear the video card already uses (its KDoc says so; update the `SlidersHorizontal` comment, which calls it "the Settings tab", since that icon is now unused: delete `SlidersHorizontal` and `Rows` if `grep` shows no other use). `HomeCopy.TAB_MATCHES` stays as the title until Task 10 renames it.
+Keep `HorizontalSafeDrawing` and `ADD_BUTTON_CLEARANCE` (rewrite their comments: no bar any more; the clearance is the button's footprint above the gesture inset). `VolleyaIcons.Settings` is the gear the video card already uses (its KDoc says so; update the `SlidersHorizontal` comment, which calls it "the Settings tab", since that icon is now unused: delete `SlidersHorizontal` and `Rows` if `grep` shows no other use). `HomeCopy.TAB_MATCHES` stays as the title until Task 10 renames it.
 
 - [ ] **Step 4: AuthGate without tabs**
 
@@ -1434,13 +1434,13 @@ struct DeviceRalliesSection: View {
             // ... the `VStack` from LocalClipsView's body, unchanged, with its
             // empty message reading `MatchPageCopy.shared.DEVICE_CLIPS_EMPTY` ...
         }
-        .background(Shuttl.bg)
+        .background(Volleya.bg)
         // ... LocalClipsView's `.task` (off the main actor) and `.sheet(item: $playing)`, unchanged ...
     }
 }
 ```
 
-`LocalClipsView` keeps only `LocalClipsRoute` and becomes `DeviceRalliesSection(localAnalysis:entryId:)` plus its `.navigationTitle("Clips on this phone")`, `.navigationBarTitleDisplayMode(.inline)` and `.shuttlNavigationBarBackground()`. `LocalClipsTests` still passes (it calls `localClipLabel`, now in the new file).
+`LocalClipsView` keeps only `LocalClipsRoute` and becomes `DeviceRalliesSection(localAnalysis:entryId:)` plus its `.navigationTitle("Clips on this phone")`, `.navigationBarTitleDisplayMode(.inline)` and `.volleyaNavigationBarBackground()`. `LocalClipsTests` still passes (it calls `localClipLabel`, now in the new file).
 
 - [ ] **Step 2: `AnalysisSection.swift`**
 
@@ -1452,7 +1452,7 @@ Move `LocalPlayerView`'s model creation, `liveEntry`, `addSheet`, `deleteTarget`
 
 ```swift
 /// The Match section: the full recording on this phone, with its notes and
-/// label chips, as LocalPlayerView showed it. `ShuttlPlayer` owns fullscreen
+/// label chips, as LocalPlayerView showed it. `VolleyaPlayer` owns fullscreen
 /// itself (a full-screen cover), so nothing is hoisted here, unlike Android.
 ///
 /// `analyzeLabel` is "Analyze" or "Retry" under the player while the match
@@ -1475,13 +1475,13 @@ struct MatchVideoSection: View {
 }
 ```
 
-In `content(_:)`: drop `.navigationTitle` and the whole `.toolbar`; after the `ShuttlPlayer` add
+In `content(_:)`: drop `.navigationTitle` and the whole `.toolbar`; after the `VolleyaPlayer` add
 
 ```swift
             if let analyzeLabel {
                 Button(analyzeLabel, action: onAnalyze)
                     .buttonStyle(PrimaryButtonStyle())
-                    .padding(.horizontal, ShuttlGutter.page)
+                    .padding(.horizontal, VolleyaGutter.page)
                     .padding(.bottom, 8)
             }
 ```
@@ -1491,8 +1491,8 @@ and replace the trailing storage-note `Text` in the `List` with a header row abo
 ```swift
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("Notes are saved on this phone and are removed if you remove the video from the app.")
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textTertiary)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textTertiary)
                 Spacer(minLength: 0)
                 Button {
                     addSheet = AddSheetItem(timestamp: model.currentTimestampSeconds())
@@ -1501,7 +1501,7 @@ and replace the trailing storage-note `Text` in the `List` with a header row abo
                 }
                 .accessibilityLabel(MatchPageCopy.shared.ADD_NOTE)
             }
-            .padding(.horizontal, ShuttlGutter.page)
+            .padding(.horizontal, VolleyaGutter.page)
             .padding(.top, 8)
 ```
 
@@ -1580,17 +1580,17 @@ Add `let listModel: ClipListModel` (doc: the app's one list model; the page find
 
 In `init`, `_chosenSection = State(initialValue: route.section)` replaces the facet line. `effectiveVideoId` becomes `item?.videoId ?? route.videoId ?? matchModel.log?.videoId`. `title` takes `item?.title` first (keep the rest as the fallback before the list has it). `isMissing` becomes `item == nil && ((route.scoreLogId != nil && matchModel.log == nil && effectiveVideoId == nil) || (route.scoreLogId == nil && route.videoId == nil && route.entryId.map { id in rally.localVideos.get(id: id) == nil } == true))`, and its message reads `MatchPageCopy.shared.MISSING`.
 
-In `body`, replace the `if hasPoints && hasRallies { ShuttlPillTabs ... }` and `listContent` with:
+In `body`, replace the `if hasPoints && hasRallies { VolleyaPillTabs ... }` and `listContent` with:
 
 ```swift
                         if sections.count > 1, let section {
-                            ShuttlPillTabs(
+                            VolleyaPillTabs(
                                 labels: sections.map(\.label),
                                 selectedIndex: sections.firstIndex(of: section) ?? 0,
                                 onSelect: { chosenSection = sections[$0] },
                                 accessibilityLabel: MatchPageCopy.shared.SECTIONS
                             )
-                            .padding(.horizontal, ShuttlGutter.page)
+                            .padding(.horizontal, VolleyaGutter.page)
                             .padding(.vertical, 8)
                         }
                         sectionContent
@@ -1663,8 +1663,8 @@ In `listBody`, before `RalliesFacet` (only in the rallies branch, only when `cli
                             sort == .rallyOrder ? MatchPageCopy.shared.SORT_RALLY_ORDER : MatchPageCopy.shared.SORT_MOST_NOTES,
                             systemImage: "arrow.up.arrow.down"
                         )
-                        .shuttlType(ShuttlType.labelMedium)
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .volleyaType(VolleyaType.labelMedium)
+                        .foregroundStyle(Volleya.textSecondary)
                     }
                     .accessibilityLabel(MatchPageCopy.shared.SORT)
                 }
@@ -1703,14 +1703,14 @@ git commit -m "feat(ios): the match page shows Points, Match, Rallies and Analys
 ### Task 8: iOS without the tab bar: the list as root, Settings as a page, the run as a toast
 
 **Files:**
-- Create: `iosApp/Sources/Components/ShuttlToast.swift`
+- Create: `iosApp/Sources/Components/VolleyaToast.swift`
 - Rename: `Home/MatchesTabView.swift` to `Home/MatchesScreen.swift`, `Home/TabHeader.swift` to `Home/HomeHeader.swift`
 - Modify: `Home/HomeView.swift`, `Home/SettingsView.swift`, `ClipList/MatchListFeed.swift` and `ClipList/ClipListView.swift` (comments), the four UI tests
 - Delete: `Analytics/AnalyticsListView.swift`, `Analytics/AnalyticsRows.swift`, `Tests/AnalyticsRowsTests.swift`; `AnalyticsDetailView` (the struct)
 
 **Interfaces:**
 - Consumes: `finishedRunMessage`, `sectionAfterRun`, `RunAnnouncement.announce`, `MatchPageCopy` (Task 1).
-- Produces: `struct ShuttlToast` and `.shuttlToast(_ toast: Binding<ToastMessage?>)`; `struct ToastMessage: Equatable { let text: String; let actionLabel: String?; let action: (() -> Void)? }`.
+- Produces: `struct VolleyaToast` and `.volleyaToast(_ toast: Binding<ToastMessage?>)`; `struct ToastMessage: Equatable { let text: String; let actionLabel: String?; let action: (() -> Void)? }`.
 
 - [ ] **Step 1: The toast**
 
@@ -1732,28 +1732,28 @@ struct ToastMessage: Equatable {
     static func == (a: ToastMessage, b: ToastMessage) -> Bool { a.id == b.id }
 }
 
-private struct ShuttlToast: View {
+private struct VolleyaToast: View {
     let message: ToastMessage
     let onDone: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
             Text(message.text)
-                .shuttlType(ShuttlType.bodyMedium)
-                .foregroundStyle(Shuttl.bg)
+                .volleyaType(VolleyaType.bodyMedium)
+                .foregroundStyle(Volleya.bg)
                 .lineLimit(2)
             Spacer(minLength: 0)
             if let label = message.actionLabel, let action = message.action {
                 Button(label) { action(); onDone() }
-                    .shuttlType(ShuttlType.labelMedium)
-                    .foregroundStyle(Shuttl.accent)
+                    .volleyaType(VolleyaType.labelMedium)
+                    .foregroundStyle(Volleya.accent)
                     .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(Shuttl.textHeading, in: RoundedRectangle(cornerRadius: ShuttlRadius.medium))
-        .padding(.horizontal, ShuttlGutter.page)
+        .background(Volleya.textHeading, in: RoundedRectangle(cornerRadius: VolleyaRadius.medium))
+        .padding(.horizontal, VolleyaGutter.page)
         .task(id: message.id) {
             AccessibilityNotification.Announcement(message.text).post()
             try? await Task.sleep(for: .seconds(4))
@@ -1764,10 +1764,10 @@ private struct ShuttlToast: View {
 
 extension View {
     /// Shows `toast` at the bottom, `bottomInset` above the edge, until it times out or its action runs.
-    func shuttlToast(_ toast: Binding<ToastMessage?>, bottomInset: CGFloat) -> some View {
+    func volleyaToast(_ toast: Binding<ToastMessage?>, bottomInset: CGFloat) -> some View {
         overlay(alignment: .bottom) {
             if let message = toast.wrappedValue {
-                ShuttlToast(message: message) { toast.wrappedValue = nil }
+                VolleyaToast(message: message) { toast.wrappedValue = nil }
                     .padding(.bottom, bottomInset)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -1777,7 +1777,7 @@ extension View {
 }
 ```
 
-Check the three tokens against `Theme/ShuttlPalette.swift` (`Shuttl.textHeading` as the inverse surface, `Shuttl.bg` on it, `Shuttl.accent` for the action) in both themes: the action must clear 3:1 on the toast. If `ShuttlRadius.medium` or `ShuttlType.bodyMedium` is named differently, use the existing names.
+Check the three tokens against `Theme/VolleyaPalette.swift` (`Volleya.textHeading` as the inverse surface, `Volleya.bg` on it, `Volleya.accent` for the action) in both themes: the action must clear 3:1 on the toast. If `VolleyaRadius.medium` or `VolleyaType.bodyMedium` is named differently, use the existing names.
 
 - [ ] **Step 2: The root screen**
 
@@ -1788,18 +1788,18 @@ Check the three tokens against `Theme/ShuttlPalette.swift` (`Shuttl.textHeading`
                 BackgroundWorkAction()
                 Button(action: onSettings) {
                     Image(systemName: "gearshape")
-                        .shuttlType(ShuttlType.titleMedium)
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .volleyaType(VolleyaType.titleMedium)
+                        .foregroundStyle(Volleya.textSecondary)
                 }
                 .accessibilityLabel(MatchPageCopy.shared.SETTINGS)
             }
 ```
 
-and after its `.overlay` for the Add button: `.shuttlToast($toast, bottomInset: 88)` (the 56pt button, its 16pt margin, 16pt of air).
+and after its `.overlay` for the Add button: `.volleyaToast($toast, bottomInset: 88)` (the 56pt button, its 16pt margin, 16pt of air).
 
 - [ ] **Step 3: Settings as a page**
 
-`SettingsView`: remove its `HomeHeader`/`TabHeader`, the `onLabels` parameter, and add `@State private var showLabels = false`, `.navigationDestination(isPresented: $showLabels) { LabelsView(rally: rally) }`, `.navigationTitle(MatchPageCopy.shared.SETTINGS)`, `.navigationBarTitleDisplayMode(.inline)`, `.shuttlNavigationBarBackground()`, and a toolbar `ToolbarItem(placement: .topBarTrailing) { BackgroundWorkAction() }`. The Labels row's button sets `showLabels = true`. Registering Labels here rather than on `HomeView` keeps a push-from-a-push on the view that is actually on screen.
+`SettingsView`: remove its `HomeHeader`/`TabHeader`, the `onLabels` parameter, and add `@State private var showLabels = false`, `.navigationDestination(isPresented: $showLabels) { LabelsView(rally: rally) }`, `.navigationTitle(MatchPageCopy.shared.SETTINGS)`, `.navigationBarTitleDisplayMode(.inline)`, `.volleyaNavigationBarBackground()`, and a toolbar `ToolbarItem(placement: .topBarTrailing) { BackgroundWorkAction() }`. The Labels row's button sets `showLabels = true`. Registering Labels here rather than on `HomeView` keeps a push-from-a-push on the view that is actually on screen.
 
 - [ ] **Step 4: HomeView without the TabView**
 

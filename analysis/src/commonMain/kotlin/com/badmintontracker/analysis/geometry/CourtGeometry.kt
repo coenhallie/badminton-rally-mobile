@@ -59,11 +59,11 @@ data class CourtKeypoints(
             "center_near", "center_far",
         )
 
-        /** Returns null when any of the 12 keys is absent or malformed. */
+        /** Returns null when any of the 12 keys is absent, malformed, or non-finite. */
         fun fromMap(raw: Map<String, List<Double>>): CourtKeypoints? {
             val pts = ORDER.map { key ->
                 val v = raw[key] ?: return null
-                if (v.size < 2) return null
+                if (v.size < 2 || !v[0].isFinite() || !v[1].isFinite()) return null
                 Point(v[0], v[1])
             }
             return CourtKeypoints(

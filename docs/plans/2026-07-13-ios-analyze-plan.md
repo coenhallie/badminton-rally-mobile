@@ -657,7 +657,7 @@ struct CourtMarkingView: View {
             if marking.isComplete {
                 Text("All points placed")
                     .font(.body.weight(.medium))
-                    .foregroundStyle(Shuttl.accent)
+                    .foregroundStyle(Volleya.accent)
             } else {
                 Text("Tap: \(CourtMarkingSpec.shared.fullLabels[Int(marking.nextIndex)])")
                     .font(.body.weight(.medium))
@@ -666,7 +666,7 @@ struct CourtMarkingView: View {
             Spacer()
             Text("\(marking.points.count) / \(CourtMarkingSpec.shared.TOTAL) points")
                 .font(.footnote)
-                .foregroundStyle(Shuttl.textSecondary)
+                .foregroundStyle(Volleya.textSecondary)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -793,10 +793,10 @@ struct SchematicCourtGuide: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Tap each court landmark in the order shown.")
                         .font(.footnote)
-                        .foregroundStyle(Shuttl.text)
+                        .foregroundStyle(Volleya.text)
                     Text("12 points give precise homography for player tracking, speeds and zones. Pinch to zoom for accuracy.")
                         .font(.footnote)
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .foregroundStyle(Volleya.textSecondary)
                 }
             }
         }
@@ -976,7 +976,7 @@ struct LocalVideoRowView: View {
                     ) {
                         Text(status)
                             .font(.footnote)
-                            .foregroundStyle(Shuttl.textSecondary)
+                            .foregroundStyle(Volleya.textSecondary)
                     }
     // between the VStack and the Menu (after Spacer()), add:
                 if LocalVideoStatus.canAnalyze(stage: entry.stage) {
@@ -985,14 +985,14 @@ struct LocalVideoRowView: View {
                         .foregroundStyle(.black)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(Shuttl.accent)
+                        .background(Volleya.accent)
                         .buttonStyle(.borderless)
                 } else {
                     ProgressView()
                         .controlSize(.small)
                 }
 ```
-(SKIE bridges `AnalyzeProgress.uploadProgress: Float?` as `KotlinFloat?` — hence `.floatValue`; if it arrives as `Float?` directly, drop the accessor. The plain `else` spinner matches Android exactly — `if (row.canAnalyze) ShuttlButton("Analyze") else CircularProgressIndicator` — which shows the small spinner for UPLOADING, PROCESSING, and ANALYZED alike.)
+(SKIE bridges `AnalyzeProgress.uploadProgress: Float?` as `KotlinFloat?` — hence `.floatValue`; if it arrives as `Float?` directly, drop the accessor. The plain `else` spinner matches Android exactly — `if (row.canAnalyze) VolleyaButton("Analyze") else CircularProgressIndicator` — which shows the small spinner for UPLOADING, PROCESSING, and ANALYZED alike.)
 
 - [ ] **Step 6: ClipListView — progress observation, routing, result dialog**
 

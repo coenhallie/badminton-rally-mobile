@@ -33,6 +33,24 @@ class PoseMetricsTest {
         MutableList(Coco.COUNT) { where } to MutableList(Coco.COUNT) { 0.9f }
 
     @Test
+    fun the_same_stance_at_opposite_ends_measures_from_each_own_line() {
+        val identity = listOf(listOf(1.0, 0.0, 0.0), listOf(0.0, 1.0, 0.0), listOf(0.0, 0.0, 1.0))
+        val (points, confidence) = figure()
+        fun measure(y: Double, side: CourtSide?): Double? {
+            points[Coco.LEFT_ANKLE] = Point(2.8, y)
+            points[Coco.RIGHT_ANKLE] = Point(3.3, y)
+            return poseMetrics(points, confidence, identity, side = side).behindServiceLineM
+        }
+        near(1.32, measure(10.0, CourtSide.NEAR), 1e-9, "near")
+        near(1.32, measure(3.4, CourtSide.FAR), 1e-9, "far")
+        near(-0.28, measure(5.0, CourtSide.FAR), 1e-9, "in front")
+        assertNull(measure(10.0, null))
+        assertNull(measure(10.0, CourtSide.FAR))
+        confidence[Coco.RIGHT_ANKLE] = 0f
+        assertNull(measure(3.4, CourtSide.FAR))
+    }
+
+    @Test
     fun a_right_angle_is_ninety_degrees_whichever_way_it_opens() {
         near(90.0, jointAngleDeg(Point(0.0, 0.0), Point(0.0, 1.0), Point(1.0, 1.0)), 1e-9, "angle")
         near(90.0, jointAngleDeg(Point(1.0, 1.0), Point(0.0, 1.0), Point(0.0, 0.0)), 1e-9, "angle")
@@ -82,7 +100,7 @@ class PoseMetricsTest {
         val (kps, conf) = figure()
         kps[Coco.LEFT_ANKLE] = marks.bottomLeft
         kps[Coco.RIGHT_ANKLE] = marks.bottomRight
-        val m = poseMetrics(kps, conf, h)
+        val m = poseMetrics(kps, conf, h, side = CourtSide.NEAR)
         // The corners fit to well under the 0.37m worst-point residual.
         near(6.1, m.stanceM, 0.2, "stance")
         near(13.4 - 8.68, m.behindServiceLineM, 0.2, "behind the service line")
@@ -90,13 +108,13 @@ class PoseMetricsTest {
     }
 
     @Test
-    fun ankles_on_the_far_half_have_a_stance_but_no_service_line_distance() {
+    fun a_near_track_with_ankles_on_the_far_half_has_no_service_line_distance() {
         val (kps, conf) = figure()
         kps[Coco.LEFT_ANKLE] = marks.topLeft
         kps[Coco.RIGHT_ANKLE] = marks.topRight
-        val m = poseMetrics(kps, conf, h)
+        val m = poseMetrics(kps, conf, h, side = CourtSide.NEAR)
         near(6.1, m.stanceM, 0.2, "stance")
-        assertNull(m.behindServiceLineM, "the service-line distance is the near player's")
+        assertNull(m.behindServiceLineM)
         assertNull(m.fromCentreLineM)
     }
 
@@ -106,7 +124,7 @@ class PoseMetricsTest {
         kps[Coco.LEFT_ANKLE] = marks.bottomLeft
         kps[Coco.RIGHT_ANKLE] = marks.bottomRight
         conf[Coco.RIGHT_ANKLE] = 0.1f
-        val m = poseMetrics(kps, conf, h)
+        val m = poseMetrics(kps, conf, h, side = CourtSide.NEAR)
         assertNull(m.stanceM)
         assertNull(m.behindServiceLineM)
     }
@@ -240,14 +258,14 @@ class PoseMetricsTest {
     fun a_panned_pose_measures_through_its_own_frames_fit() {
         val still = standing(0.0, 0.0)
         val panned = standing(30.0, -12.0)
-        val expected = poseMetrics(still.keypoints, still.confidence, h)
-        val actual = poseMetrics(panned.keypoints, panned.confidence, poseCourtFit(h, panned))
+        val expected = poseMetrics(still.keypoints, still.confidence, h, side = CourtSide.NEAR)
+        val actual = poseMetrics(panned.keypoints, panned.confidence, poseCourtFit(h, panned), side = CourtSide.NEAR)
         near(expected.stanceM!!, actual.stanceM, 1e-9, "stance")
         near(expected.behindServiceLineM!!, actual.behindServiceLineM, 1e-9, "behind the service line")
         // And through the marking frame's fit it would not: the pan is what
         // the fit is there to undo.
-        val unmapped = poseMetrics(panned.keypoints, panned.confidence, h)
-        assertTrue(abs(expected.behindServiceLineM!! - unmapped.behindServiceLineM!!) > 0.05)
+        val unmapped = poseMetrics(panned.keypoints, panned.confidence, h, side = CourtSide.NEAR)
+        assertTrue(abs(expected.behindServiceLineM - unmapped.behindServiceLineM!!) > 0.05)
     }
 
     @Test

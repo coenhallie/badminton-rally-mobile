@@ -19,6 +19,17 @@ fixture meant to exercise pose work, and expect to need a much shorter window.
 import argparse, json
 from pathlib import Path
 
+# Only fields read by analysis/src/commonTest/.../CorpusFixture.kt (CloudClip).
+# Everything else on a rally_clips row (owner_id, clip_storage_path,
+# thumbnail_storage_path, title, video_id, id, created_at, ...) is stripped so
+# committed fixtures never carry production PII or storage paths.
+CLIP_FIXTURE_FIELDS = ("rally_index", "start_timestamp", "end_timestamp")
+
+
+def project_clip_fixture(clip: dict) -> dict:
+    """Project a rally_clips row down to the non-PII timing fields read by tests."""
+    return {field: clip[field] for field in CLIP_FIXTURE_FIELDS}
+
 
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -92,8 +103,13 @@ def main() -> int:
     results["trimmed_window"] = {"start": args.start, "end": args.end,
                                  "start_frame": f0, "end_frame": f1}
 
+    # Project each rally_clips row down to only the non-PII fields consumed by
+    # CorpusFixture.kt (rally_index, start_timestamp, end_timestamp), stripping
+    # owner_id, storage paths, titles, and database IDs before fixtures are
+    # committed.
     clips = [
-        c for c in json.loads((src / "clips.json").read_text())
+        project_clip_fixture(c)
+        for c in json.loads((src / "clips.json").read_text())
         if c["start_timestamp"] >= args.start and c["end_timestamp"] <= args.end
     ]
 

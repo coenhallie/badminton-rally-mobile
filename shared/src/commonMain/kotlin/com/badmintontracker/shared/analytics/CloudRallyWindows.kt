@@ -2,6 +2,7 @@ package com.badmintontracker.shared.analytics
 
 import com.badmintontracker.analysis.player.RallyWindow
 import com.badmintontracker.shared.model.RallyClip
+import com.badmintontracker.shared.util.videoJoinKey
 
 /**
  * The rallies of a CLOUD-analysed video, as the spans a base position is
@@ -27,14 +28,16 @@ import com.badmintontracker.shared.model.RallyClip
  *   Filtering here rather than at the two call sites so neither can forget it
  *   and measure one match's medians over another's rallies.
  */
-fun cloudRallyWindows(clips: List<RallyClip>, videoId: String): List<RallyWindow> =
-    clips.asSequence()
-        .filter { it.videoId == videoId }
+fun cloudRallyWindows(clips: List<RallyClip>, videoId: String): List<RallyWindow> {
+    val key = videoId.videoJoinKey()
+    return clips.asSequence()
+        .filter { it.videoId.videoJoinKey() == key }
         // rally_index is 1-based in this project and RallyWindow.index is what
         // the panel prints. No +1 anywhere.
         .map { RallyWindow(it.rallyIndex, it.startTimestamp.toDouble(), it.endTimestamp.toDouble()) }
         .sortedBy { it.index }
         .toList()
+}
 
 /**
  * The windows to measure against, given both sources.

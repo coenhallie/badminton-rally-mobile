@@ -6,6 +6,9 @@ import com.russhwolf.settings.MapSettings
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 
 class ScoreEditTest {
@@ -32,17 +35,72 @@ class ScoreEditTest {
     private val A = Side.AWAY
 
     @Test
-    fun raising_a_side_adds_rallies_won_by_that_side_and_it_serves_next() {
-        // The usual reason to reach for the editor: rallies went by unscored. They
-        // were real rallies, so they are added as rallies and the count still
-        // lines up with the clips the video is cut into.
+    fun a_saved_correction_replays_the_server_but_reports_no_invented_winners() {
+        val b = board()
+        b.scorer.editScore(5, 3, A) shouldBe true
+        val saved = Json.decodeFromString<ScoreLog>(Json.encodeToString(b.log))
+        saved.state().server shouldBe A
+        saved.state().pointCount shouldBe 8
+        matchTimeline(saved.state()).size shouldBe 1
+        exportMatchText(saved, emptyList()) shouldBe "Thu League\n5-3\n\nScore correction · 5-3"
+    }
+
+    @Test
+    fun a_later_edit_preserves_real_points_and_notes_and_keeps_adjacent_corrections_distinct() {
+        val b = board()
+        b.play(H)
+        b.tag(0, "Smash", "good angle")
+        b.scorer.editScore(5, 3, A) shouldBe true
+        b.scorer.editScore(6, 3, H) shouldBe true
+        b.scorer.logMoment(listOf(PointTag("Interval", null)))
+        b.play(A)
+        b.tag(9, "Net", "tight")
+        // Reduce the correction before removing a real point.
+        b.scorer.editScore(6, 3, null) shouldBe true
+        val timeline = matchTimeline(b.state)
+        timeline.size shouldBe 5
+        timeline.filterIsInstance<TimelineEntry.Rally>().map { it.point.comment } shouldBe listOf("good angle", "tight")
+        b.state.moments.single().afterPoints shouldBe 8
+        buildScoreTagSummary(b.state).taggedPointCount shouldBe 2
+        exportMatchText(b.log, emptyList(), TimeZone.UTC).lines().takeLast(5) shouldBe listOf(
+            "1. 1-0 Home - Smash (good angle)", "Score correction · 5-2", "Score correction · 6-2", "At 18:00: Interval",
+            "9. 6-3 Away - Net (tight)",
+        )
+    }
+
+    @Test
+    fun a_correction_cannot_be_tagged_as_a_played_rally_or_count_toward_shot_statistics() {
+        val b = board()
+        b.scorer.editScore(5, 3, A)
+        boardTarget(b.state, 7) shouldBe BoardTarget.Moments
+        boardCaption(b.state, BoardTarget.Moments, true, null) shouldBe "Score correction · 5-3"
+        b.tag(7, "Smash")
+        buildScoreTagSummary(b.state).isEmpty shouldBe true
+    }
+
+    @Test
+    fun undo_removes_the_entire_adjustment_instead_of_exposing_an_inferred_intermediate_score() {
+        val b = board()
+        b.play(H)
+        b.scorer.editScore(5, 3, A)
+        val undone = b.scorer.undo()!!
+        b.state.currentGame shouldBe SideScore(1, 0)
+        b.log.undoneNotice(undone, emptyList()) shouldBe "Score correction undone"
+        b.scorer.redo(undone)
+        b.state.currentGame shouldBe SideScore(5, 3)
+        b.state.server shouldBe A
+    }
+
+    @Test
+    fun raising_a_side_adds_a_correction_and_it_serves_next() {
         val b = board()
         b.play(H, A, H, A, A)
         val plan = b.log.planScoreEdit(home = 4, away = 3, nextServer = null, players = emptyList())
         plan.problem.shouldBeNull()
         plan.canSave shouldBe true
-        plan.summary shouldBe "Adds 2 rallies for Home."
-        plan.events.drop(5) shouldBe listOf(ScoreEvent.PointTo(H), ScoreEvent.PointTo(H))
+        plan.summary shouldBe "Adds 2 points for Home."
+        matchTimeline(b.log.copy(events = plan.events).state()).last() shouldBe
+            TimelineEntry.Correction(6, SideScore(4, 3))
         plan.server shouldBe H
     }
 
@@ -55,7 +113,7 @@ class ScoreEditTest {
         b.tag(2, "Lift", comment = "too short")
         b.tag(3, "Drop")
         val plan = b.log.planScoreEdit(home = 1, away = 2, nextServer = null, players = emptyList())
-        plan.summary shouldBe "Removes 1 rally from Home, with its tags or note."
+        plan.summary shouldBe "Removes 1 point from Home, with its tags or note."
         val after = foldMatchState(b.log.rules, b.log.setup, plan.events)
         after.currentGame shouldBe SideScore(home = 1, away = 2)
         after.points.map { it.wonBy } shouldBe listOf(H, A, A)
@@ -87,7 +145,7 @@ class ScoreEditTest {
         b.tag(20, "Winner")
         b.play(A, H, A)
         val plan = b.log.planScoreEdit(home = 0, away = 0, nextServer = null, players = emptyList())
-        plan.summary shouldBe "Removes 1 rally from Home and 2 from Away."
+        plan.summary shouldBe "Removes 1 point from Home and 2 from Away."
         plan.events shouldBe b.log.events.dropPointsFrom(21)
         val after = foldMatchState(b.log.rules, b.log.setup, plan.events)
         after.completedGames shouldBe listOf(SideScore(home = 21, away = 0))
@@ -125,7 +183,7 @@ class ScoreEditTest {
         repeat(19) { b.play(H, A) }
         val plan = b.log.planScoreEdit(home = 21, away = 19, nextServer = null, players = emptyList())
         plan.problem.shouldBeNull()
-        plan.summary shouldBe "Adds 2 rallies for Home. Home takes game 1."
+        plan.summary shouldBe "Adds 2 points for Home. Home takes game 1."
         val after = foldMatchState(b.log.rules, b.log.setup, plan.events)
         after.completedGames shouldBe listOf(SideScore(home = 21, away = 19))
         after.gameIndex shouldBe 1
@@ -139,7 +197,7 @@ class ScoreEditTest {
         val b = board(ScoringRules.of(GamePoints.ELEVEN, MatchSets.ONE))
         b.play(A, 3)
         val plan = b.log.planScoreEdit(home = 11, away = 3, nextServer = null, players = emptyList())
-        plan.summary shouldBe "Adds 11 rallies for Home. Home wins the match."
+        plan.summary shouldBe "Adds 11 points for Home. Home wins the match."
         plan.server.shouldBeNull()
         plan.servers shouldBe SideFlags.NONE
     }
@@ -149,7 +207,7 @@ class ScoreEditTest {
         val b = board(ScoringRules.of(GamePoints.ELEVEN, MatchSets.ONE))
         b.play(H, 11)
         val plan = b.log.planScoreEdit(home = 10, away = 0, nextServer = null, players = emptyList())
-        plan.summary shouldBe "Removes 1 rally from Home. The match is back in play."
+        plan.summary shouldBe "Removes 1 point from Home. The match is back in play."
         foldMatchState(b.log.rules, b.log.setup, plan.events).isOver shouldBe false
     }
 
@@ -186,11 +244,11 @@ class ScoreEditTest {
         kept.servers shouldBe SideFlags(home = true, away = true)
         // Left alone, the side serving now keeps the serve.
         kept.server shouldBe H
-        kept.events.last() shouldBe ScoreEvent.PointTo(H)
+        (kept.events.last() as ScoreEvent.PointTo).side shouldBe H
 
         val handed = b.log.planScoreEdit(home = 3, away = 3, nextServer = A, players = emptyList())
         handed.server shouldBe A
-        handed.events.last() shouldBe ScoreEvent.PointTo(A)
+        (handed.events.last() as ScoreEvent.PointTo).side shouldBe A
         foldMatchState(b.log.rules, b.log.setup, handed.events).server shouldBe A
     }
 
@@ -226,7 +284,7 @@ class ScoreEditTest {
     fun the_sides_are_called_by_their_players_once_named() {
         val b = board()
         b.scorer.updateDetails("Thu League", null, MatchPlayers(null, null, listOf("Coen"), listOf("Marco")))
-        b.log.planScoreEdit(home = 0, away = 1, nextServer = null, players = emptyList()).summary shouldBe "Adds 1 rally for Marco."
+        b.log.planScoreEdit(home = 0, away = 1, nextServer = null, players = emptyList()).summary shouldBe "Adds 1 point for Marco."
     }
 
     @Test
@@ -235,7 +293,7 @@ class ScoreEditTest {
         b.scorer.updateDetails("Thu League", null, MatchPlayers("player-marco", null, emptyList(), listOf("Li")))
         val marco = Player("player-marco", "owner-1", "Marco", null, t0, t0)
         b.log.planScoreEdit(home = 1, away = 0, nextServer = null, players = listOf(marco)).summary shouldBe
-            "Adds 1 rally for Marco."
+            "Adds 1 point for Marco."
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.badmintontracker.analysis.player
 
+import com.badmintontracker.analysis.geometry.Court
 import com.badmintontracker.analysis.geometry.CourtKeypoints
 import com.badmintontracker.analysis.geometry.Matrix3x3
 import com.badmintontracker.analysis.geometry.Point
@@ -8,6 +9,8 @@ import com.badmintontracker.analysis.geometry.invert3x3
 import com.badmintontracker.analysis.normalizeFps
 import com.badmintontracker.analysis.raw.RawInference
 import com.badmintontracker.analysis.raw.RawPerson
+import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * The near player's path across the match, and how well it is known.
@@ -181,12 +184,12 @@ fun selectPlayers(raw: RawInference, keypoints: CourtKeypoints): List<PlayerSele
     // side's player reaching across the net (crossedFrom), judged against the
     // other side's path.
     val paths = CourtSide.entries.associateWith { side ->
-        val frames = seen.getValue(side)
+        val frames = excludeStationaryObservers(seen.getValue(side), fps)
         val chosen = chooseSidePath(
             frames.map { f ->
                 f.passed.map { p ->
                     SideCandidate(
-                        p.sample.frame, p.sample.courtPosition, p.person.boxConfidence,
+                        p.sample.frame, p.sample.courtPosition, p.boxConfidence,
                         outsideLinesM(p.sample.courtPosition, side),
                     )
                 }
@@ -219,6 +222,57 @@ fun selectPlayers(raw: RawInference, keypoints: CourtKeypoints): List<PlayerSele
             poses.add(PlayerPose(f.frame, f.timestamp, original.keypoints, original.keypointConfidence, f.camera))
         }
         PlayerSelection(side, PlayerTrack(samples, framesWithPose, counts), poses)
+    }
+}
+
+private const val POST_RADIUS_M = 0.65
+
+/** Stay outside the playing area even on a narrow singles court. */
+private fun Point.besidePost(): Int {
+    if (abs(y - Court.LENGTH / 2) > 2.0) return 0
+    return when {
+        x < -1.0 -> -1
+        x > Court.WIDTH_DOUBLES + 1.0 -> 1
+        else -> 0
+    }
+}
+
+/**
+ * A lone official can win a path during an occlusion. Work in the marking
+ * frame, separately for each side and post. Look for repeated support at
+ * a fixed position across several seconds before excluding any candidate.
+ * This runs before the recovery pass too, so these frames can request zoom.
+ */
+private fun excludeStationaryObservers(frames: List<SeenFrame>, fps: Double): List<SeenFrame> {
+    val byPost = mutableMapOf<Int, MutableList<Pair<Double, Point>>>()
+    for (frame in frames) {
+        if (!frame.timestamp.isFinite()) continue
+        for (candidate in frame.passed) {
+            val point = candidate.sample.courtPosition
+            val post = point.besidePost()
+            if (post != 0) byPost.getOrPut(post) { mutableListOf() }.add(frame.timestamp to point)
+        }
+    }
+    fun close(p: Point, centre: Point) = hypot(p.x - centre.x, p.y - centre.y) < POST_RADIUS_M
+
+    val observers = mutableMapOf<Int, Point>()
+    for ((post, samples) in byPost) {
+        if (samples.size < fps) continue
+        val mid = samples.size / 2
+        val centre = Point(samples.map { it.second.x }.sorted()[mid], samples.map { it.second.y }.sorted()[mid])
+        val times = samples.filter { close(it.second, centre) }.map { it.first }.distinct()
+        // Duplicates from a crop and the full frame are one observation.
+        if (times.size < fps || times.size < samples.distinctBy { it.first }.size * 0.65) continue
+        if (times.last() - times.first() < 3.0 || times.distinctBy { it.toInt() }.size < 4) continue
+        observers[post] = centre
+    }
+    if (observers.isEmpty()) return frames
+    return frames.map { f ->
+        val keep = f.passed.filterNot {
+            val p = it.sample.courtPosition
+            observers[p.besidePost()]?.let { centre -> close(p, centre) } == true
+        }
+        if (keep.size == f.passed.size) f else SeenFrame(f.frame, f.timestamp, f.camera, f.persons, keep)
     }
 }
 

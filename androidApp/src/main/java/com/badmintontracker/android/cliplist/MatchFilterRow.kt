@@ -3,29 +3,27 @@ package com.badmintontracker.android.cliplist
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -38,12 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -51,9 +44,10 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlRadius
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaTypeExtras
 import com.badmintontracker.shared.matchlist.MatchListCopy
 import com.badmintontracker.shared.matchlist.MatchListFilter
 import com.badmintontracker.shared.matchlist.MatchListSort
@@ -65,6 +59,7 @@ import com.badmintontracker.shared.matchlist.showsFilters
  * end of a slim row: the glyphs still need naming on a short list, where a
  * filter or an order would not earn its chrome.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MatchFilterRow(
     showChips: Boolean,
@@ -74,59 +69,47 @@ internal fun MatchFilterRow(
     onSort: (MatchListSort) -> Unit,
     onLegend: () -> Unit,
 ) {
-    Row(
+    // Keep sort and info together as an atomic unit so they wrap cleanly onto
+    // a second line on compact widths instead of being squeezed beside chips.
+    FlowRow(
         modifier = Modifier
-            .fillMaxWidth()
-            // The end inset backs out the IconButton's own 12dp, as the row
-            // menu does, so the glyph lines up with the kebabs below it.
-            .padding(start = DrawerList.sideMargin, end = DrawerList.sideMargin - 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .courtsideContentWidth()
+            .padding(start = DrawerList.sideMargin, end = DrawerList.sideMargin - 12.dp)
+            .then(
+                if (showChips) Modifier.selectableGroup().semantics { contentDescription = MatchListCopy.FILTER_GROUP }
+                else Modifier,
+            ),
+        horizontalArrangement = if (showChips) Arrangement.spacedBy(PillGap) else Arrangement.End,
     ) {
         if (showChips) {
-            val chipScroll = rememberScrollState()
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fadedEdges(chipScroll)
-                    // One line at the list's width; at a large font scale it
-                    // scrolls rather than wrapping into a second row of chips.
-                    .horizontalScroll(chipScroll)
-                    // One named group, not three unlabelled choices: without
-                    // the name TalkBack reads the three pills with nothing to
-                    // say they are one control choosing one filter. The same
-                    // label iOS gives its group.
-                    .selectableGroup()
-                    .semantics { contentDescription = MatchListCopy.FILTER_GROUP },
-                horizontalArrangement = Arrangement.spacedBy(PillGap),
-            ) {
-                FilterPill(MatchListCopy.FILTER_ALL, selected == MatchListFilter.ALL) { onSelect(MatchListFilter.ALL) }
-                FilterPill(MatchListCopy.FILTER_ON_THIS_PHONE, selected == MatchListFilter.ON_THIS_PHONE) {
-                    onSelect(MatchListFilter.ON_THIS_PHONE)
-                }
-                FilterPill(MatchListCopy.FILTER_NOT_ANALYZED, selected == MatchListFilter.NOT_ANALYZED) {
-                    onSelect(MatchListFilter.NOT_ANALYZED)
-                }
+            FilterPill(MatchListCopy.FILTER_ALL, selected == MatchListFilter.ALL) {
+                onSelect(MatchListFilter.ALL)
             }
-            // Outside the chips' scroll, so however far they scroll, and at
-            // any font scale, the order stays in sight and nothing slides
-            // under it.
-            SortButton(sort, onSort)
-        } else {
-            Spacer(Modifier.weight(1f))
+            FilterPill(MatchListCopy.FILTER_ON_THIS_PHONE, selected == MatchListFilter.ON_THIS_PHONE) {
+                onSelect(MatchListFilter.ON_THIS_PHONE)
+            }
+            FilterPill(MatchListCopy.FILTER_NOT_ANALYZED, selected == MatchListFilter.NOT_ANALYZED) {
+                onSelect(MatchListFilter.NOT_ANALYZED)
+            }
         }
-        IconButton(onClick = onLegend) {
-            Icon(
-                ShuttlIcons.InfoCircle,
-                contentDescription = MatchListCopy.LEGEND_BUTTON,
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showChips) SortButton(sort, onSort)
+            IconButton(onClick = onLegend) {
+                Icon(
+                    VolleyaIcons.InfoCircle,
+                    contentDescription = MatchListCopy.LEGEND_BUTTON,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
 
 /**
- * One filter, as a pill. Not ShuttlChip: that one sits on a filled raised
+ * One filter, as a pill. Not VolleyaChip: that one sits on a filled raised
  * surface and reads as a button, where these are three radio choices on the
  * panel itself, outlined until chosen.
  *
@@ -137,7 +120,7 @@ internal fun MatchFilterRow(
  */
 @Composable
 private fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(ShuttlRadius.pill)
+    val shape = RoundedCornerShape(VolleyaRadius.pill)
     val interactions = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
@@ -153,13 +136,13 @@ private fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             text,
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
-            color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = VolleyaTypeExtras.filterLabel,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             modifier = Modifier
                 .clip(shape)
                 .then(
-                    if (selected) Modifier.background(MaterialTheme.colorScheme.onBackground, shape)
+                    if (selected) Modifier.background(MaterialTheme.colorScheme.primary, shape)
                     else Modifier.border(1.dp, MaterialTheme.colorScheme.outline, shape),
                 )
                 .indication(interactions, ripple())
@@ -169,41 +152,12 @@ private fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * Fades the chips out toward an edge they continue past, and only then. A
- * chip cut off square at the sort's edge read as "Not ar Most notes", one
- * run of text; faded, it reads as more to scroll to. The fade is fully clear
- * for its last [ChipFadeGap] (the gradient clamps past its end), so even the
- * faintest letters keep a gap from the sort's name.
- */
-private fun Modifier.fadedEdges(scroll: ScrollState): Modifier = this
-    // Offscreen, so the DstIn below masks the chips alone and not the list
-    // drawn behind them.
-    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-    .drawWithContent {
-        drawContent()
-        val fade = ChipFade.toPx()
-        val gap = ChipFadeGap.toPx()
-        if (scroll.canScrollBackward) {
-            drawRect(
-                Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = gap, endX = fade),
-                blendMode = BlendMode.DstIn,
-            )
-        }
-        if (scroll.canScrollForward) {
-            drawRect(
-                Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - fade, endX = size.width - gap),
-                blendMode = BlendMode.DstIn,
-            )
-        }
-    }
-
-/**
  * The list's order, as its name and a chevron, opening the four orders.
  * Plain text rather than a fourth pill: the pills are one choice of what to
  * show, and an outlined "Newest" among them read as another filter.
  *
  * As wide as its widest name at any choice, so picking an order never moves
- * where the chips' scroll ends; the name sits at the end, by the info button.
+ * the filter chips. The name sits next to the info button.
  * The touch target is the row's full 48dp, as the pills' is, and the ripple
  * is drawn on the name's own shape.
  */
@@ -211,7 +165,7 @@ private fun Modifier.fadedEdges(scroll: ScrollState): Modifier = this
 private fun SortButton(sort: MatchListSort, onSort: (MatchListSort) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val interactions = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(ShuttlRadius.pill)
+    val shape = RoundedCornerShape(VolleyaRadius.pill)
     // The menu shares a Box with its anchor: DropdownMenu positions itself
     // relative to its parent.
     Box {
@@ -239,13 +193,13 @@ private fun SortButton(sort: MatchListSort, onSort: (MatchListSort) -> Unit) {
                 ) {
                     Text(
                         MatchListCopy.sortLabel(option),
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                        style = VolleyaTypeExtras.filterLabel,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
                     Spacer(Modifier.width(4.dp))
                     Icon(
-                        ShuttlIcons.ChevronDown,
+                        VolleyaIcons.ChevronDown,
                         contentDescription = null,
                         modifier = Modifier.size(12.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -253,7 +207,11 @@ private fun SortButton(sort: MatchListSort, onSort: (MatchListSort) -> Unit) {
                 }
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        ) {
             MatchListSort.entries.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(MatchListCopy.sortLabel(option)) },
@@ -268,20 +226,7 @@ private fun SortButton(sort: MatchListSort, onSort: (MatchListSort) -> Unit) {
     }
 }
 
-/*
- * Measured rather than guessed, from Archivo SemiBold's advance widths at 12sp
- * with labelMedium's -0.01em tracking. The pills' labels are 14.2 + 75.0 +
- * 70.4 = 159.5dp; with 6 x 10 padding and two 8dp gaps the pills take 235.5dp.
- * The sort's widest name, "Most rallies", is 61.8, plus the 4dp gap, the 12dp
- * chevron and 6 + 4 padding: 87.8dp. The row runs from the 24dp side margin to
- * 12dp short of the other edge (the info IconButton's own padding backed out),
- * so on a 411dp phone (a Pixel 9a) it is 375dp: 235.5 + 87.8 + the 48dp info
- * button = 371.3, and the pills sit whole at rest. On a 360dp phone, or at a
- * larger font scale, the pills scroll under the sort's edge instead.
- */
 private val PillPaddingH = 10.dp
 private val PillGap = 8.dp
 private val SortPaddingStart = 6.dp
 private val SortPaddingEnd = 4.dp
-private val ChipFade = 24.dp
-private val ChipFadeGap = 6.dp

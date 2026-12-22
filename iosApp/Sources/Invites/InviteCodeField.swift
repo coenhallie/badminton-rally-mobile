@@ -31,7 +31,7 @@ struct InviteCodeField: View {
         let copy = PlayerInviteCopy.shared
         let entry = InviteCodeFormatKt.inviteCodeEntry(raw: text)
         VStack(alignment: .leading, spacing: 6) {
-            Shuttl.sectionLabel(copy.JOIN_CODE_LABEL)
+            Volleya.sectionLabel(copy.JOIN_CODE_LABEL)
                 .accessibilityHidden(true)
             ZStack {
                 InviteCodeInput(
@@ -49,8 +49,8 @@ struct InviteCodeField: View {
             .frame(height: min(boxHeight, 96))
             if entry.hasDisallowedChar {
                 Text(copy.JOIN_CODE_CHAR_HINT)
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textSecondary)
                     .padding(.top, 2)
             }
         }
@@ -79,7 +79,7 @@ struct InviteCodeField: View {
             ForEach(0..<cells.count, id: \.self) { i in
                 if i == cells.count / 2 {
                     RoundedRectangle(cornerRadius: 1)
-                        .fill(Shuttl.textTertiary)
+                        .fill(Volleya.textTertiary)
                         .frame(width: 10, height: 2)
                 }
                 box(cells[i], active: i == active, caret: i == active && typed < cells.count)
@@ -87,18 +87,17 @@ struct InviteCodeField: View {
         }
     }
 
-    /// The same strokes as ShuttlTextField: 1pt textTertiary at rest (3:1
-    /// against the page), 2pt accent where typing goes. A character no code
-    /// contains turns its box and itself to the error colour; the character is
-    /// large text, so the error red's 3.8:1 on white reads.
+    /// The same strokes as VolleyaTextField: 1pt textTertiary at rest (3:1
+    /// against the page), 2pt accent where typing goes. An invalid
+    /// character and its box both take the error colour.
     private func box(_ cell: InviteCodeCell, active: Bool, caret: Bool) -> some View {
         let flagged = !cell.isAllowed
         return ZStack {
-            RoundedRectangle(cornerRadius: ShuttlRadius.small)
-                .fill(Shuttl.bgInput)
-            RoundedRectangle(cornerRadius: ShuttlRadius.small)
+            RoundedRectangle(cornerRadius: VolleyaRadius.small)
+                .fill(Volleya.bgInput)
+            RoundedRectangle(cornerRadius: VolleyaRadius.small)
                 .strokeBorder(
-                    flagged ? Shuttl.error : (active ? Shuttl.accent : Shuttl.textTertiary),
+                    flagged ? Volleya.error : (active ? Volleya.accent : Volleya.textTertiary),
                     lineWidth: active || flagged ? 2 : 1
                 )
             if caret {
@@ -106,14 +105,14 @@ struct InviteCodeField: View {
                     let on = reduceMotion
                         || Int(context.date.timeIntervalSinceReferenceDate * 2).isMultiple(of: 2)
                     RoundedRectangle(cornerRadius: 1)
-                        .fill(Shuttl.accent)
+                        .fill(Volleya.accent)
                         .frame(width: 2, height: min(boxHeight, 96) * 0.46)
                         .opacity(on ? 1 : 0)
                 }
             } else {
                 Text(cell.text)
-                    .shuttlType(ShuttlType.statNumber)
-                    .foregroundStyle(flagged ? Shuttl.error : Shuttl.text)
+                    .volleyaType(VolleyaType.statNumber)
+                    .foregroundStyle(flagged ? Volleya.error : Volleya.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
             }

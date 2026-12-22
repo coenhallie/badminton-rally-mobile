@@ -39,12 +39,20 @@ fun detectShuttleShots(
     cosAngleMax: Double = 0.0,
     rejectOutliers: Boolean = true,
     autoStrideSec: Double = 0.3,
+    sourceTiming: Boolean = false,
 ): List<Shot> {
-    if (fps <= 0) return emptyList()
+    if (!(fps > 0.0 && fps.isFinite()) || !minShotGapSec.isFinite() || !autoStrideSec.isFinite() ||
+        !minSpeedSq.isFinite() || !cosAngleMax.isFinite()) return emptyList()
     val minShotGapFrames = max(3, (fps * minShotGapSec).toInt())
 
+    fun enoughGap(a: Sample, b: Sample, minimumFrames: Int, minimumSeconds: Double) =
+        if (sourceTiming) b.frame - a.frame >= 3 && b.t - a.t >= minimumSeconds - 1e-6
+        else b.frame - a.frame >= minimumFrames
+
     val raw = frames.mapNotNull { f ->
-        f.shuttle?.takeIf { it.visible }?.let { Sample(f.frame, f.timestamp, it.x, it.y) }
+        if (!f.timestamp.isFinite()) return@mapNotNull null
+        f.shuttle?.takeIf { it.visible && it.x.isFinite() && it.y.isFinite() }
+            ?.let { Sample(f.frame, f.timestamp, it.x, it.y) }
     }
     if (raw.size < 5) return emptyList()
 
@@ -57,7 +65,7 @@ fun detectShuttleShots(
     val strideFrames = if (coverage > 0.5) max(3, (fps * autoStrideSec).roundToInt()) else 0
     val samples = if (strideFrames > 0 && cleaned.isNotEmpty()) {
         val acc = arrayListOf(cleaned.first())
-        for (s in cleaned.drop(1)) if (s.frame - acc.last().frame >= strideFrames) acc.add(s)
+        for (s in cleaned.drop(1)) if (enoughGap(acc.last(), s, strideFrames, autoStrideSec)) acc.add(s)
         acc
     } else cleaned
     if (samples.size < 3) return emptyList()
@@ -67,27 +75,27 @@ fun detectShuttleShots(
     // obvious Int translation overflows: `frame - Int.MIN_VALUE` wraps
     // negative, so the gap test passes for no shot and the function returns
     // empty for every input.
-    var lastShotFrame: Int? = null
+    var lastShot: Sample? = null
     for (i in 2 until samples.size) {
         val a = samples[i - 2]
         val b = samples[i - 1]
         val c = samples[i]
-        if (b.t - a.t > MAX_GAP_S || c.t - b.t > MAX_GAP_S) continue
+        if (!(b.t - a.t <= MAX_GAP_S) || !(c.t - b.t <= MAX_GAP_S)) continue
 
         val vx1 = b.x - a.x; val vy1 = b.y - a.y
         val vx2 = c.x - b.x; val vy2 = c.y - b.y
         val s1 = vx1 * vx1 + vy1 * vy1
         val s2 = vx2 * vx2 + vy2 * vy2
-        if (s1 < minSpeedSq && s2 < minSpeedSq) continue
+        if (!s1.isFinite() || !s2.isFinite() || (s1 < minSpeedSq && s2 < minSpeedSq)) continue
 
         val dot = vx1 * vx2 + vy1 * vy2
         val threshold = if (cosAngleMax < 0) cosAngleMax * sqrt(s1 * s2) else 0.0
-        if (dot >= threshold) continue
-        val since = lastShotFrame
-        if (since != null && b.frame - since < minShotGapFrames) continue
+        if (!dot.isFinite() || !threshold.isFinite() || !(dot < threshold)) continue
+        val since = lastShot
+        if (since != null && !enoughGap(since, b, minShotGapFrames, minShotGapSec)) continue
 
         shots.add(Shot(b.frame, b.t, b.x, b.y))
-        lastShotFrame = b.frame
+        lastShot = b
     }
     return shots
 }

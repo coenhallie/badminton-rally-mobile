@@ -6,11 +6,8 @@ import com.badmintontracker.shared.players.Player
  * The score editor's answer for one pair of numbers: whether it can be saved, what
  * saving would do in words, and the log it would write.
  *
- * An edit is expressed in rallies, never as a stored "score set to" entry. Point N
- * of the log is bound to rally clip N, and a new entry kind would stop every app
- * build that predates it from reading the match at all. So raising a side adds
- * rallies it won (they happened, they just went unscored) and lowering a side takes
- * its latest rallies of this game back, tags and note with them.
+ * Each increase is one correction in history. The underlying point events
+ * preserve the scoring rules and ordinals used by existing logs.
  */
 data class ScoreEditPlan(
     val home: Int,
@@ -72,12 +69,15 @@ fun ScoreLog.planScoreEdit(home: Int, away: Int, nextServer: Side?, players: Lis
     val start = gamePoints.firstOrNull()?.ordinal ?: state.pointCount
     val current = gamePoints.lastOrNull()?.scoreAfter ?: SideScore.ZERO
 
-    // Each side loses its latest rallies of the game: the most recent are the ones
-    // a coach correcting the board has in mind.
+    // Spend inferred points first so a later correction preserves recorded
+    // rallies and their notes. Within each group take the latest points first.
     val removed = HashSet<Int>()
     for (side in Side.entries) {
         val count = (current.of(side) - target.of(side)).coerceAtLeast(0)
-        gamePoints.filter { it.wonBy == side }.takeLast(count).forEach { removed += it.ordinal }
+        if (count == 0) continue
+        val (inferred, recorded) = gamePoints.asReversed().filter { it.wonBy == side }
+            .partition { it.correctionId != null }
+        (inferred + recorded).take(count).forEach { removed += it.ordinal }
     }
     val kept = gamePoints.filterNot { it.ordinal in removed }
     val add = SideScore(
@@ -98,8 +98,10 @@ fun ScoreLog.planScoreEdit(home: Int, away: Int, nextServer: Side?, players: Lis
     }
     // The game's kept rallies are rewritten with their tags resolved and
     // renumbered, since a removal shifts every ordinal after it.
+    val correctionId = (state.points.maxOfOrNull { it.correctionId ?: 0 } ?: 0) + 1
     fun build(added: List<Side>): List<ScoreEvent> {
-        val rallies = kept.map { ScoreEvent.PointTo(it.wonBy) } + added.map { ScoreEvent.PointTo(it) }
+        val rallies = kept.map { ScoreEvent.PointTo(it.wonBy, it.correctionId) } +
+            added.map { ScoreEvent.PointTo(it, correctionId) }
         val tags = kept.mapIndexedNotNull { i, point ->
             if (point.tags.isEmpty() && point.comment == null) null
             else ScoreEvent.TagPoint(start + i, point.tags, point.comment)
@@ -120,7 +122,8 @@ fun ScoreLog.planScoreEdit(home: Int, away: Int, nextServer: Side?, players: Lis
 
     // One order per side that could take the last rally; with nothing added there
     // is only the order the kept rallies are already in.
-    val from = kept.lastOrNull()?.scoreAfter ?: SideScore.ZERO
+    // A removed point may precede the last kept point, making its old score stale.
+    val from = SideScore(home - add.home, away - add.away)
     val orders: List<List<Side>> =
         if (add == SideScore.ZERO) listOf(emptyList())
         else Side.entries.filter { add.of(it) > 0 }.mapNotNull { rallyOrder(from, add, it, rules) }
@@ -190,14 +193,14 @@ private fun ScoreLog.describe(
     players: List<Player>,
 ): String {
     fun name(side: Side) = sideName(side, players)
-    fun rallies(n: Int) = if (n == 1) "1 rally" else "$n rallies"
+    fun points(n: Int) = if (n == 1) "1 point" else "$n points"
     val adds = Side.entries.filter { add.of(it) > 0 }.map { add.of(it) to it }
     val removes = Side.entries.map { side -> removed.count { it.wonBy == side } to side }.filter { it.first > 0 }
 
-    // "Adds 2 rallies for Home and 1 for Away": the unit is said once per verb.
+    // Say the unit once per verb.
     fun clause(verb: String, preposition: String, parts: List<Pair<Int, Side>>): String? =
         parts.takeIf { it.isNotEmpty() }?.mapIndexed { i, (n, side) ->
-            (if (i == 0) rallies(n) else "$n") + " $preposition ${name(side)}"
+            (if (i == 0) points(n) else "$n") + " $preposition ${name(side)}"
         }?.joinToString(" and ", prefix = "$verb ")
 
     val noted = removed.count { it.tags.isNotEmpty() || it.comment != null }

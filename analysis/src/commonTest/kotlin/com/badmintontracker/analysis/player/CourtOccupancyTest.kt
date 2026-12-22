@@ -56,12 +56,12 @@ class CourtOccupancyTest {
         val first = grid.flatten().filter { it > 0.0 }.sortedDescending()
         assertEquals(2, first.size, "two samples, two cells")
         // The cap to the first, 1 frame to the last.
-        assertEquals(CourtOccupancy.MAX_GAP_S, first[0], 1e-9)
+        assertEquals(1.0 / 30.0, first[0], 1e-9)
         assertEquals(1.0 / 30.0, first[1], 1e-9)
     }
 
     @Test
-    fun a_short_gap_is_still_bridged() {
+    fun a_short_gap_cannot_cross_the_net() {
         // Dropped detections for a few frames are the normal case, and those
         // frames belong to the position on either side of them. Only a gap
         // past the cap is treated as an absence.
@@ -73,7 +73,7 @@ class CourtOccupancyTest {
             ),
             fps = 30.0,
         )
-        assertEquals(6.0 / 30.0 + 1.0 / 30.0, occupancy.totalSeconds, 1e-9)
+        assertEquals(2.0 / 30.0, occupancy.totalSeconds, 1e-9)
     }
 
     @Test
@@ -102,7 +102,7 @@ class CourtOccupancyTest {
             fps = 10.0,
             within = rallies,
         )
-        assertEquals(0.3, occupancy.totalSeconds, 1e-9)
+        assertEquals(0.1, occupancy.totalSeconds, 1e-9)
     }
 
     @Test

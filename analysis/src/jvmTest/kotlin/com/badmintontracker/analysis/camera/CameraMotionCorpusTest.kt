@@ -26,7 +26,7 @@ import kotlin.test.Test
  * the painted court lines and against an independent OpenCV port.
  *
  * BLOCKED on a corpus: skips loudly unless `tools/models/camera_motion_probe.py`
- * has already produced `~/shuttl-corpus/IMG_5892/` (samples.json, the
+ * has already produced `~/volleya-corpus/IMG_5892/` (samples.json, the
  * `y/<index>.y` raw Y planes, frame_times.json, paint.json,
  * opencv_motion.json - plus the pre-existing `H_ideal.json`).
  * `ANALYSIS_REQUIRE_CORPUS=1` turns the skip into a failure,
@@ -34,11 +34,11 @@ import kotlin.test.Test
  * other corpus tests use - not reused directly here because those fixtures
  * live on the test classpath and these do not: a 1.5 GB set of raw Y planes
  * has no business inside a JAR or a git checkout, so this test reads
- * `~/shuttl-corpus` straight off the filesystem instead.
+ * `~/volleya-corpus` straight off the filesystem instead.
  */
 class CameraMotionCorpusTest {
 
-    private val corpusDir = File(System.getProperty("user.home"), "shuttl-corpus/IMG_5892")
+    private val corpusDir = File(System.getProperty("user.home"), "volleya-corpus/IMG_5892")
     private val sourceWidth = 1920
     private val sourceHeight = 1080
 
@@ -48,7 +48,7 @@ class CameraMotionCorpusTest {
         if (!samplesFile.exists()) {
             val message = "SKIPPED: corpus fixture '$samplesFile' is not present, so the camera " +
                 "tracker was not measured against a real handheld recording. Run " +
-                "tools/models/camera_motion_probe.py, which needs ~/shuttl-corpus/IMG_5892/ " +
+                "tools/models/camera_motion_probe.py, which needs ~/volleya-corpus/IMG_5892/ " +
                 "(source.mov, H_ideal.json) to already exist."
             if (System.getenv("ANALYSIS_REQUIRE_CORPUS") == "1") error(message)
             println(message)

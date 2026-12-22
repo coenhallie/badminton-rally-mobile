@@ -8,7 +8,7 @@ change the "1x" into a settings icon, with the speed shown in the control row.
 
 - The replay page is `ClipDetailScreen` / `ClipDetailView`. It shares its video card and
   transport with the local video player and the skeleton view (`VideoCard` + `TransportBar`;
-  `ShuttlPlayer` = `ShuttlVideoCard` + `ShuttlTransportBar`).
+  `VolleyaPlayer` = `VolleyaVideoCard` + `VolleyaTransportBar`).
 - Speed was a "1x" chip on the video card that opened `PlaybackSettingsSheet`; the transport row
   was five controls and 12 dp a side from full on a 360 dp phone. The skeleton view also printed
   "1x speed" under its transport.
@@ -27,7 +27,7 @@ change the "1x" into a settings icon, with the speed shown in the control row.
 | Where it may go | The fullscreen box minus the chip row (44) and the transport (96): it is drawn above both and would otherwise take the taps for play and for the way out of fullscreen. Found on iOS, where a landscape phone left the window over the exit chip | Trusting the coach not to park it there |
 | Remembering it | `PanelAnchor`, a fraction of the window's travel, in `PlaybackPreferenceRepository` (`replay_label_panel_anchor`, "x,y"; anything unparseable is the default). Default: the area's top trailing corner | A pixel position: comes back off screen on another phone or once the chips wrap. Folding holds the pixel position until the new size is measured, then re-anchors, so the title bar does not jump under the finger |
 | The arithmetic | Shared and pure: `FloatingPanelMath` (clamp / position / anchor). The house pattern for gestures (DrawerDragMath, SkipMath) | Per-platform clamping nobody can test |
-| The gear | Replaces the "1x" chip on the card, same sheet. Android: a computed `ShuttlIcons.Settings` in the 14-unit 1.4 stroke family (no material-icons-extended). iOS: `gearshape` | A gear in the transport row: the request names the chip |
+| The gear | Replaces the "1x" chip on the card, same sheet. Android: a computed `VolleyaIcons.Settings` in the 14-unit 1.4 stroke family (no material-icons-extended). iOS: `gearshape` | A gear in the transport row: the request names the chip |
 | The speed readout | In the transport row's trailing gutter, tappable to the same sheet, with the leading gutter matched so play stays centred. `TransportRowLayout.fit` (shared) picks the spacing from measured text: mock spacing; then 6 gap / 12 pill padding; then no chevrons and signed labels ("-10s" / "+10s"); then 4 / 8. Gutter is sized for the widest speed so the row does not re-space when the speed changes. Over video the readout is lettered in the overlay colour | A sixth control with a matching spacer: does not fit any phone under ~440 dp. An unmatched sixth control: play goes off centre |
 | Scope | Gear and readout on all three players (shared components; the skeleton view's own "1x speed" text is removed as a duplicate). Labels on the rally replay and the local video player, which already shared the add-note flow | Flags to keep the other players on the old row |
 | iOS fullscreen | New: a fullscreen chip on the card; `.fullScreenCover` reusing the same `AVPlayer`, card and transport; landscape held by `OrientationLock` through a new `AppDelegate` (`supportedInterfaceOrientationsFor`), portrait everywhere else. The cover carries its own settings sheet, because a sheet on the covered view cannot present | Landscape app-wide: nothing else is laid out for it |

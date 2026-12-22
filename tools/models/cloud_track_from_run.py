@@ -5,7 +5,7 @@ docs/plans/2026-09-29-two-player-tracking-design.md section 7 ("On a device"):
 before the worker is deployed, a device can be shown what a new worker would
 install by placing this file where the app keeps an entry's cloud track.
 
-    ./gradlew :analysis:exportCorpusRun --args="$HOME/shuttl-corpus/<id> <pose file>"
+    ./gradlew :analysis:exportCorpusRun --args="$HOME/volleya-corpus/<id> <pose file>"
     python tools/models/cloud_track_from_run.py <the *-frames.json it wrote> <out.track>
 
 The format is PlayerTrackStore's v3, as `saveAll` writes it on both platforms:

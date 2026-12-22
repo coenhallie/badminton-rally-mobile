@@ -16,6 +16,27 @@ final class LabelSwatchGridUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testLargeTextUsageSelectionPreservesDraftColor() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        try openLabelsScreen(app)
+        app.buttons["Add label"].firstMatch.tap()
+        let swatch = app.buttons["Blue"].firstMatch
+        XCTAssertTrue(swatch.waitForExistence(timeout: 5))
+        swatch.tap()
+        let usage = app.buttons["Use"].firstMatch
+        if usage.exists { usage.tap() }
+        let scoreboard = app.buttons["Scoreboard"].firstMatch
+        scoreboard.tap()
+        if usage.exists {
+            XCTAssertEqual(usage.value as? String, "Scoreboard")
+        } else {
+            XCTAssertTrue(scoreboard.isSelected)
+        }
+        XCTAssertEqual(selectedKeys(app), ["Blue"])
+    }
+
     func testTappingASwatchSelectsThatSwatchAndNoOther() throws {
         let app = XCUIApplication()
         app.launch()

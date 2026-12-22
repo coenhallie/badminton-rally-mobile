@@ -62,7 +62,7 @@ Long-term, the coach will review and approve suggested exercises before players 
   - `basePositions()` (`analysis/.../player/BasePosition.kt:59-99`): 1–2 cm model agreement, 1.7 cm standing SD, `MIN_RALLY_SECONDS = 1.0`.
   - `CourtOccupancy` (`analysis/.../player/CourtOccupancy.kt:60-78`): time-weighted dwell capped at `MAX_GAP_S = 0.5` s inside `RallyFrames`.
   - `tools/models/pose_rally_report.py:71-96`: empirically validated `0.25 s` resampled path length (4% model agreement) and `0.5 s` windowed peak speed (4–6 m/s corpus range, matching elite 6–7 m/s literature).
-- **Pill tab constraints:** `ShuttlPillTabs` on both platforms wraps between words and shrinks down to 0.75× if a word is too wide for equal-width pills. Current 3-pill Analysis row has widest word `Skeleton` (8 chars). A 4-pill row with `"Drills"` (6 chars) keeps `Skeleton` as the widest word, avoiding word breaks at large text on 320pt/360dp phones.
+- **Pill tab constraints:** `VolleyaPillTabs` on both platforms wraps between words and shrinks down to 0.75× if a word is too wide for equal-width pills. Current 3-pill Analysis row has widest word `Skeleton` (8 chars). A 4-pill row with `"Drills"` (6 chars) keeps `Skeleton` as the widest word, avoiding word breaks at large text on 320pt/360dp phones.
 
 ---
 
@@ -263,7 +263,7 @@ Full exercise list:
   - `AnalyticsPanel.Drills`: `cloud = "Both players"`, `device = "The near player"`.
 
 ### 6.2 Panel Layout (`ExercisesPanel.kt` / `ExercisesPanel.swift`)
-Follows `BasePositionPanel` verbatim in structure, threading, gutter (`24dp` / `ShuttlGutter.page`), and empty-message ladder (`source == null`, `samples.isEmpty()`, `windows.none { it.isBounded }`):
+Follows `BasePositionPanel` verbatim in structure, threading, gutter (`24dp` / `VolleyaGutter.page`), and empty-message ladder (`source == null`, `samples.isEmpty()`, `windows.none { it.isBounded }`):
 
 ```text
 ┌─────────────────────────────────────────────┐
@@ -355,6 +355,6 @@ These decisions were not specified in the prompt and are proposed here — any o
 
 ## 9. Left to the Builder
 
-- Exact Compose / SwiftUI card styling tokens (surface tint, border stroke, badge pill styling, chevron icon) following existing `ShuttlTheme` / `Shuttl` design tokens.
+- Exact Compose / SwiftUI card styling tokens (surface tint, border stroke, badge pill styling, chevron icon) following existing `VolleyaTheme` / `Volleya` design tokens.
 - Exact wording polish of the 13 exercise descriptions, as long as each stays concise (1–2 line setup, 3–4 steps, 1 coaching cue) and matches the repo's plain, direct tone.
 - Whether `ExercisesPanel` shares a small `MovementSummaryCard` helper with tests or keeps it file-private per platform.

@@ -7,19 +7,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,10 +52,13 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import com.badmintontracker.android.localanalysis.BackgroundWorkAction
 import com.badmintontracker.android.ui.components.FullscreenEffect
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlButtonVariant
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaButtonVariant
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.components.courtsideWindowSize
 import com.badmintontracker.android.ui.components.frameExactPlayer
-import com.badmintontracker.android.ui.theme.ShuttlVideoOverlay
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
+import com.badmintontracker.android.ui.theme.VolleyaVideoOverlay
 import com.badmintontracker.shared.model.AnnotationLabel
 import com.badmintontracker.shared.model.RallyAnnotation
 import com.badmintontracker.shared.prefs.PlaybackPreferenceRepository
@@ -70,6 +73,8 @@ fun ClipDetailScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val orientation = LocalConfiguration.current.orientation
+    val windowSize = courtsideWindowSize()
+    val isLandscape = windowSize.width > windowSize.height
     val player = remember { frameExactPlayer(ctx) }
     val snackbar = remember { SnackbarHostState() }
     var addDialog by remember { mutableStateOf<Float?>(null) }
@@ -156,7 +161,7 @@ fun ClipDetailScreen(
         topBar = {
             if (!isFullscreen) {
                 TopAppBar(
-                    title = { Text(state.displayTitle ?: "") },
+                    title = {},
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -171,63 +176,96 @@ fun ClipDetailScreen(
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        BoxWithConstraints(modifier = Modifier.padding(padding).fillMaxSize()) {
-            val portraitMaxVideoHeight = (maxHeight * 0.40f).coerceAtLeast(140.dp)
-            Column(modifier = Modifier.fillMaxSize()) {
-                if (!isFullscreen) {
-                    video(false, portraitMaxVideoHeight)
-                    TransportBar(
-                        player = player,
-                        prefs = playbackPrefs,
-                        onSettings = { showSettings = true },
-                        modifier = Modifier.padding(top = 16.dp),
+        val notesContent: LazyListScope.() -> Unit = {
+            if (!isFullscreen) {
+                item(key = "labels") {
+                    ReplayLabelRow(
+                        labels = tagLabels,
+                        message = tagMessage.text,
+                        onTag = tag,
+                        modifier = Modifier
+                            .courtsideContentWidth()
+                            .padding(top = 16.dp),
                     )
                 }
+                item(key = "notes_header") {
+                    NotesHeader(
+                        caption = state.displayTitle?.takeIf { it.isNotBlank() } ?: "Notes",
+                        onAdd = addNote,
+                        modifier = Modifier
+                            .courtsideContentWidth()
+                            .padding(top = 16.dp, bottom = 8.dp),
+                    )
+                }
+            }
 
-                LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                state.isLoading -> item(key = "loading") {
+                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                state.annotations.isEmpty() -> item(key = "empty") {
+                    Text(
+                        "No notes on this clip.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .courtsideContentWidth()
+                            .padding(horizontal = VolleyaSpacing.page, vertical = 8.dp),
+                    )
+                }
+                else -> items(state.annotations, key = { it.id }) { a ->
+                    AnnotationRow(
+                        timestampSeconds = a.timestampSeconds,
+                        body = a.body,
+                        labelName = a.labelName,
+                        labelColor = a.labelColor,
+                        onClick = { vm.onAnnotationTap(a) },
+                        onDelete = if (state.isOwner) ({ pendingDelete = a }) else null,
+                    )
+                }
+            }
+        }
+
+        BoxWithConstraints(modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (isLandscape && !isFullscreen) {
+                // Non-fullscreen landscape: keep the whole view in one scrolling list so
+                // notes remain reachable instead of being starved beneath the video.
+                val cardHeight = (maxHeight - LANDSCAPE_TRANSPORT_ROOM).coerceAtLeast(MIN_VIDEO_HEIGHT)
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    item(key = "video") {
+                        video(false, cardHeight)
+                    }
+                    item(key = "transport") {
+                        TransportBar(
+                            player = player,
+                            prefs = playbackPrefs,
+                            onSettings = { showSettings = true },
+                            modifier = Modifier
+                                .courtsideContentWidth()
+                                .padding(top = 6.dp),
+                        )
+                    }
+                    notesContent()
+                }
+            } else {
+                val portraitMaxVideoHeight = (maxHeight * 0.40f).coerceAtLeast(MIN_VIDEO_HEIGHT)
+                Column(modifier = Modifier.fillMaxSize()) {
                     if (!isFullscreen) {
-                        item(key = "labels") {
-                            ReplayLabelRow(
-                                labels = tagLabels,
-                                message = tagMessage.text,
-                                onTag = tag,
-                                modifier = Modifier.padding(top = 16.dp),
-                            )
-                        }
-                        item(key = "notes_header") {
-                            NotesHeader(
-                                caption = "Notes",
-                                onAdd = addNote,
-                                modifier = Modifier.padding(top = 22.dp, bottom = 8.dp),
-                            )
-                        }
+                        video(false, portraitMaxVideoHeight)
+                        TransportBar(
+                            player = player,
+                            prefs = playbackPrefs,
+                            onSettings = { showSettings = true },
+                            modifier = Modifier
+                                .courtsideContentWidth()
+                                .padding(top = 6.dp),
+                        )
                     }
 
-                    when {
-                        state.isLoading -> item(key = "loading") {
-                            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator()
-                            }
-                        }
-                        state.annotations.isEmpty() -> item(key = "empty") {
-                            Text(
-                                "No notes on this clip.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                            )
-                        }
-                        else -> items(state.annotations, key = { it.id }) { a ->
-                            AnnotationRow(
-                                timestampSeconds = a.timestampSeconds,
-                                body = a.body,
-                                labelName = a.labelName,
-                                labelColor = a.labelColor,
-                                onClick = { vm.onAnnotationTap(a) },
-                                onDelete = if (state.isOwner) ({ pendingDelete = a }) else null,
-                            )
-                            HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp))
-                        }
+                    LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        notesContent()
                     }
                 }
             }
@@ -308,10 +346,13 @@ internal fun PlaybackErrorOverlay(message: String, onRetry: () -> Unit) {
         Text(
             message,
             style = MaterialTheme.typography.bodyMedium,
-            color = ShuttlVideoOverlay.text,
+            color = VolleyaVideoOverlay.text,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(12.dp))
-        ShuttlButton(text = "Retry", onClick = onRetry, variant = ShuttlButtonVariant.Primary, compact = true)
+        VolleyaButton(text = "Retry", onClick = onRetry, variant = VolleyaButtonVariant.Primary, compact = true)
     }
 }
+
+private val LANDSCAPE_TRANSPORT_ROOM = 104.dp
+private val MIN_VIDEO_HEIGHT = 140.dp

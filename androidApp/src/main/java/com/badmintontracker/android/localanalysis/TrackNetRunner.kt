@@ -1,10 +1,10 @@
 package com.badmintontracker.android.localanalysis
 
 import android.content.Context
+import com.badmintontracker.analysis.shuttle.MAX_BACKGROUND_SAMPLES
 import com.badmintontracker.analysis.shuttle.ShuttleSample
 import com.badmintontracker.analysis.shuttle.heatmapToCoord
-import com.badmintontracker.analysis.shuttle.medianBackground
-import java.io.File
+import com.badmintontracker.analysis.shuttle.medianBackgroundInto
 
 /**
  * The shuttle track, produced the way production produces it.
@@ -29,6 +29,7 @@ import java.io.File
 class TrackNetRunner(
     private val context: Context,
     private val source: VideoFrameSource,
+    private val useCpuArena: Boolean = true,
 ) {
     companion object {
         const val WIDTH = 512
@@ -53,6 +54,55 @@ class TrackNetRunner(
          * two platforms agree on the value and not only on the behaviour.
          */
         private const val MAX_PROGRESS = 0.999f
+
+        /**
+         * The median background plane, already scaled to [0,1] and in CHW.
+         *
+         * Sampled into one contiguous flat [ByteArray] and reduced via
+         * [medianBackgroundInto] (eliminating 300 boxed per-frame arrays and
+         * matching iOS). Computed before native ONNX sessions are loaded so
+         * the temporary sample buffer can be reclaimed before model weights
+         * and arenas are allocated.
+         */
+        fun computeBackground(
+            source: VideoFrameSource,
+            maxSamples: Int = MAX_BACKGROUND_SAMPLES,
+            isCancelled: () -> Boolean = { false },
+        ): FloatArray {
+            val total = source.frameCount()
+            val planned = minOf(total, maxSamples)
+            require(planned > 0) { "no frames sampled for the background" }
+            val frameLength = PLANE * 3
+            val flatSamples = ByteArray(planned * frameLength)
+            var sampledCount = 0
+            var rgb = ByteArray(0)
+            var pixels = IntArray(0)
+            source.forEachBackgroundSample(maxSamples = maxSamples, isCancelled = isCancelled) { bitmap ->
+                if (sampledCount >= planned) return@forEachBackgroundSample
+                val count = bitmap.width * bitmap.height
+                if (pixels.size < count) pixels = IntArray(count)
+                if (rgb.size < count * 3) rgb = ByteArray(count * 3)
+                bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                for (i in 0 until count) {
+                    val p = pixels[i]
+                    rgb[i * 3] = ((p shr 16) and 0xFF).toByte()
+                    rgb[i * 3 + 1] = ((p shr 8) and 0xFF).toByte()
+                    rgb[i * 3 + 2] = (p and 0xFF).toByte()
+                }
+                FramePreprocessor.resize(
+                    src = rgb,
+                    srcW = bitmap.width,
+                    srcH = bitmap.height,
+                    dst = flatSamples,
+                    dstW = WIDTH,
+                    dstH = HEIGHT,
+                    dstOffset = sampledCount * frameLength,
+                )
+                sampledCount++
+            }
+            require(sampledCount > 0) { "no frames sampled for the background" }
+            return reduceFlatBackground(flatSamples, sampledCount, WIDTH, HEIGHT)
+        }
     }
 
     /**
@@ -64,6 +114,8 @@ class TrackNetRunner(
         sourceHeight: Int,
         maxFrames: Int = Int.MAX_VALUE,
         onProgress: (Float) -> Unit = {},
+        precomputedBackground: FloatArray? = null,
+        isCancelled: () -> Boolean = { false },
         /**
          * Called for every decoded frame, before it is consumed, with its
          * container presentation time in seconds and the image.
@@ -74,20 +126,24 @@ class TrackNetRunner(
          */
         onFrame: (Int, Double, android.media.Image) -> Unit = { _, _, _ -> },
     ): Map<Int, ShuttleSample> {
-        val background = computeBackground()
-        val session = OnnxSession(ModelCatalog.path(context, Model.TRACKNET))
+        val background = precomputedBackground ?: computeBackground(source, isCancelled = isCancelled)
+        val session = OnnxSession(ModelCatalog.path(context, Model.TRACKNET), useCpuArena = useCpuArena)
         val positions = HashMap<Int, ShuttleSample>()
 
         val wScale = sourceWidth.toDouble() / WIDTH
         val hScale = sourceHeight.toDouble() / HEIGHT
 
-        // One sequence's input, reused. 27 planes at 512x288 is 5.6MB as
+        // One sequence's input, reused. 27 planes at 512x288 is 15.2 MiB as
         // floats, and allocating that per sequence would churn the heap
         // thousands of times over a match.
         val input = FloatArray(CHANNELS * PLANE)
         background.copyInto(input, 0)
 
         val resized = ByteArray(PLANE * 3)
+        // Work directly on each plane of the sequence output. These buffers
+        // belong to the run, so concurrent videos never share their flood fill.
+        val labels = IntArray(PLANE)
+        val queue = IntArray(PLANE)
         val seqIndices = IntArray(SEQ_LEN)
         var inSeq = 0
         val total = source.frameCount()
@@ -104,9 +160,7 @@ class TrackNetRunner(
             }
             val out = session.run(input, longArrayOf(1, CHANNELS.toLong(), HEIGHT.toLong(), WIDTH.toLong()))
             for (i in 0 until inSeq) {
-                val heatmap = FloatArray(PLANE)
-                out.copyInto(heatmap, 0, i * PLANE, (i + 1) * PLANE)
-                val c = heatmapToCoord(heatmap, WIDTH, HEIGHT)
+                val c = heatmapToCoord(out, WIDTH, HEIGHT, offset = i * PLANE, labels = labels, queue = queue)
                 positions[seqIndices[i]] =
                     if (c.visible) ShuttleSample(c.x * wScale, c.y * hScale, visible = true)
                     else ShuttleSample.INVISIBLE
@@ -115,7 +169,7 @@ class TrackNetRunner(
         }
 
         session.use {
-            source.forEachFrame(maxFrames) { index, seconds, image ->
+            source.forEachFrame(maxFrames, isCancelled = isCancelled) { index, seconds, image ->
                 onFrame(index, seconds, image)
                 FramePreprocessor.toRgbResized(image, resized, WIDTH, HEIGHT)
                 // Background occupies planes 0..2, so frame i starts at
@@ -136,45 +190,29 @@ class TrackNetRunner(
         }
         return positions
     }
+}
 
-    /**
-     * The median background plane, already scaled to [0,1] and in CHW.
-     *
-     * Sampled by frame index rather than timestamp, and truncating rather than
-     * rounding, both matching `_compute_median_background`. Getting either
-     * wrong changes which frames form the background, which changes the
-     * background, which changes every heatmap.
-     *
-     * The per-bitmap work (unpack pixels, repack to RGB, resize down to
-     * [WIDTH] x [HEIGHT]) runs inside [VideoFrameSource.sampleFramesForBackground]'s
-     * `transform`, so what this holds across all 300 samples is 300 resized
-     * `WIDTH x HEIGHT x 3` byte arrays - about 130 MB - rather than 300
-     * source-resolution bitmaps, which for a 1920x1080 source is about 2.5
-     * GB and killed the process on a 2 GB device. The source recycles each
-     * bitmap once `transform` returns, so there is no recycle call here.
-     */
-    private fun computeBackground(): FloatArray {
-        var rgb = ByteArray(0)
-        var pixels = IntArray(0)
-        val frames = source.sampleFramesForBackground { bitmap ->
-            val count = bitmap.width * bitmap.height
-            if (pixels.size < count) pixels = IntArray(count)
-            if (rgb.size < count * 3) rgb = ByteArray(count * 3)
-            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            for (i in 0 until count) {
-                val p = pixels[i]
-                rgb[i * 3] = ((p shr 16) and 0xFF).toByte()
-                rgb[i * 3 + 1] = ((p shr 8) and 0xFF).toByte()
-                rgb[i * 3 + 2] = (p and 0xFF).toByte()
-            }
-            val out = ByteArray(PLANE * 3)
-            FramePreprocessor.resize(rgb, bitmap.width, bitmap.height, out, WIDTH, HEIGHT)
-            out
-        }
-        require(frames.isNotEmpty()) { "no frames sampled for the background" }
-        val median = medianBackground(frames)
-        val plane = FloatArray(3 * PLANE)
-        FramePreprocessor.toChwTensor(median, WIDTH, HEIGHT, plane)
-        return plane
+/**
+ * Reduces a contiguous flat RGB sample buffer (`frameCount` frames of
+ * `width * height * 3` bytes) into a CHW `[0, 1]` median background tensor.
+ */
+internal fun reduceFlatBackground(
+    samples: ByteArray,
+    frameCount: Int,
+    width: Int,
+    height: Int,
+): FloatArray {
+    require(frameCount > 0) { "no frames sampled for the background" }
+    val plane = width * height
+    val frameLength = plane * 3
+    require(samples.size >= frameCount * frameLength) {
+        "sample buffer shorter than frameCount * frameLength"
     }
+    val median = ByteArray(frameLength)
+    medianBackgroundInto(median, frameCount, frameLength) { frame, index ->
+        samples[frame * frameLength + index].toInt() and 0xFF
+    }
+    val out = FloatArray(3 * plane)
+    FramePreprocessor.toChwTensor(median, width, height, out)
+    return out
 }

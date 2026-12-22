@@ -519,7 +519,7 @@ step's output:
 prepares the inputs `analysis`'s `CameraMotionCorpusTest.kt` (JVM, corpus
 gated) needs to measure the Kotlin camera tracker
 (`analysis/src/commonMain/kotlin/com/badmintontracker/analysis/camera/`)
-against a real 72.7 s handheld recording, `~/shuttl-corpus/IMG_5892/source.mov`.
+against a real 72.7 s handheld recording, `~/volleya-corpus/IMG_5892/source.mov`.
 
 ```bash
 python3 tools/models/camera_motion_probe.py
@@ -528,7 +528,7 @@ python3 tools/models/camera_motion_probe.py
 Decodes the video once, sequentially (this corpus is variable-frame-rate, and
 a seeked frame does not reliably land where its timestamp says - no seeking
 avoids that entirely), and writes into
-`~/shuttl-corpus/IMG_5892/`, outside this repo's tree - none of it is ever
+`~/volleya-corpus/IMG_5892/`, outside this repo's tree - none of it is ever
 committed:
 
 - `y/<index>.y` - the raw Y plane of every frame the tracker's 10 Hz

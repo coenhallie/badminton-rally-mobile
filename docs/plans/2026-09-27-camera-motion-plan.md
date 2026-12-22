@@ -1437,13 +1437,13 @@ git commit -m "feat(analysis): follow the camera from the marking frame at ten h
 
 **Interfaces:**
 - Consumes: `CameraMotionTracker`, `Luma` (Tasks 1, 4).
-- Produces: `~/shuttl-corpus/IMG_5892/y/<index>.y` raw Y planes (1920x1080 bytes, video range, as decoded) for every 10 Hz sample and the marking frame; `~/shuttl-corpus/IMG_5892/samples.json` (`[{index, timestamp}]`); `~/shuttl-corpus/IMG_5892/paint.json` (court-metre points on the near short service line, near baseline and near long service line); `~/shuttl-corpus/IMG_5892/opencv_motion.json` (OpenCV anchored tracker at §4 settings, source-pixel homographies per sample timestamp); `~/shuttl-corpus/IMG_5892/frame_times.json` (every decoded frame's timestamp, by 0-based index, from ffprobe). Existing files there: `marks_ideal.json`, `H_ideal.json`, `reference_tracks.json`, `nano_pose.pkl`, `source.mov`.
+- Produces: `~/volleya-corpus/IMG_5892/y/<index>.y` raw Y planes (1920x1080 bytes, video range, as decoded) for every 10 Hz sample and the marking frame; `~/volleya-corpus/IMG_5892/samples.json` (`[{index, timestamp}]`); `~/volleya-corpus/IMG_5892/paint.json` (court-metre points on the near short service line, near baseline and near long service line); `~/volleya-corpus/IMG_5892/opencv_motion.json` (OpenCV anchored tracker at §4 settings, source-pixel homographies per sample timestamp); `~/volleya-corpus/IMG_5892/frame_times.json` (every decoded frame's timestamp, by 0-based index, from ffprobe). Existing files there: `marks_ideal.json`, `H_ideal.json`, `reference_tracks.json`, `nano_pose.pkl`, `source.mov`.
 
 - [ ] **Step 1: Write the probe**
 
 `tools/models/camera_motion_probe.py` must:
 
-1. Decode `~/shuttl-corpus/IMG_5892/source.mov` sequentially with ffmpeg piping raw Y planes: `ffmpeg -i source.mov -vf extractplanes=y -f rawvideo -pix_fmt gray -` (one 1920x1080 byte frame per decoded frame, no range conversion), and read timestamps with `ffprobe -select_streams v -show_entries frame=pts_time -of csv=p=0`.
+1. Decode `~/volleya-corpus/IMG_5892/source.mov` sequentially with ffmpeg piping raw Y planes: `ffmpeg -i source.mov -vf extractplanes=y -f rawvideo -pix_fmt gray -` (one 1920x1080 byte frame per decoded frame, no range conversion), and read timestamps with `ffprobe -select_streams v -show_entries frame=pts_time -of csv=p=0`.
 2. Choose the sampled frames with exactly the tracker's rule (`floor(t / 0.1 + 1e-9)` bucket crossings, plus the first frame with `t >= 0.1 - 1e-6`), and write each chosen frame's plane to `y/<index>.y` and the list to `samples.json`.
 3. Run OpenCV's anchored tracker on `cv2.resize(plane, (480, 270), interpolation=cv2.INTER_AREA)` with the §4 settings (`goodFeaturesToTrack(ref, 150, 0.01, 8, blockSize=3)` minus a 10 px border, `calcOpticalFlowPyrLK(..., winSize=(21,21), maxLevel=2, criteria=(COUNT|EPS, 20, 0.03), flags=OPTFLOW_USE_INITIAL_FLOW)`, `findHomography(..., RANSAC, 1.0, maxIters=300)`, the same acceptance rule), scale each result to source pixels with the §4.1 `S`, and write `opencv_motion.json`.
 4. Write `paint.json`: for x in `linspace(0.8, 5.3, 8)`, the court points `(x, 13.4/2 + 1.98)`, `(x, 13.4)`, `(x, 13.4 - 0.76)`.
@@ -1456,7 +1456,7 @@ Expected: about 728 sample files, and a printed OpenCV painted-line error with m
 
 - [ ] **Step 2: Write the corpus-gated test**
 
-`CameraMotionCorpusTest.kt` (jvmTest): skip with a printed reason when `~/shuttl-corpus/IMG_5892/samples.json` is absent, unless `ANALYSIS_REQUIRE_CORPUS=1`, in which case fail (the same convention as the other corpus tests, see `analysis/src/jvmSharedTest/.../CorpusFixture.jvmShared.kt`). It must:
+`CameraMotionCorpusTest.kt` (jvmTest): skip with a printed reason when `~/volleya-corpus/IMG_5892/samples.json` is absent, unless `ANALYSIS_REQUIRE_CORPUS=1`, in which case fail (the same convention as the other corpus tests, see `analysis/src/jvmSharedTest/.../CorpusFixture.jvmShared.kt`). It must:
 
 1. Feed every sample in `samples.json` order through `CameraMotionTracker(0.1, 1920, 1080)`: read `y/<index>.y`, `Luma.downsample(bytes, 0, 1920, 1080, 1920, 480, 270)`, `offer(timestamp, image)`. Assert `wants(timestamp)` is true for each (the probe used the same rule).
 2. For each sample, project the `paint.json` points into the frame with `invert3x3(H_ideal)` then the sample's `M`, and at each projected point find the painted line's centre within ±12 px vertically in the plane (grey-weighted centroid of values above the column's local median + 40, the method used in `/tmp/hm/cost/acc.py` `line_err`). Assert the vertical distance has median ≤ 1.0 px and p95 ≤ 2.0 px.
@@ -1887,7 +1887,7 @@ Repo: `/Users/coenhallie/Desktop/projects/badminton-tracker`, branch `feat/camer
 2. Sampling: the same timestamps as the Kotlin `variable_frame_rate_samples_by_time_not_by_count` test give the same sample list `[0.0, 0.1, 0.21, 0.33, 0.41, 0.52]`.
 3. `at()` rules: the same seven cases as Kotlin's `CameraMotionTest`.
 4. `marking_time_from`: missing, `None`, a string, `NaN` give 0.1; `1.0` gives 1.0.
-5. When `~/shuttl-corpus/IMG_5892/opencv_motion.json` exists: run the tracker over `source.mov` (decoded with `cv2.VideoCapture`, timestamps from `CAP_PROP_POS_MSEC` read AFTER `read()` here, to match the phone's clock for the comparison) and assert the per-sample worst-corner distance to `opencv_motion.json` has median ≤ 1 px.
+5. When `~/volleya-corpus/IMG_5892/opencv_motion.json` exists: run the tracker over `source.mov` (decoded with `cv2.VideoCapture`, timestamps from `CAP_PROP_POS_MSEC` read AFTER `read()` here, to match the phone's clock for the comparison) and assert the per-sample worst-corner distance to `opencv_motion.json` has median ≤ 1 px.
 
 - [ ] **Step 2: Run to see it fail**
 
@@ -1987,7 +1987,7 @@ Repo: `badminton-tracker`.
 
 - [ ] **Step 1: Write the harness first (it is the failing test)**
 
-`backend/scripts/run_phase2_locally.py` runs `_run_full_yolo_loop` on a local video on this Mac without Modal: it monkeypatches the `/cache` and `/models` paths the loop hard-codes (`:2879`, `:2985`) to a temp dir and `tools`' weights (`/Users/coenhallie/Desktop/projects/badminton-rally-mobile/tools/models/weights/yolo26m-pose.pt` and the detector `badminton.pt`), supplies a no-op `send_log`, loads `marks_ideal.json` from the corpus as `manual_court_keypoints`, runs the loop with the device set to `mps` if the loop exposes it (else CPU), then builds the artifact exactly as `:5121-5129` does and writes `poses.raw` to `~/shuttl-corpus/IMG_5892/cloud-local/poses.raw`. It prints frames processed, the camera's accepted and dropped counts, and how many frames kept a near-side player.
+`backend/scripts/run_phase2_locally.py` runs `_run_full_yolo_loop` on a local video on this Mac without Modal: it monkeypatches the `/cache` and `/models` paths the loop hard-codes (`:2879`, `:2985`) to a temp dir and `tools`' weights (`/Users/coenhallie/Desktop/projects/badminton-rally-mobile/tools/models/weights/yolo26m-pose.pt` and the detector `badminton.pt`), supplies a no-op `send_log`, loads `marks_ideal.json` from the corpus as `manual_court_keypoints`, runs the loop with the device set to `mps` if the loop exposes it (else CPU), then builds the artifact exactly as `:5121-5129` does and writes `poses.raw` to `~/volleya-corpus/IMG_5892/cloud-local/poses.raw`. It prints frames processed, the camera's accepted and dropped counts, and how many frames kept a near-side player.
 
 Read `_run_full_yolo_loop`'s signature and the Phase 2 caller (`_process_analytics_worker`, `:4682+`) first; call the loop the way the worker does, with the Phase 1 values the worker reads from `results.json` supplied from a probe of the video (`fps`, `total_frames`).
 
@@ -2012,7 +2012,7 @@ Expected: every script PASS; the harness prints camera counts with 0 dropped on 
 
 - [ ] **Step 4: Decode and select on the phone side**
 
-In the mobile repo, add a corpus-gated jvmTest `CloudLocalRunCorpusTest.kt` in `analysis/src/jvmTest/.../camera/`: read `~/shuttl-corpus/IMG_5892/cloud-local/poses.raw`, decode, `selectPlayers(raw, marks_ideal)`, and compare the NEAR track with `reference_tracks.json`'s `ref_track`. Join by frame, not by timestamp: both decode sequentially from the start, so cloud frame `k` (1-based) is reference index `k - 1`. The cloud's timestamps run one frame late (design §3), so a timestamp join would pair each frame with its neighbour. Pass: at least 95% of pose frames produce a position; median ≤ 8 cm, p95 ≤ 25 cm against the reference.
+In the mobile repo, add a corpus-gated jvmTest `CloudLocalRunCorpusTest.kt` in `analysis/src/jvmTest/.../camera/`: read `~/volleya-corpus/IMG_5892/cloud-local/poses.raw`, decode, `selectPlayers(raw, marks_ideal)`, and compare the NEAR track with `reference_tracks.json`'s `ref_track`. Join by frame, not by timestamp: both decode sequentially from the start, so cloud frame `k` (1-based) is reference index `k - 1`. The cloud's timestamps run one frame late (design §3), so a timestamp join would pair each frame with its neighbour. Pass: at least 95% of pose frames produce a position; median ≤ 8 cm, p95 ≤ 25 cm against the reference.
 
 Run: `ANALYSIS_REQUIRE_CORPUS=1 ./gradlew :analysis:jvmTest --tests '*CloudLocalRunCorpusTest*' -i`
 Expected: PASS.

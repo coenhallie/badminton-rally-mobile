@@ -4,6 +4,7 @@ import com.badmintontracker.analysis.compare.compare
 import com.badmintontracker.analysis.corpus.CorpusEntry
 import com.badmintontracker.analysis.corpus.withCorpus
 import com.badmintontracker.analysis.geometry.CourtKeypoints
+import com.badmintontracker.analysis.rally.DetectorClock
 import com.badmintontracker.analysis.rally.Rally
 import com.badmintontracker.analysis.result.AnalysisResult
 import com.badmintontracker.analysis.result.VideoMetadata
@@ -54,6 +55,7 @@ class Phase1PipelineTest {
         fps = e.fps,
         totalFrames = e.totalFrames,
         videoDuration = e.totalFrames / e.fps,
+        clock = DetectorClock.CloudCompatibility,
     )
 
     // ---------------------------------------------------------------------

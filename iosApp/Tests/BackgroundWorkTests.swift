@@ -116,6 +116,80 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertTrue(t.resolved.isEmpty)
     }
 
+    func testClearCloudFailuresDropsAccumulatedFailureBadges() async {
+        let localVideos = IosTestDoublesKt.testLocalVideoRepository()
+        let model = BackgroundWorkModel(
+            localVideos: localVideos,
+            analyze: IosTestDoublesKt.testAnalyzeCoordinator(
+                localVideos: localVideos,
+                clips: IosTestDoublesKt.testClipsRepository()
+            ),
+            runner: nil
+        )
+        let entry = LocalVideoEntry(
+            id: "cloud-fail-1",
+            uri: "LocalVideos/cloud-fail-1.mp4",
+            displayName: "m.mp4",
+            durationMs: 1000,
+            sizeBytes: 2,
+            addedAtEpochMs: 1,
+            title: nil,
+            description: nil,
+            keypoints: nil,
+            stage: .uploading,
+            failedStep: nil,
+            failureMessage: nil,
+            resultSeen: false,
+            scoreLogId: nil,
+            homePlayerId: nil,
+            awayPlayerId: nil,
+            homePlayers: [],
+            awayPlayers: [],
+            nearSide: nil
+        )
+        // Add AFTER constructing the model so `model.entries` only transitions to
+        // `.uploading` once `observe()`'s `for await` loop has actually observed it.
+        localVideos.add(entry: entry)
+
+        let sawUploading = await ObservationLifecycle.wait {
+            model.entries.first?.stage == .uploading
+        }
+        XCTAssertTrue(sawUploading)
+
+        localVideos.update(id: "cloud-fail-1") { current in
+            LocalVideoEntry(
+                id: current.id,
+                uri: current.uri,
+                displayName: current.displayName,
+                durationMs: current.durationMs,
+                sizeBytes: current.sizeBytes,
+                addedAtEpochMs: current.addedAtEpochMs,
+                title: current.title,
+                description: current.description_,
+                keypoints: current.keypoints,
+                stage: .failed,
+                failedStep: .upload,
+                failureMessage: "upload failed",
+                resultSeen: current.resultSeen,
+                scoreLogId: current.scoreLogId,
+                homePlayerId: current.homePlayerId,
+                awayPlayerId: current.awayPlayerId,
+                homePlayers: current.homePlayers,
+                awayPlayers: current.awayPlayers,
+                nearSide: current.nearSide
+            )
+        }
+        let badged = await ObservationLifecycle.wait {
+            model.cloudFailures.contains("cloud-fail-1")
+        }
+        XCTAssertTrue(badged)
+        XCTAssertNotNil(model.work)
+
+        model.clearCloudFailures()
+        XCTAssertTrue(model.cloudFailures.isEmpty)
+        XCTAssertNil(model.work)
+    }
+
     private static func court() -> CourtKeypoints {
         func point(_ x: Double, _ y: Double) -> [KotlinFloat] {
             [KotlinFloat(float: Float(x * 320)), KotlinFloat(float: Float(y * 180))]

@@ -28,10 +28,10 @@
   ```
   `iosAppTests` and `iosAppUITests` report separately; add both counts. `** TEST SUCCEEDED **` also prints for skipped UI tests: read `Test Case '...' (passed|skipped)` lines in `/tmp/ios-test.log`. When a Swift file is added or removed, also run `xcodegen generate --spec iosApp/project.yml --project iosApp` **in the real repo** and commit the regenerated `iosApp/iosApp.xcodeproj/project.pbxproj` (tracked, generated: never hand-edit), and confirm the new file's `.o` exists under `~/Library/Caches/rally-ios-derived` before trusting a green build.
 - **SKIE:** Kotlin enums are Swift enums (`HomeTab.matches`, `.allCases`); top-level functions are `FileNameKt.fn(...)`; objects are `Thing.shared`; Kotlin default arguments do not reach Swift.
-- **iOS lint tests** walk `Sources`: `TypographyAdoptionTests` fails any `.font(` outside `Theme/` (use `.shuttlType(ShuttlType.x)`); `SystemImageTests` checks every `Image(systemName: "literal")` resolves.
+- **iOS lint tests** walk `Sources`: `TypographyAdoptionTests` fails any `.font(` outside `Theme/` (use `.volleyaType(VolleyaType.x)`); `SystemImageTests` checks every `Image(systemName: "literal")` resolves.
 - **iOS deployment target is 17.** Use `TabView(selection:)` with `.tabItem { }` and `.tag(HomeTab.x)`, not the iOS 18 `Tab` API.
 - **Copy:** no em dash in any string, comment or commit message. Sentence case. New strings live in `HomeCopy` (shared), never re-typed per platform. US spelling ("analyze").
-- **Colour:** tokens only (`ShuttlTheme.extended.*` / `MaterialTheme.colorScheme.*` on Android, `Shuttl.*` on iOS). Material components get every colour and shape set explicitly. Light theme: `bgInput == bgTertiary` (`0xEDF0EE`), so never stack one on the other.
+- **Colour:** tokens only (`VolleyaTheme.extended.*` / `MaterialTheme.colorScheme.*` on Android, `Volleya.*` on iOS). Material components get every colour and shape set explicitly. Light theme: `bgInput == bgTertiary` (`0xEDF0EE`), so never stack one on the other.
 - **Commits:** conventional prefix, body says why. **No `Co-Authored-By` trailer, no "Generated with" footer.** Do not hand-edit `CHANGELOG.md`.
 - **Comments:** this codebase explains *why*, generously, at decisions that look arbitrary. Match it. When you delete or move code, rewrite every comment that described the drawer, the hero pills or `Route.Analytics`; do not leave one that describes code that is gone.
 
@@ -53,7 +53,7 @@
 **Shared (modified):** `shared/.../repo/AuthRepository.kt` (`currentUserEmail()`).
 
 **Android (new):** `androidApp/.../home/HomeNavigationBar.kt`, `home/AddMatchButton.kt` (+ `addButtonExpanded`), `home/MatchesTab.kt` (top bar + list or empty hero), `home/MatchesEmptyState.kt`, `home/SettingsTab.kt`, `home/TabTopBar.kt`. Test: `androidApp/src/test/.../home/AddMatchButtonTest.kt`.
-**Android (modified):** `home/HomeScreen.kt` (rewritten as the tab host), `AuthGate.kt`, `nav/Route.kt`, `cliplist/ClipListScreen.kt`, `analytics/AnalyticsScreen.kt`, `ui/icons/ShuttlIcons.kt`, `localanalysis/BackgroundWorkAction.kt` (comments only), tests' `FakeAuthRepository.kt` and the fake in `ClipListViewModelTest.kt`.
+**Android (modified):** `home/HomeScreen.kt` (rewritten as the tab host), `AuthGate.kt`, `nav/Route.kt`, `cliplist/ClipListScreen.kt`, `analytics/AnalyticsScreen.kt`, `ui/icons/VolleyaIcons.kt`, `localanalysis/BackgroundWorkAction.kt` (comments only), tests' `FakeAuthRepository.kt` and the fake in `ClipListViewModelTest.kt`.
 **Android (deleted):** `home/MatchesDrawer.kt`.
 
 **iOS (new):** `iosApp/Sources/Home/SettingsView.swift`, `Home/AddMatchButton.swift`, `Home/MatchesTabView.swift`, `Home/TabHeader.swift`.
@@ -306,7 +306,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import com.badmintontracker.android.ui.theme.ShuttlRadius
+import com.badmintontracker.android.ui.theme.VolleyaRadius
 import com.badmintontracker.shared.home.HomeCopy
 
 /**
@@ -332,14 +332,14 @@ fun AddMatchButton(expanded: Boolean, onClick: () -> Unit, modifier: Modifier = 
         icon = { Icon(Icons.Default.Add, contentDescription = null) },
         expanded = expanded,
         onClick = onClick,
-        shape = RoundedCornerShape(ShuttlRadius.pill),
+        shape = RoundedCornerShape(VolleyaRadius.pill),
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
         modifier = modifier,
     )
 }
 ```
-Check `ShuttlRadius` is an `object` exposing `pill` (`ui/theme/ShuttlRadius.kt:20`); adjust the import if it is named differently. The collapsed button keeps `HomeCopy.ADD_MATCH` as its accessible name because `ExtendedFloatingActionButton` keeps the text in semantics; confirm with TalkBack or `adb shell uiautomator dump` in Task 5.
+Check `VolleyaRadius` is an `object` exposing `pill` (`ui/theme/VolleyaRadius.kt:20`); adjust the import if it is named differently. The collapsed button keeps `HomeCopy.ADD_MATCH` as its accessible name because `ExtendedFloatingActionButton` keeps the text in semantics; confirm with TalkBack or `adb shell uiautomator dump` in Task 5.
 
 - [ ] **Step 4: Implement `MatchesEmptyState.kt`**
 
@@ -409,7 +409,7 @@ fun MatchesEmptyState(isPaused: Boolean, modifier: Modifier = Modifier) {
         choiceTarget != null || deleteTarget != null || removeTarget != null || resultEntry != null
     LaunchedEffect(overlayOpen) { onOverlayChange(overlayOpen) }
 ```
-4. Replace the empty-state branch body (the `ShuttlEmptyState(...)` with its "Add new match" button and the comment above it) with:
+4. Replace the empty-state branch body (the `VolleyaEmptyState(...)` with its "Add new match" button and the comment above it) with:
 ```kotlin
                 Box(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -427,7 +427,7 @@ fun MatchesEmptyState(isPaused: Boolean, modifier: Modifier = Modifier) {
 ```
 6. Delete the `SnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))` line, and rewrite the "No Scaffold" comment above the `Box`: the tab host owns the Scaffold, the bar, the Add button and the one snackbar host; this is tab content.
 7. In the `detailsTarget` block, `close()` becomes just `detailsTarget = null` (there is no drawer to open; the coach is already looking at the new row).
-8. Remove imports that are now unused (`ShuttlEmptyState`, `ShuttlIcons` if unused, `Icons.Default.Add`, `ShuttlButton` if unused, `SnackbarHost`).
+8. Remove imports that are now unused (`VolleyaEmptyState`, `VolleyaIcons` if unused, `Icons.Default.Add`, `VolleyaButton` if unused, `SnackbarHost`).
 
 - [ ] **Step 6: Keep `HomeScreen.kt` compiling**
 
@@ -458,7 +458,7 @@ git commit -m "refactor(android): the match list takes its state and chrome from
 - Modify: `androidApp/src/main/java/com/badmintontracker/android/analytics/AnalyticsScreen.kt`
 - Create: `androidApp/src/main/java/com/badmintontracker/android/home/SettingsTab.kt`
 - Create: `androidApp/src/main/java/com/badmintontracker/android/home/TabTopBar.kt`
-- Modify: `androidApp/src/main/java/com/badmintontracker/android/ui/icons/ShuttlIcons.kt`
+- Modify: `androidApp/src/main/java/com/badmintontracker/android/ui/icons/VolleyaIcons.kt`
 
 **Interfaces:**
 - Consumes: `HomeCopy` (Task 1).
@@ -466,20 +466,20 @@ git commit -m "refactor(android): the match list takes its state and chrome from
   - `@Composable fun AnalyticsTab(rows: List<AnalyticsRow>, onOpenDetail: (AnalyticsRow) -> Unit, onAnalyse: (AnalyticsRow) -> Unit, contentPadding: PaddingValues)` in `AnalyticsScreen.kt` (the old `AnalyticsScreen` stays as a thin wrapper until Task 4 deletes it with `Route.Analytics`).
   - `@Composable fun TabTopBar(title: String, actions: @Composable RowScope.() -> Unit = {})`.
   - `@Composable fun SettingsTab(themeMode: ThemeMode, onToggleTheme: () -> Unit, email: String?, onLabels: () -> Unit, onSignOut: () -> Unit, contentPadding: PaddingValues)`.
-  - `ShuttlIcons.Rows`, `ShuttlIcons.SlidersHorizontal`.
+  - `VolleyaIcons.Rows`, `VolleyaIcons.SlidersHorizontal`.
 
 - [ ] **Step 1: Icons**
 
-In `ShuttlIcons.kt`, next to `ChartColumn`, add (lucide-static `rows-2` and `sliders-horizontal`, drawn with the existing `buildLucideSvg`):
+In `VolleyaIcons.kt`, next to `ChartColumn`, add (lucide-static `rows-2` and `sliders-horizontal`, drawn with the existing `buildLucideSvg`):
 ```kotlin
     /** The Matches tab: two stacked rows, lucide `rows-2`. */
     val Rows: ImageVector by lazy {
-        buildLucideSvg("ShuttlRows", "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M3 12h18")
+        buildLucideSvg("VolleyaRows", "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M3 12h18")
     }
     /** The Settings tab, lucide `sliders-horizontal`: the gear above is the video card's. */
     val SlidersHorizontal: ImageVector by lazy {
         buildLucideSvg(
-            "ShuttlSlidersHorizontal",
+            "VolleyaSlidersHorizontal",
             "M21 4h-7", "M10 4H3", "M21 12h-9", "M8 12H3", "M21 20h-5", "M12 20H3",
             "M14 2v4", "M8 10v4", "M16 18v4",
         )
@@ -557,8 +557,8 @@ fun AnalyticsTab(
         if (rows.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(bottom = contentPadding.calculateBottomPadding()), contentAlignment = Alignment.Center) {
                 // No action here: Add lives on the Matches tab, which the body names.
-                ShuttlEmptyState(
-                    icon = ShuttlIcons.ChartColumn,
+                VolleyaEmptyState(
+                    icon = VolleyaIcons.ChartColumn,
                     title = HomeCopy.ANALYTICS_EMPTY_TITLE,
                     body = HomeCopy.ANALYTICS_EMPTY_BODY,
                 )
@@ -619,9 +619,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.badmintontracker.android.BuildConfig
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.home.HomeCopy
 import com.badmintontracker.shared.prefs.ThemeMode
 
@@ -656,7 +656,7 @@ fun SettingsTab(
                         Text(HomeCopy.SETTINGS_LABELS, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
                         Text(HomeCopy.SETTINGS_LABELS_DETAIL, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Icon(ShuttlIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(VolleyaIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsRow(onClick = onToggleTheme) {
@@ -670,7 +670,7 @@ fun SettingsTab(
                             checkedTrackColor = MaterialTheme.colorScheme.primary,
                             checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                             checkedBorderColor = MaterialTheme.colorScheme.primary,
-                            uncheckedTrackColor = ShuttlTheme.extended.bgTertiary,
+                            uncheckedTrackColor = VolleyaTheme.extended.bgTertiary,
                             uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             uncheckedBorderColor = MaterialTheme.colorScheme.outline,
                         ),
@@ -692,7 +692,7 @@ fun SettingsTab(
             Text(
                 HomeCopy.version(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
                 style = MaterialTheme.typography.bodySmall,
-                color = ShuttlTheme.extended.textTertiary,
+                color = VolleyaTheme.extended.textTertiary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             )
@@ -706,7 +706,7 @@ private fun SettingsCard(content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(ShuttlRadius.large))
+            .clip(RoundedCornerShape(VolleyaRadius.large))
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) { content() }
 }
@@ -724,7 +724,7 @@ private fun SettingsRow(onClick: () -> Unit, content: @Composable androidx.compo
     )
 }
 ```
-If `ShuttlIcons` has no `ChevronRight`, add one next to `ChevronUp`/`ChevronDown` in the same style: `val ChevronRight: ImageVector by lazy { buildStroked("ShuttlChevronRight") { moveTo(5f, 3f); lineTo(9f, 7f); lineTo(5f, 11f) } }`. If `ShuttlTheme.extended` is reached differently (check `ui/theme/Theme.kt`), follow the existing call sites (`ShuttlTheme.extended.textTertiary` is used in `AnalyticsScreen.kt`).
+If `VolleyaIcons` has no `ChevronRight`, add one next to `ChevronUp`/`ChevronDown` in the same style: `val ChevronRight: ImageVector by lazy { buildStroked("VolleyaChevronRight") { moveTo(5f, 3f); lineTo(9f, 7f); lineTo(5f, 11f) } }`. If `VolleyaTheme.extended` is reached differently (check `ui/theme/Theme.kt`), follow the existing call sites (`VolleyaTheme.extended.textTertiary` is used in `AnalyticsScreen.kt`).
 
 - [ ] **Step 5: Build and run tests**
 
@@ -774,8 +774,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.home.HomeCopy
 import com.badmintontracker.shared.home.HomeTab
 
@@ -803,8 +803,8 @@ fun HomeNavigationBar(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
                 icon = { Icon(tab.icon, contentDescription = null) },
                 label = { Text(tab.label, style = MaterialTheme.typography.labelMedium) },
                 colors = NavigationBarItemDefaults.colors(
-                    indicatorColor = ShuttlTheme.extended.analysisChip,
-                    selectedIconColor = ShuttlTheme.extended.analysisGlyph,
+                    indicatorColor = VolleyaTheme.extended.analysisChip,
+                    selectedIconColor = VolleyaTheme.extended.analysisGlyph,
                     selectedTextColor = MaterialTheme.colorScheme.onBackground,
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -823,12 +823,12 @@ private val HomeTab.label: String
 
 private val HomeTab.icon: ImageVector
     get() = when (this) {
-        HomeTab.MATCHES -> ShuttlIcons.Rows
-        HomeTab.ANALYTICS -> ShuttlIcons.ChartColumn
-        HomeTab.SETTINGS -> ShuttlIcons.SlidersHorizontal
+        HomeTab.MATCHES -> VolleyaIcons.Rows
+        HomeTab.ANALYTICS -> VolleyaIcons.ChartColumn
+        HomeTab.SETTINGS -> VolleyaIcons.SlidersHorizontal
     }
 ```
-If `labelMedium` in this app's typography is not 12sp medium, use the role that is (check `ui/theme/ShuttlType.kt`); the mock's label is 12px/500.
+If `labelMedium` in this app's typography is not 12sp medium, use the role that is (check `ui/theme/VolleyaType.kt`); the mock's label is 12px/500.
 
 - [ ] **Step 2: `MatchesTab.kt`**
 
@@ -1213,8 +1213,8 @@ struct TabHeader<Trailing: View>: View {
     var body: some View {
         HStack {
             Text(title)
-                .shuttlType(ShuttlType.headlineLarge)
-                .foregroundStyle(Shuttl.textHeading)
+                .volleyaType(VolleyaType.headlineLarge)
+                .foregroundStyle(Volleya.textHeading)
             Spacer()
             trailing
         }
@@ -1244,10 +1244,10 @@ struct AddMatchButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "plus")
-                .shuttlType(ShuttlType.headlineMedium)
-                .foregroundStyle(Shuttl.onAccent)
+                .volleyaType(VolleyaType.headlineMedium)
+                .foregroundStyle(Volleya.onAccent)
                 .frame(width: 56, height: 56)
-                .background(Shuttl.accent, in: Circle())
+                .background(Volleya.accent, in: Circle())
                 .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
         }
         .buttonStyle(.plain)
@@ -1282,61 +1282,61 @@ struct SettingsView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(HomeCopy.shared.SETTINGS_LABELS)
-                                        .shuttlType(ShuttlType.bodyLarge)
-                                        .foregroundStyle(Shuttl.textHeading)
+                                        .volleyaType(VolleyaType.bodyLarge)
+                                        .foregroundStyle(Volleya.textHeading)
                                     Text(HomeCopy.shared.SETTINGS_LABELS_DETAIL)
-                                        .shuttlType(ShuttlType.bodySmall)
-                                        .foregroundStyle(Shuttl.textSecondary)
+                                        .volleyaType(VolleyaType.bodySmall)
+                                        .foregroundStyle(Volleya.textSecondary)
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right")
-                                    .shuttlType(ShuttlType.bodySmall)
-                                    .foregroundStyle(Shuttl.textSecondary)
+                                    .volleyaType(VolleyaType.bodySmall)
+                                    .foregroundStyle(Volleya.textSecondary)
                             }
                             .settingsRow()
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(HomeCopy.shared.SETTINGS_LABELS)
-                        Divider().overlay(Shuttl.border)
+                        Divider().overlay(Volleya.border)
                         Toggle(isOn: Binding(
                             get: { themeMode == .dark },
                             set: { _ in rally.themePrefs.toggle() }
                         )) {
                             Text(HomeCopy.shared.SETTINGS_DARK_THEME)
-                                .shuttlType(ShuttlType.bodyLarge)
-                                .foregroundStyle(Shuttl.textHeading)
+                                .volleyaType(VolleyaType.bodyLarge)
+                                .foregroundStyle(Volleya.textHeading)
                         }
-                        .tint(Shuttl.accent)
+                        .tint(Volleya.accent)
                         .settingsRow()
                     }
                     card {
                         if let email = rally.auth.currentUserEmail() {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(HomeCopy.shared.SETTINGS_SIGNED_IN_AS)
-                                    .shuttlType(ShuttlType.bodySmall)
-                                    .foregroundStyle(Shuttl.textSecondary)
+                                    .volleyaType(VolleyaType.bodySmall)
+                                    .foregroundStyle(Volleya.textSecondary)
                                 Text(email)
-                                    .shuttlType(ShuttlType.bodyLarge)
-                                    .foregroundStyle(Shuttl.textHeading)
+                                    .volleyaType(VolleyaType.bodyLarge)
+                                    .foregroundStyle(Volleya.textHeading)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .settingsRow()
-                            Divider().overlay(Shuttl.border)
+                            Divider().overlay(Volleya.border)
                         }
                         Button {
                             Task { _ = try? await SwiftInteropKt.signOutOrMessage(rally.auth) }
                         } label: {
                             Text(HomeCopy.shared.SETTINGS_SIGN_OUT)
-                                .shuttlType(ShuttlType.bodyLarge)
-                                .foregroundStyle(Shuttl.error)
+                                .volleyaType(VolleyaType.bodyLarge)
+                                .foregroundStyle(Volleya.error)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .settingsRow()
                         }
                         .buttonStyle(.plain)
                     }
                     Text(versionLabel())
-                        .shuttlType(ShuttlType.bodySmall)
-                        .foregroundStyle(Shuttl.textTertiary)
+                        .volleyaType(VolleyaType.bodySmall)
+                        .foregroundStyle(Volleya.textTertiary)
                         .padding(.top, 6)
                 }
                 .padding(.horizontal, 16)
@@ -1344,7 +1344,7 @@ struct SettingsView: View {
                 .padding(.bottom, 24)
             }
         }
-        .background(Shuttl.bg)
+        .background(Volleya.bg)
         .task {
             for await mode in rally.themePrefs.mode { themeMode = mode }
         }
@@ -1353,7 +1353,7 @@ struct SettingsView: View {
     /// bgSecondary on the page's bg: never bgInput on bgTertiary, one colour in light.
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(spacing: 0) { content() }
-            .background(Shuttl.bgSecondary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(Volleya.bgSecondary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 
@@ -1363,7 +1363,7 @@ private extension View {
     }
 }
 ```
-Check `versionLabel()` (`Components/VersionLabel.swift`) produces the same "Version x (y)" as `HomeCopy.version`; if it builds its own string, change it to call `HomeCopy.shared.version(name:code:)` so the two platforms cannot drift. Check the radius constant: use `ShuttlRadius.large` if `Theme/ShuttlRadius.swift` defines it.
+Check `versionLabel()` (`Components/VersionLabel.swift`) produces the same "Version x (y)" as `HomeCopy.version`; if it builds its own string, change it to call `HomeCopy.shared.version(name:code:)` so the two platforms cannot drift. Check the radius constant: use `VolleyaRadius.large` if `Theme/VolleyaRadius.swift` defines it.
 
 - [ ] **Step 4: `MatchesList` in `ClipListView.swift`**
 
@@ -1387,7 +1387,7 @@ Check `versionLabel()` (`Components/VersionLabel.swift`) produces the same "Vers
             || choiceKey != nil || deleteKey != nil || removeKey != nil
     }
 ```
-3. Replace the `.overlay { if mine.isEmpty ... ShuttlEmptyState ... }` content with the hero:
+3. Replace the `.overlay { if mine.isEmpty ... VolleyaEmptyState ... }` content with the hero:
 ```swift
             if mine.isEmpty && shared.isEmpty && !model.isRefreshing {
                 // The old Home hero, then what the Add button does. No button of
@@ -1396,8 +1396,8 @@ Check `versionLabel()` (`Components/VersionLabel.swift`) produces the same "Vers
                 VStack(alignment: .leading, spacing: 22) {
                     HeroTickerView(isPaused: heroPaused)
                     Text(HomeCopy.shared.EMPTY_BODY)
-                        .shuttlType(ShuttlType.bodyLarge)
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .volleyaType(VolleyaType.bodyLarge)
+                        .foregroundStyle(Volleya.textSecondary)
                         .frame(maxWidth: 320, alignment: .leading)
                 }
                 .padding(.horizontal, 24)
@@ -1405,7 +1405,7 @@ Check `versionLabel()` (`Components/VersionLabel.swift`) produces the same "Vers
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
 ```
-4. The list supplies its own background now (the drawer panel used to): replace `.scrollContentBackground(.hidden)`'s comment and add `.background(Shuttl.bg)` after it. Add bottom room so the last row clears the Add button and the tab bar: `.safeAreaPadding(.bottom, 72)` on the `List`.
+4. The list supplies its own background now (the drawer panel used to): replace `.scrollContentBackground(.hidden)`'s comment and add `.background(Volleya.bg)` after it. Add bottom room so the last row clears the Add button and the tab bar: `.safeAreaPadding(.bottom, 72)` on the `List`.
 5. Rewrite every doc comment in the file that says "drawer" or "Home's add sheet" to describe the tab.
 
 - [ ] **Step 5: `MatchesTabView.swift`**
@@ -1445,7 +1445,7 @@ struct MatchesTabView: View {
                 heroPaused: heroPaused, onOverlayChange: onOverlayChange
             )
         }
-        .background(Shuttl.bg)
+        .background(Volleya.bg)
         .overlay(alignment: .bottomTrailing) {
             AddMatchButton(action: onAdd)
                 .padding(.trailing, 16)
@@ -1459,7 +1459,7 @@ Match `MatchesList`'s real parameter order when calling it.
 - [ ] **Step 6: `AnalyticsListView.swift`**
 
 1. Add `let onCourtMarking: (CourtMarkingRoute) -> Void` and `let onDetail: (AnalyticsDetailRoute) -> Void`. Delete `@State detailRoute`, `@State courtMarkingRoute`, their doc comments and the two `.navigationDestination`s. Where the file assigned `detailRoute = ...` (row tap) call `onDetail(...)`; where it assigned `courtMarkingRoute = ...` (`analyse`) call `onCourtMarking(...)`. As a tab root it sits at the same depth as the Matches tab, so HomeView's own routes present it one deeper, as they do for the list.
-2. Remove `.navigationTitle`, `.navigationBarTitleDisplayMode`, `.shuttlNavigationBarBackground()` and the `.toolbar { BackgroundWorkAction }`. Wrap the body in `VStack(spacing: 0) { TabHeader(HomeCopy.shared.TAB_ANALYTICS) { BackgroundWorkAction() }; <existing Group> }.background(Shuttl.bg)`.
+2. Remove `.navigationTitle`, `.navigationBarTitleDisplayMode`, `.volleyaNavigationBarBackground()` and the `.toolbar { BackgroundWorkAction }`. Wrap the body in `VStack(spacing: 0) { TabHeader(HomeCopy.shared.TAB_ANALYTICS) { BackgroundWorkAction() }; <existing Group> }.background(Volleya.bg)`.
 3. Delete the "Pick a match" row from `list(rows:legend:)`; keep the legend row (give it the top inset the headline had).
 4. Empty state copy: `HomeCopy.shared.ANALYTICS_EMPTY_TITLE` / `ANALYTICS_EMPTY_BODY`; rewrite the comment above it.
 5. Add `.safeAreaPadding(.bottom, 16)` on the list so the last row clears the tab bar.
@@ -1536,7 +1536,7 @@ Replace the `ZStack { homeScreen; MatchesDrawer ... }` with:
                     .tabItem { Label(HomeCopy.shared.TAB_SETTINGS, systemImage: "slider.horizontal.3") }
                     .tag(HomeTab.settings)
             }
-            .tint(Shuttl.analysisGlyph)
+            .tint(Volleya.analysisGlyph)
             .toolbar(.hidden, for: .navigationBar)
 ```
 - The `.toolbar(.hidden, for: .navigationBar)` goes on the `TabView` itself, not inside the tabs.

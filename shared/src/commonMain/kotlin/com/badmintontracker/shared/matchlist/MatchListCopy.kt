@@ -20,7 +20,7 @@ object MatchListCopy {
     const val SORT = "Sort matches"
     const val SORT_NEWEST = "Newest"
     const val SORT_OLDEST = "Oldest"
-    const val SORT_MOST_RALLIES = "Most rallies"
+    const val SORT_MOST_RALLIES = "Most clips"
     const val SORT_MOST_NOTES = "Most notes"
 
     /** The sort button's text, and the menu item for [sort]. */
@@ -69,7 +69,7 @@ object MatchListCopy {
     const val WHERE_BOTH = "On this phone and in the cloud"
     const val WHERE_NONE = "No video"
 
-    const val ANALYSIS_RALLIES = "Rallies"
+    const val ANALYSIS_RALLIES = "Rally clips"
     const val ANALYSIS_HEATMAP = "Heatmap"
     const val ANALYSIS_SKELETON = "Skeleton"
     const val ANALYSIS_SCORE = "Score"
@@ -81,7 +81,7 @@ object MatchListCopy {
         ANALYSIS_RALLIES to "Cut into rally clips, on this phone or in the cloud.",
         ANALYSIS_HEATMAP to "Where the player moved, and their base position.",
         ANALYSIS_SKELETON to "Body positions over the video. Only while the video is on this phone.",
-        ANALYSIS_SCORE to "Scored point by point courtside.",
+        ANALYSIS_SCORE to "Includes a score recorded courtside.",
     )
 
     const val MENU_SHARE = "Share"
@@ -205,7 +205,7 @@ object MatchListCopy {
 }
 
 private fun analysisWord(a: MatchAnalysis): String = when (a) {
-    MatchAnalysis.RALLIES -> "rallies"
+    MatchAnalysis.RALLIES -> "rally clips"
     MatchAnalysis.HEATMAP -> "heatmap"
     MatchAnalysis.SKELETON -> "skeleton"
     MatchAnalysis.SCORE -> "score"

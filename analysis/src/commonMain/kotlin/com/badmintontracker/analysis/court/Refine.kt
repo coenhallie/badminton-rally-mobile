@@ -166,12 +166,14 @@ internal class LineObservations(capacity: Int) {
  * minimum-norm step on a rank-deficient system) and is treated the same way.
  */
 internal fun refineCourt(fit: GreyImage, h0: DoubleArray, tolerance0: Double = 12.0): Refinement? {
+    if (h0.size < 9 || !h0[8].isFinite() || !(abs(h0[8]) >= 1e-12)) return null
     val w = fit.width
     val h = fit.height
     val samples = PROFILE_SAMPLES
     val obs = LineObservations(samples.size)
     val profile = Profile()
     var hm = DoubleArray(9) { h0[it] / h0[8] }
+    if (hm.any { !it.isFinite() }) return null
     var tol = tolerance0
     var polarity = 0
     var out: Refinement? = null
@@ -415,8 +417,10 @@ private class Solved(val h: DoubleArray, val rms: Double)
  * the result is not finite.
  */
 private fun solve(hm: DoubleArray, obs: LineObservations): Solved? {
+    if (hm.size < 9 || !hm[8].isFinite() || !(abs(hm[8]) >= 1e-12)) return null
     val n = obs.size
     val hv = DoubleArray(8) { hm[it] / hm[8] }
+    if (hv.any { !it.isFinite() }) return null
     val r = DoubleArray(n)
     val jac = DoubleArray(n * 8)
     val wt = DoubleArray(n)
@@ -449,6 +453,7 @@ private fun solve(hm: DoubleArray, obs: LineObservations): Solved? {
         num += wt[i] * r[i] * r[i]
         den += wt[i]
     }
+    if (!den.isFinite() || !(den > 0.0)) return null
     val out = DoubleArray(9) { if (it < 8) hv[it] else 1.0 }
     val rms = sqrt(num / den)
     if (out.any { !it.isFinite() } || !rms.isFinite()) return null
@@ -534,7 +539,7 @@ private fun leastSquares(a: DoubleArray, b: DoubleArray, n: Int, x: DoubleArray)
         var norm = 0.0
         for (i in k until n) norm += a[i * p + k] * a[i * p + k]
         norm = sqrt(norm)
-        if (norm < 1e-10) return false
+        if (!norm.isFinite() || !(norm >= 1e-10)) return false
         val alpha = if (a[k * p + k] > 0) -norm else norm
         // v = column k below the diagonal, minus alpha e_k; stored in place.
         a[k * p + k] -= alpha

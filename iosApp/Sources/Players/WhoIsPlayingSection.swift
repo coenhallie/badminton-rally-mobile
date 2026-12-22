@@ -36,9 +36,9 @@ struct WhoIsPlayingSection: View {
     var body: some View {
         let copy = PlayersCopy.shared
         VStack(alignment: .leading, spacing: 12) {
-            Shuttl.sectionLabel(copy.WHOS_PLAYING_TITLE)
+            Volleya.sectionLabel(copy.WHOS_PLAYING_TITLE)
                 .accessibilityAddTraits(.isHeader)
-            ShuttlPillTabs(
+            VolleyaPillTabs(
                 labels: [copy.ONE_PLAYER, copy.BOTH_PLAYERS],
                 selectedIndex: draft.tracked == .one ? 0 : 1,
                 onSelect: { draft = draft.withTracked(t: $0 == 0 ? .one : .both) },
@@ -54,10 +54,10 @@ struct WhoIsPlayingSection: View {
                         draft = draft.swapped()
                     } label: {
                         Label(copy.SWAP_ENDS, systemImage: "arrow.up.arrow.down")
-                            .shuttlType(ShuttlType.labelMedium)
+                            .volleyaType(VolleyaType.labelMedium)
                             // `accentDark`, the palette's accent for lettering:
                             // `accent` is a fill.
-                            .foregroundStyle(Shuttl.accentDark)
+                            .foregroundStyle(Volleya.accentDark)
                     }
                     .buttonStyle(.plain)
                     .contentShape(MinimumTargetShape())
@@ -100,8 +100,8 @@ struct WhoIsPlayingSection: View {
         // outline (borderSecondary): on the dark dialog fill that was about
         // 1.1:1, and the card and its net all but vanished.
         .overlay(
-            RoundedRectangle(cornerRadius: ShuttlRadius.small)
-                .strokeBorder(Shuttl.textTertiary, lineWidth: 1)
+            RoundedRectangle(cornerRadius: VolleyaRadius.small)
+                .strokeBorder(Volleya.textTertiary, lineWidth: 1)
                 .opacity(readOnlyOpacity)
         )
     }
@@ -114,7 +114,7 @@ struct WhoIsPlayingSection: View {
     /// The net: dashed, as the mock draws it, across the card's width.
     private var net: some View {
         Net()
-            .stroke(Shuttl.textTertiary, style: StrokeStyle(lineWidth: Self.netStroke, dash: [6, 4]))
+            .stroke(Volleya.textTertiary, style: StrokeStyle(lineWidth: Self.netStroke, dash: [6, 4]))
             .opacity(readOnlyOpacity)
             .frame(height: Self.netStroke)
             .padding(.horizontal, -Self.inset)
@@ -143,8 +143,8 @@ struct WhoIsPlayingSection: View {
 
     private func endTag(_ end: CourtSide) -> some View {
         Text(end == .near ? PlayersCopy.shared.NEAR : PlayersCopy.shared.FAR)
-            .shuttlType(ShuttlType.labelMedium)
-            .foregroundStyle(Shuttl.textSecondary)
+            .volleyaType(VolleyaType.labelMedium)
+            .foregroundStyle(Volleya.textSecondary)
             .lineLimit(1)
             .fixedSize()
             .opacity(readOnlyOpacity)
@@ -167,7 +167,7 @@ struct WhoIsPlayingSection: View {
             set: { draft = draft.withName(end: end, name: $0.prefix(sharedLength: nameCap)) }
         )
         if field == .opponent {
-            ShuttlTextField(copy.OPPONENT_FIELD, text: name, maxLength: nameCap)
+            VolleyaTextField(copy.OPPONENT_FIELD, text: name, maxLength: nameCap)
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
         } else {
@@ -186,7 +186,7 @@ struct WhoIsPlayingSection: View {
                     onSomeoneElse: { draft = draft.withSomeoneElse(end: end) }
                 )
                 if field == .someoneElse {
-                    ShuttlTextField(copy.NAME_FIELD, text: name, maxLength: nameCap)
+                    VolleyaTextField(copy.NAME_FIELD, text: name, maxLength: nameCap)
                         .textInputAutocapitalization(.words)
                         .autocorrectionDisabled()
                 }
@@ -205,8 +205,8 @@ struct PlayersNote: View {
 
     var body: some View {
         Text(text)
-            .shuttlType(ShuttlType.bodySmall)
-            .foregroundStyle(Shuttl.textSecondary)
+            .volleyaType(VolleyaType.bodySmall)
+            .foregroundStyle(Volleya.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

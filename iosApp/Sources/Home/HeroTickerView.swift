@@ -27,7 +27,7 @@ struct HeroTickerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 40 * 0.08) {
             Text(HeroTicker.shared.leadLine)
-                .foregroundStyle(Shuttl.textHeading)
+                .foregroundStyle(Volleya.textHeading)
             // Sized to the tallest phrase this slot will ever need at the
             // current width, not to whichever phrase is showing: some phrases
             // wrap to two lines here and some do not, and the empty match
@@ -54,14 +54,14 @@ struct HeroTickerView: View {
                     Text(phrase).hidden().accessibilityHidden(true)
                 }
                 Text(HeroTicker.shared.phrases[index])
-                    .foregroundStyle(Shuttl.textMuted)
+                    .foregroundStyle(Volleya.textMuted)
                     .opacity(leaving ? 0 : 1)
                     .offset(y: leaving ? -12 : 0)
                     .animation(.easeOut(duration: 0.38), value: leaving)
                     .animation(.easeOut(duration: 0.38), value: index)
             }
         }
-        .shuttlType(ShuttlType.display)
+        .volleyaType(VolleyaType.display)
         .frame(maxWidth: .infinity, alignment: .leading)
         // Two Texts read as two separate VoiceOver elements by default; combined
         // into one so the hero is announced as a single sentence rather than two

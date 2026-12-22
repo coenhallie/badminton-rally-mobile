@@ -24,18 +24,34 @@ fun MatchList.forPlayer(playerId: String): List<MatchListItem> =
  */
 data class PlayerSummary(
     val matchCount: Int,
-    val rallyCount: Int,
+    val clipCount: Int,
     /** When the newest match was played (the list's own sort time), or null with no matches. */
     val lastMatchAtEpochMs: Long?,
-)
+    /** Unknown if no match has a score. Clips alone give no evidence of a point. */
+    val scoredPointCount: Int? = null,
+) {
+    val scoredPointsText: String get() = scoredPointCount?.toString() ?: "No score"
 
-fun playerSummary(list: MatchList, playerId: String): PlayerSummary {
-    val matches = list.forPlayer(playerId)
-    return PlayerSummary(
-        matchCount = matches.size,
-        rallyCount = matches.sumOf { it.rallyCount },
-        lastMatchAtEpochMs = matches.maxOfOrNull { it.sortAtEpochMs },
+    internal fun withMatch(item: MatchListItem) = PlayerSummary(
+        matchCount = matchCount + 1,
+        clipCount = clipCount + item.clipCount,
+        lastMatchAtEpochMs = maxOf(lastMatchAtEpochMs ?: item.sortAtEpochMs, item.sortAtEpochMs),
+        scoredPointCount = item.scoredPointCount?.let { (scoredPointCount ?: 0) + it } ?: scoredPointCount,
     )
+
+    companion object { val EMPTY = PlayerSummary(0, 0, null) }
+}
+
+fun playerSummary(list: MatchList, playerId: String): PlayerSummary =
+    list.forPlayer(playerId).fold(PlayerSummary.EMPTY, PlayerSummary::withMatch)
+
+/** One pass for a roster. Each player receives at most one count per match. */
+fun playerSummaries(list: MatchList): Map<String, PlayerSummary> = buildMap {
+    for (item in list.mine + list.coached) {
+        for (id in setOfNotNull(item.homePlayerId, item.awayPlayerId)) {
+            put(id, (get(id) ?: PlayerSummary.EMPTY).withMatch(item))
+        }
+    }
 }
 
 /**

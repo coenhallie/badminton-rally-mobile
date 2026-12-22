@@ -1,6 +1,8 @@
 package com.badmintontracker.shared.scoring
 
 import kotlinx.datetime.Instant
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -52,10 +54,23 @@ data class PointTag(
 @Serializable
 sealed interface ScoreEvent {
 
-    /** One rally, won by [side]. The Nth PointTo in a log is point N, counting from zero. */
+    /**
+     * The Nth PointTo is point N, counting from zero. A score edit uses the same
+     * wire type and ordinals, with a common [correctionId] on the points inferred
+     * by that edit. Their order only drives the scoring rules. Live points and
+     * older logs have no marker.
+     */
     @Serializable
     @SerialName("point")
-    data class PointTo(val side: Side) : ScoreEvent
+    @OptIn(ExperimentalSerializationApi::class)
+    data class PointTo(
+        val side: Side,
+        @EncodeDefault(EncodeDefault.Mode.NEVER)
+        @SerialName("correction_id") val correctionId: Int? = null,
+    ) : ScoreEvent {
+        // Keep the single-argument initializer available to Swift.
+        constructor(side: Side) : this(side, null)
+    }
 
     /**
      * Sets the tags and the comment on the point at [pointOrdinal], replacing
@@ -119,9 +134,19 @@ sealed interface ScoreEvent {
  * that calls this is disabled then, and if that ever slips, a no-op is a much
  * better answer courtside than a crash.
  */
-fun List<ScoreEvent>.undoLastPoint(): List<ScoreEvent> {
-    val points = count { it is ScoreEvent.PointTo }
-    return if (points == 0) this else dropPointsFrom(points - 1)
+fun List<ScoreEvent>.undoLastPoint(): List<ScoreEvent> =
+    undoPointAt(count { it is ScoreEvent.PointTo } - 1)
+
+/** An inferred run is a single edit. Never expose a guessed intermediate score. */
+internal fun List<ScoreEvent>.undoPointAt(ordinal: Int): List<ScoreEvent> {
+    if (ordinal < 0) return this
+    val points = filterIsInstance<ScoreEvent.PointTo>()
+    val correction = points.getOrNull(ordinal)?.correctionId
+    var first = ordinal
+    if (correction != null) {
+        while (first > 0 && points[first - 1].correctionId == correction) first--
+    }
+    return dropPointsFrom(first)
 }
 
 /**

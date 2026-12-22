@@ -3,6 +3,7 @@ package com.badmintontracker.android.invites
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,14 +26,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.badmintontracker.android.ui.components.ConfirmDialog
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlButtonVariant
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaButtonVariant
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.invites.PlayerAccessState
 import com.badmintontracker.shared.invites.PlayerAccessStatus
 import com.badmintontracker.shared.invites.PlayerInviteCopy
@@ -54,7 +57,7 @@ fun PlayerAccessCard(
 ) {
     var confirmRemove by remember { mutableStateOf(false) }
     val status = accessState?.status ?: PlayerAccessStatus.UNINVITED
-    val shape = RoundedCornerShape(ShuttlRadius.large)
+    val shape = RoundedCornerShape(VolleyaRadius.large)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
@@ -83,7 +86,7 @@ fun PlayerAccessCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    ShuttlButton(
+                    VolleyaButton(
                         text = PlayerInviteCopy.inviteButton(playerName),
                         onClick = onOpenInvite,
                         loading = busy,
@@ -96,17 +99,28 @@ fun PlayerAccessCard(
                     val expiresAt = accessState?.pendingExpiresAt
                     StatusBadge(
                         label = PlayerInviteCopy.ACCESS_BADGE_PENDING,
-                        dotColor = ShuttlTheme.extended.warning,
+                        dotColor = VolleyaTheme.extended.warning,
                     )
                     if (code.isNotBlank()) {
-                        Text(
-                            text = formatInviteCode(code),
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
+                        val density = LocalDensity.current
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val fittedSp = with(density) {
+                                (maxWidth / 6.8f).coerceIn(16.dp, 24.dp).toSp()
+                            }
+                            val targetSp = minOf(MaterialTheme.typography.headlineSmall.fontSize.value, fittedSp.value).sp
+                            Text(
+                                text = formatInviteCode(code),
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontSize = targetSp,
+                                    lineHeight = targetSp * 1.2f,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                     if (expiresAt != null) {
                         Text(
@@ -115,26 +129,55 @@ fun PlayerAccessCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ShuttlButton(
-                            text = PlayerInviteCopy.ACCESS_SHOW_CODE,
-                            onClick = onOpenInvite,
-                            loading = busy,
-                            compact = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            onClick = onCancelInvite,
-                            enabled = !busy,
-                        ) {
-                            Text(
-                                text = PlayerInviteCopy.ACCESS_CANCEL,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    val fontScale = LocalDensity.current.fontScale
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val stacked = fontScale >= 1.3f || maxWidth < 330.dp
+                        if (stacked) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                VolleyaButton(
+                                    text = PlayerInviteCopy.ACCESS_SHOW_CODE,
+                                    onClick = onOpenInvite,
+                                    loading = busy,
+                                    compact = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                TextButton(
+                                    onClick = onCancelInvite,
+                                    enabled = !busy,
+                                ) {
+                                    Text(
+                                        text = PlayerInviteCopy.ACCESS_CANCEL,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VolleyaButton(
+                                    text = PlayerInviteCopy.ACCESS_SHOW_CODE,
+                                    onClick = onOpenInvite,
+                                    loading = busy,
+                                    compact = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = onCancelInvite,
+                                    enabled = !busy,
+                                ) {
+                                    Text(
+                                        text = PlayerInviteCopy.ACCESS_CANCEL,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -159,10 +202,10 @@ fun PlayerAccessCard(
                         )
                     }
                     Spacer(Modifier.height(2.dp))
-                    ShuttlButton(
+                    VolleyaButton(
                         text = PlayerInviteCopy.ACCESS_REMOVE,
                         onClick = { confirmRemove = true },
-                        variant = ShuttlButtonVariant.Secondary,
+                        variant = VolleyaButtonVariant.Secondary,
                         loading = busy,
                         compact = true,
                         modifier = Modifier.fillMaxWidth(),

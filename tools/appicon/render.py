@@ -1,10 +1,10 @@
-"""Render the SHUTTL. wordmark into app-icon art.
+"""Render the Volleya wordmark into app-icon art.
 
 One source of truth for both platforms: the same letterforms (Archivo Bold, the
 app's own typeface) laid out on a square, then exported at every size Android
 and iOS ask for.
 
-The mark is positioned on its *ink*, not on font advance widths. "S." ends in a
+The mark is centred on its visible ink. "V." ends in a
 period whose right sidebearing is most of its advance, so centring the advance
 box leaves the visible mark sitting noticeably left of centre.
 """
@@ -14,7 +14,7 @@ import pathlib
 REPO = pathlib.Path(__file__).resolve().parents[2]
 FONT = REPO / "iosApp/Resources/Fonts/Archivo-Bold.ttf"
 
-INK   = (11, 12, 13)      # ShuttlPalette.textHeading light / the wordmark's own black
+INK   = (11, 12, 13)      # VolleyaPalette.textHeading light / the wordmark's own black
 PAPER = (255, 255, 255)
 
 _PT = 400                 # layout size; the ink is rescaled to the target anyway

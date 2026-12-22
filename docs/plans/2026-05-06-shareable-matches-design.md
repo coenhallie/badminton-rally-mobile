@@ -4,7 +4,7 @@ Status: approved 2026-05-06.
 
 ## Goal
 
-Let an owner share a match (a `video_id` and all its `rally_clips` + `rally_annotations`) with another registered Shuttl user, looked up by email. The recipient can view; they cannot add, edit, or delete clips or annotations. Owner-side changes propagate automatically because both sides read from the same rows.
+Let an owner share a match (a `video_id` and all its `rally_clips` + `rally_annotations`) with another registered Volleya user, looked up by email. The recipient can view; they cannot add, edit, or delete clips or annotations. Owner-side changes propagate automatically because both sides read from the same rows.
 
 ## Out of scope
 
@@ -211,7 +211,7 @@ grant execute on function public.list_match_shares(uuid) to authenticated;
 |---|---|---|
 | `P0001` | unauthenticated | (sign-in screen) |
 | `P0002` | not owner of this match | "You can only share matches you uploaded." |
-| `P0003` | no user with that email | "No Shuttl user found with that email." |
+| `P0003` | no user with that email | "No Volleya user found with that email." |
 | `P0004` | self-share attempt | "You can't share a match with yourself." |
 
 ## 4. Shared Kotlin layer

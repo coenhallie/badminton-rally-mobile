@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -90,9 +90,9 @@ import kotlinx.coroutines.delay
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.launch
 import com.badmintontracker.android.players.AddPlayer
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.model.AnnotationLabel
 import com.badmintontracker.shared.model.LabelColor
 import com.badmintontracker.shared.players.scoreLogPlayersDraft
@@ -115,6 +115,7 @@ import com.badmintontracker.shared.scoring.sideName
  * Everything on it is read from [MatchState], which is folded from the log - the
  * serve, the service court, and which end each side is on. Nothing here computes a rule.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ScoringScreen(
     vm: ScoringViewModel,
@@ -213,7 +214,12 @@ fun ScoringScreen(
         val left = if (homeOnLeft) Side.HOME else Side.AWAY
         val switchServer: (() -> Unit)? = if (state.canSwitchFirstServer) vm::switchFirstServer else null
 
-        Row(Modifier.fillMaxWidth().weight(1f)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(MaterialTheme.colorScheme.background),
+        ) {
             SideZone(
                 side = left,
                 name = log.sideName(left, state.players),
@@ -282,21 +288,23 @@ fun ScoringScreen(
             title = { Text("Add the video?") },
             text = {
                 Text(
-                    "Import or record the video of this match and Shuttl will cut it into " +
+                    "Import or record the video of this match and Volleya will cut it into " +
                         "one clip per rally. You can also do this later from the match itself.",
                 )
             },
             confirmButton = {
-                TextButton(onClick = { addVideoOpen = false; onFinished(AttachIntent.Import) }) {
-                    Text("Import video")
-                }
-            },
-            dismissButton = {
-                Row {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TextButton(onClick = { addVideoOpen = false; onFinished(null) }) { Text("Not now") }
                     TextButton(onClick = { addVideoOpen = false; onFinished(AttachIntent.Record) }) {
                         Text("Record")
                     }
-                    TextButton(onClick = { addVideoOpen = false; onFinished(null) }) { Text("Not now") }
+                    TextButton(onClick = { addVideoOpen = false; onFinished(AttachIntent.Import) }) {
+                        Text("Import video")
+                    }
                 }
             },
         )
@@ -392,9 +400,10 @@ private fun StatusStrip(
     val announcement = notice ?: announcementFor(log, match, players)
     val haptics = LocalHapticFeedback.current
 
+    val largeFont = LocalDensity.current.fontScale >= 1.5f
     Surface(color = MaterialTheme.colorScheme.surface) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
@@ -404,11 +413,12 @@ private fun StatusStrip(
                 text = announcement ?: runningSummary(log, match),
                 modifier = Modifier
                     .weight(1f)
+                    .padding(vertical = 4.dp)
                     // Read out as it changes, so a screen reader hears the
                     // notices (and the game point calls) without moving focus.
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                maxLines = if (largeFont) 3 else 2,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = if (announcement != null) FontWeight.Bold else FontWeight.Normal,
@@ -500,12 +510,16 @@ private fun SideZone(
 ) {
     val haptics = LocalHapticFeedback.current
     val background =
-        if (side == Side.HOME) ShuttlTheme.extended.sideHome else ShuttlTheme.extended.sideAway
+        if (side == Side.HOME) VolleyaTheme.extended.sideHome else VolleyaTheme.extended.sideAway
+    val numeralColor = scoreboardNumeralColor(side)
+    val zoneShape = RoundedCornerShape(20.dp)
     val serving = match.server == side
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
-            .background(background)
+            .padding(3.dp)
+            .clip(zoneShape)
+            .background(background, zoneShape)
             .clickable(
                 enabled = enabled,
                 onClickLabel = "Score point for $name",
@@ -515,19 +529,6 @@ private fun SideZone(
                 onScore()
             },
     ) {
-        // Sized off the half it has to fill, because "readable at arm's length" is
-        // the one hard requirement on this layout and a fixed sp cannot meet it on
-        // both a tall portrait half and a wide landscape one. The width factor
-        // budgets for two digits at every score, so 9 and 30 are drawn the same size.
-        // Converted through the density rather than used as a raw sp value: the
-        // container is measured in dp and does not grow with the reader's font
-        // setting, so an sp numeral would overflow the half it was sized to fit.
-        // minSdk is 26, and scaling only stopped being linear for large text in
-        // API 34. Every other string on this screen still scales normally.
-        val numeral = with(LocalDensity.current) {
-            minOf(maxHeight.value * 0.40f, maxWidth.value * 0.75f).dp.toSp()
-        }
-
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -541,6 +542,7 @@ private fun SideZone(
                     color = Color.White,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
@@ -563,10 +565,21 @@ private fun SideZone(
                 }
             }
 
-            // The score takes whatever the names left, centred in it. Anchoring the
-            // names to the top instead of centring the whole stack keeps the numeral
-            // in the same place all match, however long the names are.
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            // The score takes whatever the names left, centred in it. Measuring
+            // inside this weighted slot ensures the numeral fits the actual
+            // remaining height in landscape and when chips/names wrap.
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                // Sized off the remaining slot it has to fill, converted through
+                // density rather than raw sp so large font scales never overflow.
+                val numeral = with(LocalDensity.current) {
+                    minOf(maxHeight.value * 0.80f, maxWidth.value * 0.72f)
+                        .coerceAtLeast(24f)
+                        .dp
+                        .toSp()
+                }
                 val score = match.currentGame.of(side)
                 AnimatedContent(
                     targetState = score,
@@ -580,7 +593,7 @@ private fun SideZone(
                 ) { value ->
                     Text(
                         text = "$value",
-                        color = Color.White,
+                        color = numeralColor,
                         fontSize = numeral,
                         lineHeight = numeral * 1.05f,
                         fontWeight = FontWeight.Bold,
@@ -622,7 +635,7 @@ private fun ServePill(court: ServiceCourt?, onSwitch: (() -> Unit)?, modifier: M
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            shape = RoundedCornerShape(ShuttlRadius.extraSmall),
+            shape = RoundedCornerShape(VolleyaRadius.extraSmall),
             color = Color.White,
         ) {
             Row(
@@ -632,7 +645,7 @@ private fun ServePill(court: ServiceCourt?, onSwitch: (() -> Unit)?, modifier: M
             ) {
                 if (onSwitch != null) {
                     // Decorative: the click label on the pill already says what it does.
-                    Icon(ShuttlIcons.Swap, contentDescription = null, tint = Color.Black, modifier = Modifier.size(12.dp))
+                    Icon(VolleyaIcons.Swap, contentDescription = null, tint = Color.Black, modifier = Modifier.size(12.dp))
                 }
                 Text(
                     text = "SERVE" + when (court) {
@@ -652,11 +665,14 @@ private fun ServePill(court: ServiceCourt?, onSwitch: (() -> Unit)?, modifier: M
 @Composable
 private fun GamesWonBox(games: Int) {
     Surface(
-        shape = RoundedCornerShape(ShuttlRadius.extraSmall),
+        shape = RoundedCornerShape(VolleyaRadius.extraSmall),
         color = Color.White.copy(alpha = 0.16f),
-        modifier = Modifier.size(width = 40.dp, height = 34.dp),
+        modifier = Modifier.defaultMinSize(minWidth = 40.dp, minHeight = 34.dp),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
                 text = "$games",
                 color = Color.White,
@@ -788,10 +804,23 @@ private fun ControlBar(
                 )
             }
 
+            if (state.caption.isNotBlank()) {
+                Text(
+                    text = state.caption,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
             // Wraps rather than squeezes. At the largest font a finished match
             // has Edit score, Note and Done on this row, and together they are
             // wider than the phone: in a Row, Done was the one squeezed, down to
-            // "Don / e". Here it drops to a line of its own, at the right.
+            // "Don / e". Here it drops to a line of its own.
             //
             // Each item is centred on its line by its own `align`, not by
             // FlowRow's `itemVerticalAlignment`: that parameter arrived in
@@ -800,7 +829,7 @@ private fun ControlBar(
             // every release build.
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 // Outlined and filled rather than a text button like Note: this is
@@ -811,31 +840,21 @@ private fun ControlBar(
                     modifier = Modifier.align(Alignment.CenterVertically),
                     enabled = state.canEditScore,
                     contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                    // Filled like ShuttlButton's Secondary: the outline alone all
+                    // Filled like VolleyaButton's Secondary: the outline alone all
                     // but disappears against the dark theme's bar.
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = ShuttlTheme.extended.bgTertiary,
-                        disabledContainerColor = ShuttlTheme.extended.bgTertiary.copy(alpha = 0.5f),
+                        containerColor = VolleyaTheme.extended.bgTertiary,
+                        disabledContainerColor = VolleyaTheme.extended.bgTertiary.copy(alpha = 0.5f),
                     ),
                 ) {
                     Icon(
-                        ShuttlIcons.Pencil,
+                        VolleyaIcons.Pencil,
                         contentDescription = null,
                         modifier = Modifier.size(ButtonDefaults.IconSize),
                     )
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text("Edit score")
                 }
-                Text(
-                    text = state.caption,
-                    modifier = Modifier.weight(1f).align(Alignment.CenterVertically),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    // Two lines: the opening hint does not fit beside the Edit
-                    // score button on a narrow phone, and cut short it loses "server".
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
                 TextButton(
                     onClick = onNote,
                     modifier = Modifier.align(Alignment.CenterVertically),
@@ -980,6 +999,10 @@ private fun announcementFor(log: ScoreLog, match: MatchState, players: List<Play
 private fun runningSummary(log: ScoreLog, match: MatchState): String =
     if (match.completedGames.isEmpty()) log.title
     else match.completedGames.joinToString(", ") { "${it.home}-${it.away}" }
+
+/** Courtside giant score numeral colour: lime for Home, violet for Away. */
+internal fun scoreboardNumeralColor(side: Side): Color =
+    if (side == Side.HOME) Color(0xFFC2FC62) else Color(0xFFBA9BFF)
 
 /**
  * Keeps the display up for as long as the board is on screen.

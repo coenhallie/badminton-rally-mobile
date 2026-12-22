@@ -240,6 +240,92 @@ final class LocalInferenceEngineTests: XCTestCase {
 
     // MARK: - The handheld recording, against the reference
 
+    #if RUN_CLUB_CORPUS_TEST
+    /// Opt-in diagnostic for comparing shared changes on identical detector outputs.
+    func testClubReplayInputs() throws {
+        let home = try XCTUnwrap(ProcessInfo.processInfo.environment["SIMULATOR_HOST_HOME"])
+        let directory = URL(fileURLWithPath: home)
+            .appendingPathComponent("volleya-corpus/d71b0798-c4ec-4038-bd3f-6967429c36f8")
+        let marks = try corpusMarks(directory.appendingPathComponent("video.json"), markedAtSeconds: 0.1)
+        let lines = LogLines()
+        let engine = IosLocalInferenceEngine(wantsPose: true, marks: marks.toAnalysis(), log: { lines.append($0) })
+        let raw = try engine.rawInference(videoPath: directory.appendingPathComponent("source.mov").path,
+                                          markingTimeS: 0.1, onProgress: { _ in })
+        XCTAssertFalse(lines.all.contains { $0.contains("Far-court pass failed") })
+        XCTAssertEqual(raw.header.totalFrames, 603)
+        let bytes = RawInferenceCodec.shared.encode(inference: raw)
+        let data = Data((0..<bytes.size).map { UInt8(bitPattern: bytes.get(index: $0)) })
+        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.data")
+        attachment.name = "club-ios.raw"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+    #endif
+
+    /// Same clip and marks as Android's ClubCourtAnalysisTest. Keep the native
+    /// store output so the shared scorer can check both platforms frame by frame.
+    func testClubCourtAnalysis() async throws {
+        #if RUN_CLUB_CORPUS_TEST
+        let enabled = true
+        #else
+        let enabled = false
+        #endif
+        try XCTSkipUnless(enabled, "Build with -D RUN_CLUB_CORPUS_TEST to run the club recording")
+        let home = try XCTUnwrap(ProcessInfo.processInfo.environment["SIMULATOR_HOST_HOME"])
+        let directory = URL(fileURLWithPath: home)
+            .appendingPathComponent("volleya-corpus/d71b0798-c4ec-4038-bd3f-6967429c36f8")
+        let marks = try corpusMarks(directory.appendingPathComponent("video.json"), markedAtSeconds: 0.1)
+        let lines = LogLines()
+        let log: @Sendable (String) -> Void = { line in
+            lines.append(line)
+            print("Club: \(line)")
+        }
+        let coordinator = LocalAnalysisCoordinatorIosKt.createIosLocalAnalysisCoordinator(
+            engine: IosLocalInferenceEngine(wantsPose: true, marks: marks.toAnalysis(), log: log),
+            log: log, legacyMarkingTime: { _, done in done(KotlinDouble(value: 0.1)) }
+        )
+        let started = Date()
+        let result = try await coordinator.analyzeThrowing(
+            videoPath: directory.appendingPathComponent("source.mov").path, keypoints: marks, onProgress: { _ in }
+        )
+        print("Club: analysis took \(Date().timeIntervalSince(started)) s")
+        XCTAssertEqual(result.result.totalFrames, 603)
+        XCTAssertFalse(lines.all.contains { $0.contains("Far-court pass failed") })
+
+        let store = PlayerTrackStore()
+        let id = UUID().uuidString
+        let file = try AnalysisFiles.directory(TrackSource.local.trackDir).appendingPathComponent("\(id).track")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try store.saveAll(
+            entryId: id, source: .local, selections: result.selections, fps: result.result.fps,
+            replayData: result.replayData
+        )
+        let attachment = XCTAttachment(data: try Data(contentsOf: file), uniformTypeIdentifier: "public.plain-text")
+        attachment.name = "club-ios.track"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let stored = try XCTUnwrap(store.load(entryId: id))
+        let replay = try XCTUnwrap(stored.courtReplay())
+        let study = CourtAnalysis(
+            near: stored.near, far: stored.tracks.first { $0.side == .far }?.track, fps: stored.fps,
+            replay: replay, storedWindows: [], cloud: false, changes: ""
+        )
+        XCTAssertTrue(study.hasSourceTimes)
+        XCTAssertTrue(study.canSwitch)
+        XCTAssertEqual(replay.rallyCount, 1)
+        XCTAssertEqual(study.windows.count, 1)
+        let window = try XCTUnwrap(study.windows.first)
+        XCTAssertFalse(study.uncertain(index: window.index))
+        XCTAssertTrue((6.0...7.3).contains(window.startSeconds))
+        XCTAssertTrue((15.5...17.0).contains(window.endSeconds))
+        for side in [CourtSide.near, .far] {
+            let map = study.heat(side: side, ralliesOnly: true, estimates: true)
+            print("Club: \(side.name) \(map.observedSeconds) s, coverage \(map.coverage)")
+            XCTAssertGreaterThan(map.observedSeconds, 0)
+            XCTAssertTrue((0...1).contains(map.coverage))
+        }
+    }
+
     /// Whether this build has `-D RUN_HANDHELD_CORPUS_TEST`; a value, not an `#if` fence, so the test always compiles.
     private var handheldCorpusRunEnabled: Bool {
         #if RUN_HANDHELD_CORPUS_TEST
@@ -257,7 +343,7 @@ final class LocalInferenceEngineTests: XCTestCase {
     /// rather than copied into the container first.
     private var corpus: URL? {
         ProcessInfo.processInfo.environment["SIMULATOR_HOST_HOME"].map {
-            URL(fileURLWithPath: $0).appendingPathComponent("shuttl-corpus/IMG_5892", isDirectory: true)
+            URL(fileURLWithPath: $0).appendingPathComponent("volleya-corpus/IMG_5892", isDirectory: true)
         }
     }
 
@@ -394,9 +480,11 @@ final class LocalInferenceEngineTests: XCTestCase {
         let json = try XCTUnwrap(
             try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
         )
-        let points = try XCTUnwrap(json["manual_court_keypoints"] as? [String: [Double]], "\(file.path)")
+        // The same object can also contain scalar metadata such as marked_at_s.
+        let points = try XCTUnwrap(json["manual_court_keypoints"] as? [String: Any], "\(file.path)")
         func point(_ name: String) throws -> [KotlinFloat] {
-            let xy = try XCTUnwrap(points[name], "\(name) missing from \(file.path)")
+            let xy = try XCTUnwrap(points[name] as? [Double], "\(name) missing from \(file.path)")
+            guard xy.count == 2 else { throw CocoaError(.fileReadCorruptFile) }
             return [KotlinFloat(float: Float(xy[0])), KotlinFloat(float: Float(xy[1]))]
         }
         return CourtKeypoints(

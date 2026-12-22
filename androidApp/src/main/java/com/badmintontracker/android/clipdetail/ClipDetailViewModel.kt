@@ -1,5 +1,6 @@
 package com.badmintontracker.android.clipdetail
 
+import com.badmintontracker.android.runSuspendCatching
 import com.badmintontracker.shared.repo.userFacingMessage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -73,7 +74,7 @@ class ClipDetailViewModel(
             val cached = clips.observeClips().first()
             var refreshFailure: Throwable? = null
             val clip = cached.firstOrNull { it.id == clipId } ?: run {
-                refreshFailure = runCatching { clips.refresh() }.exceptionOrNull()
+                refreshFailure = runSuspendCatching { clips.refresh() }.exceptionOrNull()
                 clips.observeClips().first().firstOrNull { it.id == clipId }
             } ?: run {
                 val cause = refreshFailure
@@ -92,11 +93,11 @@ class ClipDetailViewModel(
 
             // Annotations aren't required for playback; a failure here is a
             // snackbar, not the full-screen player error.
-            val ann = runCatching { annotations.list(clipId) }.getOrElse { e ->
+            val ann = runSuspendCatching { annotations.list(clipId) }.getOrElse { e ->
                 state.update { it.copy(actionError = e.userFacingMessage("Couldn't load notes")) }
                 emptyList()
             }
-            val url = runCatching { media.signedClipUrl(clip) }.getOrElse { e ->
+            val url = runSuspendCatching { media.signedClipUrl(clip) }.getOrElse { e ->
                 state.update { it.copy(error = e.userFacingMessage("Couldn't sign clip URL")) }
                 null
             }
@@ -129,7 +130,7 @@ class ClipDetailViewModel(
             }
             resignAttempts++
             val clip = state.value.clip ?: return@launch
-            runCatching { media.signedClipUrl(clip) }
+            runSuspendCatching { media.signedClipUrl(clip) }
                 .onSuccess { url -> state.update { it.copy(signedClipUrl = url, error = null) } }
                 .onFailure { e -> state.update { it.copy(error = e.userFacingMessage("Couldn't load video")) } }
         }
@@ -185,7 +186,7 @@ class ClipDetailViewModel(
                 load()   // the clip itself never loaded — retry the whole load
                 return@launch
             }
-            runCatching { media.signedClipUrl(clip) }
+            runSuspendCatching { media.signedClipUrl(clip) }
                 .onSuccess { url -> state.update { it.copy(signedClipUrl = url, error = null) } }
                 .onFailure { e -> state.update { it.copy(error = e.userFacingMessage("Couldn't load video")) } }
         }

@@ -3,12 +3,12 @@ package com.badmintontracker.shared.invites
 /** Unambiguous Crockford-style alphabet (omits 0, O, 1, I, L). */
 const val INVITE_CODE_ALPHABET: String = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 const val INVITE_CODE_LENGTH: Int = 8
-const val INVITE_QR_PREFIX: String = "shuttl-invite:"
+const val INVITE_QR_PREFIX: String = "volleya-invite:"
 
 private val ALLOWED_CHARS: Set<Char> = INVITE_CODE_ALPHABET.toSet()
 
 /**
- * Strips whitespace, hyphens, and optional `shuttl-invite:` prefix, uppercases,
+ * Strips whitespace, hyphens, and optional `volleya-invite:` prefix, uppercases,
  * and returns the 8-char code when valid or null otherwise.
  */
 fun normalizeInviteCode(raw: String): String? {
@@ -89,7 +89,7 @@ class InviteCodeEntry internal constructor(val chars: String) {
 fun inviteCodeEntry(raw: String): InviteCodeEntry =
     InviteCodeEntry(formatInviteInput(raw).filter { it != '-' })
 
-/** Encodes a code into the app's QR payload (`shuttl-invite:K7M4QP9R`). */
+/** Encodes a code into the app's QR payload (`volleya-invite:K7M4QP9R`). */
 fun qrPayloadForCode(code: String): String {
     val normalized = normalizeInviteCode(code)
         ?: code.filter { it.isLetterOrDigit() }.uppercase()
@@ -98,7 +98,7 @@ fun qrPayloadForCode(code: String): String {
 
 /**
  * Extracts a valid normalized 8-char invite code from a scanned QR string.
- * Accepts `shuttl-invite:<CODE>` or a bare valid 8-char code; rejects URLs and
+ * Accepts `volleya-invite:<CODE>` or a bare valid 8-char code; rejects URLs and
  * unrelated QR payloads.
  */
 fun parseQrInvitePayload(raw: String): String? {

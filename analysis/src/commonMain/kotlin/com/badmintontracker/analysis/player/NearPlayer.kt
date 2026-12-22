@@ -8,6 +8,7 @@ import com.badmintontracker.analysis.geometry.apply
 import com.badmintontracker.analysis.geometry.homography
 import com.badmintontracker.analysis.geometry.maxResidualM
 import com.badmintontracker.analysis.geometry.metresPerPixelAt
+import com.badmintontracker.analysis.geometry.trackingCourt
 import com.badmintontracker.analysis.geometry.validNetLine
 import kotlin.math.sqrt
 
@@ -101,10 +102,8 @@ enum class RejectionReason {
  * camera a midline misclassifies play at the net, and the net is already
  * marked by hand. See [NearPlayerSelector.isFarSide].
  *
- * NEAR is the half the camera sits behind. It is the only half a phone can
- * track reliably - nano reaches 44% coverage on the far player against 93%
- * near - so a device run fills NEAR and leaves FAR empty, while a cloud run
- * on a large model fills both.
+ * NEAR is the half the camera sits behind. Both local and cloud analyses
+ * can populate both halves. Either track can have gaps.
  */
 enum class CourtSide { NEAR, FAR }
 
@@ -112,13 +111,9 @@ enum class CourtSide { NEAR, FAR }
  * Picks the player on a requested side of the net out of one frame of pose
  * detections, NEAR by default.
  *
- * Built around one player at a time, on purpose. Measurement on an S23 put
- * nano's far-player coverage at 44% of frames against 93% near, and even the
- * largest model reaches only about 70% far - so a device run only ever asks
- * for NEAR, which is what makes the smallest model viable rather than a
- * compromise, and it drops the half of the data that was unreliable whatever
- * the model. [CourtSide] is what a cloud run, with a model that does not have
- * this problem, uses to ask for both.
+ * [selectPlayers] follows one player on each side. [FarCourtRecovery]
+ * reuses these gates for a cropped pass where the full frame missed the
+ * far player. Either way, test candidates in the court marking frame.
  *
  * Four gates in order, cheapest first, each rejecting something different: a
  * person with no usable ground point, a person on the side of the net that
@@ -136,7 +131,7 @@ class NearPlayerSelector(
     private val frameHeight: Double,
     private val minKeypointConfidence: Float = MIN_KEYPOINT_CONFIDENCE,
 ) {
-    private val homography: Matrix3x3? = keypoints.homography()
+    private val measuredHomography = keypoints.homography()
 
     /**
      * Whether the net line can be trusted to decide sides.
@@ -156,13 +151,17 @@ class NearPlayerSelector(
      * and a homography built on it puts the player metres from where they
      * stand while every downstream count looks healthy.
      */
-    val courtFitResidualM: Double? = homography?.let { keypoints.maxResidualM(it) }
+    val courtFitResidualM: Double? = measuredHomography?.let { keypoints.maxResidualM(it) }
 
     /** False when the marks cannot be trusted; see [courtFitResidualM]. */
     val courtUsable: Boolean =
         courtFitResidualM != null && courtFitResidualM <= MAX_COURT_RESIDUAL_M
 
     val usable: Boolean get() = courtUsable && netLineUsable
+
+    internal val trackingMarks = keypoints.trackingCourt(frameWidth, frameHeight, courtFitResidualM)
+    private val homography: Matrix3x3? =
+        if (trackingMarks === keypoints) measuredHomography else trackingMarks.homography()
 
     /** The near player, which is what every caller wanted before there were two. */
     fun select(frame: PoseFrame): Result = select(frame, CourtSide.NEAR)
@@ -178,10 +177,14 @@ class NearPlayerSelector(
     fun select(frame: PoseFrame, side: CourtSide): Result {
         val found = candidates(frame, side)
         // The most confident, the first on a tie: the strict `>` this pick
-        // has always made.
+        // has always made. Non-finite box confidences never win.
         var best: Passed? = null
-        for (p in found.passed) if (best == null || p.person.boxConfidence > best.person.boxConfidence) best = p
-        return Result(best?.sample, found.rejection, best?.person, best?.personIndex ?: -1)
+        for (p in found.passed) {
+            if (!p.boxConfidence.isFinite()) continue
+            if (best == null || p.boxConfidence > best.boxConfidence) best = p
+        }
+        val bestPerson = best?.let { frame.people.getOrNull(it.personIndex) }
+        return Result(best?.sample, found.rejection, bestPerson, best?.personIndex ?: -1)
     }
 
     /**
@@ -216,13 +219,13 @@ class NearPlayerSelector(
                 reason = worse(reason, RejectionReason.WRONG_SCALE)
                 continue
             }
-            passed.add(Passed(PlayerSample(frame.frame, court), person, index))
+            passed.add(Passed(PlayerSample(frame.frame, court), person.boxConfidence, index))
         }
         return Candidates(passed, if (passed.isEmpty()) reason else null)
     }
 
-    /** One person who passed every gate: where they stand, and which detection they are. */
-    data class Passed(val sample: PlayerSample, val person: PosePerson, val personIndex: Int)
+    /** One person who passed every gate: where they stand, their box confidence, and which detection they are. */
+    data class Passed(val sample: PlayerSample, val boxConfidence: Float, val personIndex: Int)
 
     /** Everyone who passed on one side of one frame, or, when nobody did, why. */
     data class Candidates(val passed: List<Passed>, val rejection: RejectionReason?)
@@ -259,11 +262,11 @@ class NearPlayerSelector(
      */
     private fun groundPoint(person: PosePerson): Point? {
         if (person.keypoints.size < Coco.COUNT || person.keypointConfidence.size < Coco.COUNT) return null
-        if (person.keypointConfidence[Coco.LEFT_ANKLE] < minKeypointConfidence) return null
-        if (person.keypointConfidence[Coco.RIGHT_ANKLE] < minKeypointConfidence) return null
+        if (!(person.keypointConfidence[Coco.LEFT_ANKLE] >= minKeypointConfidence)) return null
+        if (!(person.keypointConfidence[Coco.RIGHT_ANKLE] >= minKeypointConfidence)) return null
         val p = person.keypoints[Coco.LEFT_ANKLE]
         val q = person.keypoints[Coco.RIGHT_ANKLE]
-        if (p.x.isNaN() || p.y.isNaN() || q.x.isNaN() || q.y.isNaN()) return null
+        if (!p.x.isFinite() || !p.y.isFinite() || !q.x.isFinite() || !q.y.isFinite()) return null
         return Point((p.x + q.x) / 2.0, (p.y + q.y) / 2.0)
     }
 
@@ -305,16 +308,17 @@ class NearPlayerSelector(
     private fun plausibleScale(person: PosePerson, ground: Point): Boolean {
         val c = person.keypointConfidence
         val needed = listOf(Coco.LEFT_SHOULDER, Coco.RIGHT_SHOULDER, Coco.LEFT_HIP, Coco.RIGHT_HIP)
-        if (needed.any { c[it] < minKeypointConfidence }) return true
+        if (needed.any { !(c[it] >= minKeypointConfidence) }) return true
         val h = homography ?: return true
         val metresPerPixel = h.metresPerPixelAt(ground) ?: return true
         val k = person.keypoints
+        if (needed.any { !k[it].x.isFinite() || !k[it].y.isFinite() }) return true
         val sx = (k[Coco.LEFT_SHOULDER].x + k[Coco.RIGHT_SHOULDER].x) / 2.0
         val sy = (k[Coco.LEFT_SHOULDER].y + k[Coco.RIGHT_SHOULDER].y) / 2.0
         val hx = (k[Coco.LEFT_HIP].x + k[Coco.RIGHT_HIP].x) / 2.0
         val hy = (k[Coco.LEFT_HIP].y + k[Coco.RIGHT_HIP].y) / 2.0
         val torsoM = sqrt((sx - hx) * (sx - hx) + (sy - hy) * (sy - hy)) * metresPerPixel
-        if (torsoM.isNaN()) return true
+        if (!torsoM.isFinite()) return true
         return torsoM <= MAX_TORSO_M
     }
 
@@ -325,8 +329,8 @@ class NearPlayerSelector(
      * the net, and the net line is already marked by hand.
      */
     private fun isFarSide(point: Point): Boolean {
-        val left = keypoints.netLeft
-        val right = keypoints.netRight
+        val left = trackingMarks.netLeft
+        val right = trackingMarks.netRight
         val span = right.x - left.x
         if (span == 0.0) return point.y < (left.y + right.y) / 2.0
         val t = (point.x - left.x) / span

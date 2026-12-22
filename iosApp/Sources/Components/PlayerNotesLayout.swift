@@ -6,7 +6,7 @@ import SwiftUI
 /// body scrolls as one instead, the notes drawn as rows under the head.
 ///
 /// Decided by measuring, not by the text size alone: the player keeps its own
-/// height (`ShuttlPlayer`), so nothing in a pinned layout gives way, and at a
+/// height (`VolleyaPlayer`), so nothing in a pinned layout gives way, and at a
 /// large text size, on a short phone, or on a match page with a banner and a
 /// section row above it, the notes list was squeezed to nothing and the head's
 /// last lines cut short. The head is measured at its natural height in both
@@ -68,7 +68,7 @@ struct PlayerNotesLayout<Item, ID: Hashable, Head: View, Row: View>: View {
                             row(note)
                                 .padding(rowInsets)
                             Divider()
-                                .overlay(Shuttl.border)
+                                .overlay(Volleya.border)
                                 .padding(.leading, rowInsets.leading)
                                 .padding(.trailing, rowInsets.trailing)
                         }
@@ -91,7 +91,7 @@ struct PlayerNotesLayout<Item, ID: Hashable, Head: View, Row: View>: View {
                             // the system's stops 16pt short of the trailing
                             // edge, out of line with everything above it.
                             .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
-                            .listRowSeparatorTint(Shuttl.border)
+                            .listRowSeparatorTint(Volleya.border)
                             .listRowBackground(Color.clear)
                     }
                 }

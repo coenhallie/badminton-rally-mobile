@@ -26,7 +26,16 @@ iosApp/Config/Supabase.xcconfig
 # OS / tooling
 .DS_Store
 .claude/
+.lavish/
+.superpowers/
 supabase/.temp/
+firebase-debug.log
+*-debug.log
+
+# Local artifacts & scratch captures (full corpus holds production PII)
+/corpus/
+/output/
+/tmp/
 
 # On-device model weights and conversion output (large binaries, reproduced
 # by tools/models/pull_weights.py and tools/models/export_tracknet.py)

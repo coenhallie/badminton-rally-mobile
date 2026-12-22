@@ -1,13 +1,12 @@
 package com.badmintontracker.shared.repo
 
 import com.badmintontracker.shared.model.RallyClip
+import com.badmintontracker.shared.util.runSuspendCatching
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 
 interface ClipsRepository {
@@ -30,7 +29,7 @@ interface ClipsRepository {
 
 class ClipsRepositoryImpl(private val client: SupabaseClient) : ClipsRepository {
 
-    private val _clips = MutableStateFlow<List<RallyClip>>(emptyList())
+    private val clips = SessionCache<List<RallyClip>>(emptyList())
 
     override suspend fun listClips(): List<RallyClip> =
         client.postgrest.from("rally_clips").selectAllPages {
@@ -39,13 +38,13 @@ class ClipsRepositoryImpl(private val client: SupabaseClient) : ClipsRepository 
             order("id", Order.ASCENDING)
         }
 
-    override fun observeClips(): Flow<List<RallyClip>> = _clips.asStateFlow()
+    override fun observeClips(): Flow<List<RallyClip>> = clips.values
 
     override suspend fun refresh() {
-        _clips.value = listClips()
+        clips.refresh { listClips() }
     }
 
-    override suspend fun updateTitle(clipId: String, title: String?): Result<Unit> = runCatching {
+    override suspend fun updateTitle(clipId: String, title: String?): Result<Unit> = runSuspendCatching {
         client.postgrest.from("rally_clips")
             .update(mapOf("title" to title)) {
                 filter { eq("id", clipId) }
@@ -56,7 +55,7 @@ class ClipsRepositoryImpl(private val client: SupabaseClient) : ClipsRepository 
     @Serializable
     private data class ClipIdRow(val id: String)
 
-    override suspend fun countClipsForVideo(videoId: String): Result<Int> = runCatching {
+    override suspend fun countClipsForVideo(videoId: String): Result<Int> = runSuspendCatching {
         client.postgrest.from("rally_clips")
             .select(Columns.list("id")) {
                 filter { eq("video_id", videoId) }
@@ -66,11 +65,11 @@ class ClipsRepositoryImpl(private val client: SupabaseClient) : ClipsRepository 
     }
 
     override fun pruneVideo(videoId: String) {
-        _clips.value = _clips.value.filterNot { it.videoId == videoId }
+        clips.update { rows -> rows.filterNot { it.videoId == videoId } }
     }
 
     /** Drops all cached clips from memory (e.g. on sign-out or account switch). */
     fun clear() {
-        _clips.value = emptyList()
+        clips.clear()
     }
 }

@@ -12,13 +12,13 @@ import SwiftUI
 /// Mirrors androidApp's DrawerList.kt number for number.
 enum DrawerList {
     /// The panel's own gutter. The mock's `margin: … 24px`.
-    static let sideMargin: CGFloat = 24
-    static let rowPaddingH: CGFloat = 16
-    static let rowPaddingV: CGFloat = 14
+    static let sideMargin = VolleyaGutter.page
+    static let rowPaddingH = VolleyaSpacing.panel
+    static let rowPaddingV = VolleyaSpacing.rowVertical
     /// Thumbnail to text, and text to the trailing control.
-    static let gap: CGFloat = 12
+    static let gap = VolleyaSpacing.contentGap
     /// Between two rows. Replaces the separator the old full-bleed list drew.
-    static let rowGap: CGFloat = 6
+    static let rowGap = VolleyaSpacing.rowGap
     /// Above a section label. `rowGap` adds to this between two sections.
     static let sectionGap: CGFloat = 22
     /// A section label to its first row. `rowGap` adds to this.
@@ -60,7 +60,7 @@ extension View {
 
 /// A section's label on the match list: 12pt, secondary, sentence case.
 ///
-/// Deliberately not `Shuttl.sectionLabel`, the uppercase tracked `labelSmall`
+/// Deliberately not `Volleya.sectionLabel`, the uppercase tracked `labelSmall`
 /// the app's older lists use: the mocks for this redesign carry no uppercase and
 /// no positive tracking anywhere. ShareSheetView.swift is the last screen still
 /// on the older form.
@@ -71,8 +71,8 @@ struct DrawerSectionLabel: View {
 
     var body: some View {
         Text(text)
-            .shuttlType(ShuttlType.bodySmall)
-            .foregroundStyle(Shuttl.textSecondary)
+            .volleyaType(VolleyaType.bodySmall)
+            .foregroundStyle(Volleya.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, DrawerList.labelGap)
     }

@@ -87,7 +87,7 @@ The "Player heatmap" menu item already differs by platform: Android opens
 ### 1.4 The analysis screen
 
 `AnalyticsDetailScreen` (`analytics/AnalyticsDetailScreen.kt:102`) shows
-`ShuttlPillTabs` over `availablePanels(...)` (shared,
+`VolleyaPillTabs` over `availablePanels(...)` (shared,
 `analytics/AnalyticsPanel.kt:30`) when more than one panel has content, else a
 "HEATMAP" label. It resolves rally windows from cloud clips or device clips,
 whichever run the track came from. iOS: `AnalyticsDetailView.swift:120`.
@@ -394,8 +394,8 @@ differs from section 2, with the reason. Android paths are under
 - **The Analysis panel row and every Near/Far row use a secondary, compact pill
   style.** At one size, the section row, the panel row and Near/Far read as
   peers, and nothing tied the second row to Analysis. `secondary = true` on
-  `ShuttlPillTabs` (`ui/components/ShuttlPillTabs.kt`,
-  `Components/ShuttlPillTabs.swift`) is 8dp/pt shorter with an 11sp/pt
+  `VolleyaPillTabs` (`ui/components/VolleyaPillTabs.kt`,
+  `Components/VolleyaPillTabs.swift`) is 8dp/pt shorter with an 11sp/pt
   labelSmall label, on the same tokens. A secondary row never draws its labels
   larger than the section row above it. Android passes a `PillLabelCeiling`
   from the section row; iOS publishes it as a preference (`setsCeiling: true`,
@@ -403,7 +403,7 @@ differs from section 2, with the reason. Android paths are under
 - **Equal-width pills shrink to a 0.75 floor, then wrap.** A pill does not break
   inside a word while it can avoid it. First its side padding gives way from 8
   to 6, then the whole row's labels shrink by one factor, down to 0.75
-  (`PillLabelScaleTest`, `ShuttlPillTabsTests`). Past the floor the label wraps:
+  (`PillLabelScaleTest`, `VolleyaPillTabsTests`). Past the floor the label wraps:
   "Analysis" breaks at font scale 2.0 on a 360dp Android screen and at AX5 on
   iOS. Proportional widths would avoid it but give up equal shares; that was
   ruled out, and the wrap at the largest accessibility sizes is the accepted
@@ -420,7 +420,7 @@ differs from section 2, with the reason. Android paths are under
 - **One 24dp/pt gutter for every section, Points and cloud Rallies included**,
   and one 16dp/pt gap under the section row (`MatchPageGutter`,
   `MatchSectionGap`, `MatchRowInset` in `MatchScreen.kt`; `MatchPageLayout` and
-  `ShuttlGutter.page` on iOS). 2.6 kept Points and cloud Rallies unchanged at
+  `VolleyaGutter.page` on iOS). 2.6 kept Points and cloud Rallies unchanged at
   16dp, but then the page's left edge moved 8dp between toggles.
 - **One rally length format, "25.2s"**: shared `matchlist/RallyLength.kt`
   (`rallyLengthText`), used by device and cloud rows on both platforms. Cloud
@@ -436,7 +436,7 @@ differs from section 2, with the reason. Android paths are under
   label carries the current order ("Sort rallies, Rally order") from the
   existing strings.
 - **Analyze sits under the transport bar**, before the label chips (iOS:
-  `ShuttlPlayer`'s `primaryAction` slot). **Add note is a compact "+ Add note"
+  `VolleyaPlayer`'s `primaryAction` slot). **Add note is a compact "+ Add note"
   pill in the notes header** on both platforms, not a control beside the
   player.
 - **The Match section in landscape, after Back.** Back from fullscreen in
@@ -460,7 +460,7 @@ differs from section 2, with the reason. Android paths are under
   design:
   - Android's row overflow button is a 48dp target whose glyph lines up with
     the header's gear and info icons (`cliplist/MatchListRow.kt`).
-  - iOS pills take taps across 44pt vertically (`Theme/ShuttlTarget.swift`).
+  - iOS pills take taps across 44pt vertically (`Theme/VolleyaTarget.swift`).
     Analysis takes the page's 16pt gap inside its scroll view, because UIKit
     does not hit-test outside a scroll view's bounds.
   - iOS row rules run edge to edge under rallies and points, as Android's do
@@ -528,11 +528,11 @@ differs from section 2, with the reason. Android paths are under
   longer if the user has set Android's accessibility timeout ("Time to take
   action") higher. Unlike the iOS toast, it does not stay up indefinitely for
   a screen reader on Android 10 and later.
-- **iOS.** `Components/ShuttlToast.swift` is a rounded rectangle
-  (`ShuttlRadius.medium`, continuous corners) in the 24pt gutter, 16pt above
+- **iOS.** `Components/VolleyaToast.swift` is a rounded rectangle
+  (`VolleyaRadius.medium`, continuous corners) in the 24pt gutter, 16pt above
   the Add button, at least 48pt tall. Its text is bodyMedium in `bg` on a
   `textHeading` surface and wraps to two lines. View is labelMedium in
-  `Shuttl.inverseAccent`, the other theme's `accentDark`, in a 44pt target;
+  `Volleya.inverseAccent`, the other theme's `accentDark`, in a 44pt target;
   `accent` there was 1.5:1 in dark. Its side margins are the page gutter, where
   Android's snackbar keeps Material's 12dp. It posts a VoiceOver announcement.
   While VoiceOver runs it stays until dismissed or View, instead of leaving

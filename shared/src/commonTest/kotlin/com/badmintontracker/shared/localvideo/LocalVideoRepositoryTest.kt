@@ -77,7 +77,12 @@ class LocalVideoRepositoryTest {
     @Test
     fun corrupt_stored_json_yields_empty_list() {
         val settings = MapSettings().apply { putString("local_videos", "not-json") }
-        LocalVideoRepository(settings).entries.value shouldBe emptyList()
+        val repo = LocalVideoRepository(settings)
+        repo.entries.value shouldBe emptyList()
+        settings.getStringOrNull("local_videos:corrupt") shouldBe "not-json"
+        // allPersistedUris skips :corrupt backup keys instead of re-backing them up.
+        repo.allPersistedUris() shouldBe emptyList()
+        settings.getStringOrNull("local_videos:corrupt:corrupt").shouldBeNull()
     }
 
     @Test

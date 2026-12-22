@@ -3,7 +3,7 @@ import Shared
 import SwiftUI
 
 /// The Match section: the full recording on this phone, with its notes and
-/// label chips. `ShuttlPlayer` owns fullscreen itself (a full-screen cover), so
+/// label chips. `VolleyaPlayer` owns fullscreen itself (a full-screen cover), so
 /// nothing is hoisted here, unlike Android. Port of androidApp's
 /// `MatchVideoSection`.
 ///
@@ -79,7 +79,7 @@ struct MatchVideoSection: View {
         } row: { annotation in
             annotationRow(annotation, model: model)
         }
-        .background(Shuttl.bg)
+        .background(Volleya.bg)
         .sheet(item: $addSheet) { item in
             AddAnnotationSheet(
                 labels: model.labels,
@@ -87,7 +87,6 @@ struct MatchVideoSection: View {
                     model.add(label: label, body: body, atSeconds: item.timestamp)
                 }
             )
-            .presentationDetents([.medium, .large])
         }
         .alert("Delete note?", isPresented: Binding(
             get: { deleteTarget != nil },
@@ -111,7 +110,7 @@ struct MatchVideoSection: View {
         // The card takes the video's own ratio rather than a share of the
         // screen: the mock sizes it that way, and the 60% slab this replaced
         // letterboxed a 16:9 recording with black above and below it.
-        ShuttlPlayer(
+        VolleyaPlayer(
             player: model.player,
             prefs: rally.playbackPrefs,
             step: { model.stepFrames($0) },
@@ -143,35 +142,31 @@ struct MatchVideoSection: View {
 
         if let actionError = model.actionError {
             ErrorBanner(message: actionError)
-                .padding(.horizontal, ShuttlGutter.page)
+                .padding(.horizontal, VolleyaGutter.page)
                 .padding(.top, 8)
                 .onTapGesture { model.actionError = nil }
         }
 
         if let description = shownEntry(model).description_ {
             Text(description)
-                .shuttlType(ShuttlType.titleMedium)
-                .foregroundStyle(Shuttl.textSecondary)
+                .volleyaType(VolleyaType.titleMedium)
+                .foregroundStyle(Volleya.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, ShuttlGutter.page)
+                .padding(.horizontal, VolleyaGutter.page)
                 .padding(.top, NotesHeaderMetrics.gap)
         }
 
-        // The storage note doubles as the notes' heading: where they live is
-        // the one thing a coach needs to know before adding one, and the
-        // add action sits beside it rather than in a bar the host owns.
-        // Android's `NotesHeader`, which sets the same compact pill. The pill
-        // goes under the caption at accessibility sizes: beside it, the pill
-        // and the caption's longest word were wider than the screen, and the
-        // whole section was pushed past both edges.
+        // Keep Add note alongside its heading, with room for the full storage
+        // explanation below. Stack the action when the user needs larger text.
         let headerLayout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(spacing: 12))
+        let storageNote = Text("Notes are saved on this phone and are removed if you remove the video from the app.")
+            .volleyaType(VolleyaType.bodySmall)
+            .foregroundStyle(Volleya.textTertiary)
+            .frame(maxWidth: .infinity, alignment: .leading)
         headerLayout {
-            Text("Notes are saved on this phone and are removed if you remove the video from the app.")
-                .shuttlType(ShuttlType.bodySmall)
-                .foregroundStyle(Shuttl.textTertiary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            CourtsideHeading(title: "Coach notes", icon: "square.and.pencil", tint: Courtside.violet)
             Button {
                 addSheet = AddSheetItem(timestamp: model.currentTimestampSeconds())
             } label: {
@@ -186,11 +181,10 @@ struct MatchVideoSection: View {
             // it without making the header taller than its caption.
             .contentShape(MinimumTargetShape())
         }
-        .padding(.horizontal, ShuttlGutter.page)
-        // Android's `NotesHeader`: 22 under whatever is above it, 8 over
-        // the first note.
-        .padding(.top, NotesHeaderMetrics.gap)
+        .padding(.horizontal, VolleyaGutter.page)
+        .padding(.top, 14)
         .padding(.bottom, 8)
+        storageNote.padding(.horizontal, VolleyaGutter.page).padding(.bottom, 8)
     }
 
     /// The live entry while it is this model's, else the one the model was
@@ -205,25 +199,29 @@ struct MatchVideoSection: View {
     private func annotationRow(_ annotation: LocalAnnotation, model: LocalPlayerModel) -> some View {
         HStack(spacing: 12) {
             Text(formatTimestamp(annotation.timestampSeconds))
-                .shuttlType(ShuttlType.bodySmall, monospacedDigit: true)
-                .foregroundStyle(Shuttl.textSecondary)
+                .volleyaType(VolleyaType.bodySmall, monospacedDigit: true)
+                .foregroundStyle(Courtside.enabled ? Courtside.accent : Volleya.textSecondary)
+                .padding(Courtside.enabled ? 8 : 0)
+                .background(Courtside.enabled ? Courtside.accent.opacity(0.10) : .clear, in: Capsule())
             if let name = annotation.labelName {
                 LabelBadge(name: name, colorKey: annotation.labelColor)
             }
             if !annotation.body.isEmpty {
                 Text(annotation.body)
-                    .shuttlType(ShuttlType.titleMedium)
-                    .foregroundStyle(Shuttl.text)
+                    .volleyaType(VolleyaType.titleMedium)
+                    .foregroundStyle(Volleya.text)
             }
             Spacer()
             Button {
                 deleteTarget = annotation
             } label: {
                 Image(systemName: "trash")
+                    .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Delete note")
         }
+        .courtsidePanel(inset: 10)
         .contentShape(Rectangle())
         .onTapGesture { model.seek(toSeconds: annotation.timestampSeconds) }
     }
@@ -240,7 +238,7 @@ private enum NotesHeaderMetrics {
 /// A note row's insets: the page's gutter either side, and UIKit's own cell
 /// margin above and below, which is what the list gave these rows before.
 private enum NoteRow {
-    static let insets = EdgeInsets(top: 11, leading: ShuttlGutter.page, bottom: 11, trailing: ShuttlGutter.page)
+    static let insets = EdgeInsets(top: 11, leading: VolleyaGutter.page, bottom: 11, trailing: VolleyaGutter.page)
 }
 
 private struct AddSheetItem: Identifiable {

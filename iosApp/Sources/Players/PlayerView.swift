@@ -1,6 +1,18 @@
 import SwiftUI
 import Shared
 
+/// The overview uses the same membership rules as Matches and Drills.
+struct PlayerActivity {
+    let matches: [MatchListItem]
+    let sessions: [DrillSessionLog]
+
+    init(playerId: String, list: MatchList, logs: [DrillSessionLog]) {
+        matches = list.forPlayer(playerId: playerId).sorted { $0.sortAtEpochMs > $1.sortAtEpochMs }
+        sessions = DrillProgressRepositoryKt.filterDrillLogs(logs: logs, playerId: playerId)
+            .sorted { $0.completedAtEpochMs > $1.completedAtEpochMs }
+    }
+}
+
 /// One player's page: the title row (avatar and name, the switcher), then
 /// Profile (playing hand and three tiles) and Matches (the match list filtered
 /// to this player, with its filters and sort).
@@ -48,8 +60,9 @@ struct PlayerView: View {
     /// player so the page switches to its Matches tab with the new row visible.
     var showMatchesTrigger: Int = 0
 
-    /// Profile, or Matches.
-    @State private var tab = Self.profileTab
+    /// The experimental coach flow opens the complete history immediately.
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var tab = Courtside.enabled ? Self.matchesTab : Self.profileTab
     /// The player as last seen, so a page closing after a delete keeps its
     /// name on screen while it animates away rather than going blank.
     @State private var lastPlayer: Player? = nil
@@ -64,8 +77,8 @@ struct PlayerView: View {
     @State private var matchesFilter: MatchListFilter = .all
     @State private var matchesSort: MatchListSort = .newest
 
-    private static let profileTab = 0
-    private static let matchesTab = 1
+    private static let profileTab = Courtside.enabled ? 1 : 0
+    private static let matchesTab = Courtside.enabled ? 0 : 1
     private static let drillsTab = 2
 
     /// Whether the player this page is for has gone: deleted here (the shared
@@ -94,20 +107,11 @@ struct PlayerView: View {
         // delete dialog's count read it.
         let summary = PlayerMatchesKt.playerSummary(list: listModel.matchList, playerId: playerId)
         return page(shown: shown, summary: summary)
-            .background(Shuttl.bg)
+            .background(Courtside.enabled ? Courtside.canvas : Volleya.bg)
             .navigationBarTitleDisplayMode(.inline)
-            .shuttlNavigationBarBackground()
+            .volleyaNavigationBarBackground()
             .toolbar { toolbarContent(matchCount: Int(summary.matchCount)) }
-            .overlay(alignment: .bottomTrailing) {
-                if player != nil && tab != Self.drillsTab {
-                    AddMatchButton(action: onAdd)
-                        .padding(.trailing, 16)
-                        .padding(.bottom, 16)
-                }
-            }
-            // Above the Add button, as on Players. HomeView ends it when the
-            // coach leaves the list screens; see `RootToasts.listsLeft`.
-            .shuttlToast($toast, bottomInset: 88, endsWhenScreenGoes: false)
+            .volleyaToast($toast, bottomInset: 16, endsWhenScreenGoes: false)
             // While this page is in front, the players list is followed here:
             // the Players screen's own loop stops under the push. The match
             // list's loops run from whichever tab is shown: Profile's own
@@ -184,15 +188,29 @@ struct PlayerView: View {
                         if picked != shown.id { onSwitchPlayer(picked) }
                     }
                 )
-                .padding(.horizontal, ShuttlGutter.page)
-                ShuttlPillTabs(
-                    labels: [PlayersCopy.shared.TAB_PROFILE, PlayersCopy.shared.TAB_MATCHES, PlayersCopy.shared.TAB_DRILLS],
-                    selectedIndex: tab,
-                    onSelect: { tab = $0 },
-                    accessibilityLabel: PlayersCopy.shared.PAGE_SECTIONS,
-                    setsCeiling: true
-                )
-                .padding(.horizontal, ShuttlGutter.page)
+                .padding(.horizontal, VolleyaGutter.page)
+                Group {
+                    let copy = PlayersCopy.shared
+                    let labels = Courtside.enabled
+                        ? [copy.TAB_MATCHES, copy.TAB_PROFILE, copy.TAB_DRILLS]
+                        : [copy.TAB_PROFILE, copy.TAB_MATCHES, copy.TAB_DRILLS]
+                    if Courtside.enabled && !typeSize.isAccessibilitySize {
+                        CourtsideTabs(
+                            labels: labels, icons: ["rectangle.stack", "person.crop.circle", "figure.badminton"],
+                            selected: tab, title: copy.PAGE_SECTIONS
+                        ) { tab = $0 }
+                    } else {
+                        VolleyaPillTabs(
+                            labels: labels,
+                            selectedIndex: tab,
+                            onSelect: { tab = $0 },
+                            accessibilityLabel: copy.PAGE_SECTIONS,
+                            setsCeiling: true,
+                            menuWhenNarrow: true
+                        )
+                    }
+                }
+                .padding(.horizontal, VolleyaGutter.page)
                 .padding(.top, 8)
                 // Profile and Matches stay mounted so `MatchesList` keeps its scroll
                 // position across tab switches; Drills mounts when active.
@@ -200,17 +218,25 @@ struct PlayerView: View {
                     ProfileTab(
                         player: shown,
                         summary: summary,
+                        list: listModel.matchList,
+                        drillProgress: rally.drillProgress,
+                        openMatches: { tab = Self.matchesTab },
+                        openDrills: { tab = Self.drillsTab },
+                        openMatch: onMatchTap,
                         accessState: accessModel?.accessByPlayerId[playerId],
                         showAccessCard: accessModel != nil,
                         accessBusy: accessModel?.busyPlayerId == playerId,
                         onOpenInvite: {
                             guard let accessModel else { return }
                             let current = accessModel.accessByPlayerId[playerId]
-                            inviteSheetOpen = true
-                            if current?.status != .pending || current?.pendingCode == nil {
+                            if current?.status == .pending,
+                               let code = current?.pendingCode,
+                               !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                inviteSheetOpen = true
+                            } else if current?.status != .linked {
+                                inviteSheetOpen = true
                                 Task {
-                                    if await accessModel.createInvite(playerId: playerId) == nil,
-                                       accessModel.accessByPlayerId[playerId]?.pendingCode == nil {
+                                    if !(await accessModel.openInvite(playerId: playerId)) {
                                         inviteSheetOpen = false
                                     }
                                 }
@@ -235,11 +261,10 @@ struct PlayerView: View {
                         heroPaused: true,
                         onOverlayChange: { listOverlayOpen = $0 },
                         playerId: playerId,
-                        // The last row scrolls clear of the Add button:
-                        // see the Players screen's own foot for the 88.
-                        bottomInset: 88,
+                        bottomInset: 16,
                         filter: $matchesFilter,
-                        sort: $matchesSort
+                        sort: $matchesSort,
+                        onAddMatch: onAdd
                     )
                     .opacity(tab == Self.matchesTab ? 1 : 0)
                     .zIndex(tab == Self.matchesTab ? 1 : 0)
@@ -272,6 +297,9 @@ struct PlayerView: View {
         // screen's own actions come and go. See `BackgroundWorkAction`.
         ToolbarItem(placement: .topBarTrailing) { BackgroundWorkAction() }
         if let player {
+            if tab != Self.drillsTab {
+                ToolbarItem(placement: .topBarTrailing) { AddMatchButton(action: onAdd) }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button(PlayersCopy.shared.MENU_RENAME) { renaming = true }
@@ -404,27 +432,39 @@ private struct TitleRow: View {
                 }
             }
         } label: {
-            HStack(spacing: 12) {
-                PlayerAvatar(name: current.name, size: PlayerAvatar.rowSize)
+            HStack(spacing: VolleyaSpacing.contentGap) {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    if Courtside.enabled {
+                        Courtside.avatar(current, size: 50)
+                    } else {
+                        PlayerAvatar(name: current.name, size: PlayerAvatar.rowSize)
+                    }
+                }
                 HStack(spacing: 6) {
                     Text(current.name)
-                        .shuttlType(ShuttlType.headlineMedium)
-                        .foregroundStyle(Shuttl.textHeading)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                        .volleyaType(dynamicTypeSize.isAccessibilitySize
+                            ? VolleyaType.titleMedium
+                            : (Courtside.enabled ? VolleyaType.wordmark.at(size: 22) : VolleyaType.headlineMedium))
+                        .foregroundStyle(Volleya.textHeading)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 3)
+                        .minimumScaleFactor(0.75)
+                        .fixedSize(horizontal: false, vertical: true)
                         .truncationMode(.tail)
                     Image(systemName: "chevron.down")
-                        .shuttlType(ShuttlType.labelMedium)
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .volleyaFixedType(VolleyaType.labelMedium)
+                        .foregroundStyle(Volleya.textSecondary)
                         // Never the one cut: the name gives way first.
                         .layoutPriority(1)
                 }
             }
-            .frame(minHeight: ShuttlTarget.minimum)
+            .frame(minHeight: VolleyaTarget.minimum)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(current.name)
+        .accessibilityIdentifier("activity.player")
         .accessibilityHint(PlayersCopy.shared.SWITCH_PLAYER)
         .accessibilityAddTraits(.isHeader)
     }
@@ -437,6 +477,11 @@ private struct TitleRow: View {
 private struct ProfileTab: View {
     let player: Player
     let summary: PlayerSummary
+    let list: MatchList
+    let drillProgress: DrillProgressRepository
+    let openMatches: () -> Void
+    let openDrills: () -> Void
+    let openMatch: (MatchRoute) -> Void
     var accessState: PlayerAccessState? = nil
     var showAccessCard: Bool = false
     var accessBusy: Bool = false
@@ -450,19 +495,17 @@ private struct ProfileTab: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let hand = copy.handLine(racketArm: player.racketArm) {
                     Text(hand)
-                        .shuttlType(ShuttlType.bodyMedium)
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .volleyaType(VolleyaType.bodyMedium)
+                        .foregroundStyle(Volleya.textSecondary)
                 }
-                // One width and one height for the three. Every value is one
-                // line at the default text size ("Oct 28", "Oct '25",
-                // "None yet") down to 320pt; at a large one a value can wrap,
-                // and the captions still stay level; at an accessibility size
-                // the three stack: see ShuttlStatTileRow.
-                ShuttlStatTileRow(tiles: [
-                    .init(value: String(summary.matchCount), label: copy.TILE_MATCHES),
-                    .init(value: String(summary.rallyCount), label: copy.TILE_RALLIES),
-                    .init(value: PlayerMatchesKt.lastMatchTile(summary: summary), label: copy.TILE_LAST_MATCH),
-                ])
+                if Courtside.enabled {
+                    PlayerOverview(
+                        playerId: player.id, summary: summary, list: list, drillProgress: drillProgress,
+                        openMatches: openMatches, openDrills: openDrills, openMatch: openMatch
+                    )
+                } else {
+                    PlayerMatchTiles(summary: summary)
+                }
                 if showAccessCard {
                     PlayerAccessCard(
                         playerName: player.name,
@@ -475,11 +518,191 @@ private struct ProfileTab: View {
                     .padding(.top, 8)
                 }
             }
-            .padding(.horizontal, ShuttlGutter.page)
+            .padding(.horizontal, VolleyaGutter.page)
             .padding(.top, MatchPageLayout.sectionGap)
         }
-        // Clear of the Add button, which floats over the page.
-        .safeAreaPadding(.bottom, 88)
-        .background(Shuttl.bg)
+        .safeAreaPadding(.bottom, 16)
+        .background(Courtside.enabled ? Courtside.canvas : Volleya.bg)
+    }
+}
+
+/// Match counts shared by coach and linked-player profiles.
+struct PlayerMatchTiles: View {
+    let summary: PlayerSummary
+
+    var body: some View {
+        let copy = PlayersCopy.shared
+        VStack(spacing: VolleyaStatTileRow.spacing) {
+            VolleyaStatTileRow(tiles: [
+                .init(value: String(summary.matchCount), label: copy.TILE_MATCHES),
+                .init(value: PlayerMatchesKt.lastMatchTile(summary: summary), label: copy.TILE_LAST_MATCH),
+            ])
+            VolleyaStatTileRow(tiles: [
+                .init(value: summary.scoredPointsText, label: copy.TILE_POINTS),
+                .init(value: String(summary.clipCount), label: copy.TILE_CLIPS),
+            ])
+        }
+    }
+}
+
+private struct PlayerOverview: View {
+    let playerId: String
+    let summary: PlayerSummary
+    let list: MatchList
+    let drillProgress: DrillProgressRepository
+    let openMatches: () -> Void
+    let openDrills: () -> Void
+    let openMatch: (MatchRoute) -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var logs: [DrillSessionLog] = []
+
+    var body: some View {
+        let activity = PlayerActivity(playerId: playerId, list: list, logs: logs)
+        VStack(alignment: .leading, spacing: 10) {
+            PlayerHistoryTotals(summary: summary)
+            heading("Latest match", action: openMatches, accessibilityLabel: "View all matches")
+            if let item = activity.matches.first {
+                Button {
+                    openMatch(.forPlayer(playerId, item: item))
+                } label: {
+                    activityRow(
+                        icon: item.`where` == nil ? "list.number" : "play.rectangle",
+                        tint: Courtside.accent, title: item.title,
+                        detail: item.noteCount > 0
+                            ? "\(item.detail) · \(item.noteCount) \(item.noteCount == 1 ? "note" : "notes")"
+                            : item.detail,
+                        extra: item.playersLine
+                    )
+                }
+                .accessibilityIdentifier("activity.latestMatch")
+            } else {
+                empty("No matches yet")
+            }
+            heading("Drills", action: openDrills)
+            if activity.sessions.isEmpty {
+                empty("No drill sessions yet")
+            } else {
+                ForEach(activity.sessions.prefix(2), id: \.id) { session in
+                    let title = ExerciseCatalog.shared.byIdOrNull(id: session.exerciseId)?.title ?? session.exerciseId
+                    let date = Date(timeIntervalSince1970: Double(session.completedAtEpochMs) / 1000)
+                    let duration = DrillSessionKt.formatClockSeconds(seconds: session.durationSeconds)
+                    Button(action: openDrills) {
+                        activityRow(
+                            icon: "figure.badminton", tint: Courtside.violet, title: title,
+                            detail: "\(date.formatted(date: .abbreviated, time: .omitted)) · \(session.setsCompleted)/\(session.setsTarget) sets · \(duration)",
+                            extra: session.note.isEmpty ? nil : session.note
+                        )
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .task {
+            for await history in drillProgress.logs {
+                guard !Task.isCancelled else { break }
+                logs = history
+            }
+        }
+    }
+
+    private func heading(_ label: String, action: @escaping () -> Void, accessibilityLabel: String? = nil) -> some View {
+        Button(action: action) {
+            Group {
+                if typeSize >= .accessibility3 {
+                    VStack(alignment: .leading, spacing: VolleyaSpacing.textGap) {
+                        Text(label).volleyaType(VolleyaType.sectionTitle)
+                        HStack(spacing: 4) {
+                            Text("View all")
+                                .volleyaType(VolleyaType.labelMedium)
+                            Image(systemName: "chevron.right").volleyaType(VolleyaType.labelMedium)
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack {
+                        Text(label).volleyaType(VolleyaType.sectionTitle)
+                        Spacer()
+                        Text("View all")
+                            .volleyaType(VolleyaType.labelMedium)
+                        Image(systemName: "chevron.right").volleyaType(VolleyaType.labelMedium)
+                    }
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(accessibilityLabel ?? "View all \(label.lowercased())")
+    }
+
+    private func empty(_ label: String) -> some View {
+        Text(label).volleyaType(VolleyaType.bodyMedium).foregroundStyle(Volleya.textSecondary)
+    }
+
+    private func activityRow(icon: String, tint: Color, title: String, detail: String, extra: String?) -> some View {
+        HStack(spacing: VolleyaSpacing.contentGap) {
+            Image(systemName: icon).foregroundStyle(tint)
+                .frame(width: 40, height: 40)
+                .background(tint.opacity(0.12), in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: VolleyaSpacing.textGap) {
+                Text(title).volleyaType(VolleyaType.titleLarge).lineLimit(2)
+                if let extra { Text(extra).volleyaType(VolleyaType.bodySmall).lineLimit(2) }
+                Text(detail).volleyaType(VolleyaType.bodySmall).foregroundStyle(Volleya.textSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right").volleyaType(VolleyaType.labelMedium).foregroundStyle(Volleya.textSecondary)
+        }
+        .padding(.horizontal, DrawerList.rowPaddingH)
+        .padding(.vertical, DrawerList.rowPaddingV)
+        .background(Courtside.surface, in: RoundedRectangle(cornerRadius: VolleyaRadius.medium))
+        .contentShape(Rectangle())
+    }
+}
+
+struct PlayerHistoryTotals: View {
+    let summary: PlayerSummary
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
+            total("\(summary.matchCount)", summary.matchCount == 1 ? "Match" : "Matches", Courtside.accent)
+            if large { Divider() } else { Divider().frame(height: 36) }
+            total("\(summary.clipCount)", summary.clipCount == 1 ? "Clip" : "Clips", Courtside.violet)
+            if large { Divider() } else { Divider().frame(height: 36) }
+            total(summary.scoredPointsText, "Points played", Volleya.text)
+        }
+        .padding(.vertical, 16)
+        .padding(.horizontal, large ? 16 : 0)
+        .background(Courtside.surface, in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func total(_ value: String, _ title: String, _ tint: Color) -> some View {
+        let label = Text(title).volleyaType(VolleyaType.bodySmall).foregroundStyle(Volleya.textSecondary)
+        return Group {
+            if typeSize.isAccessibilitySize {
+                HStack {
+                    label
+                    Spacer(minLength: 4)
+                    Text(value).volleyaType(VolleyaType.titleMedium).foregroundStyle(tint)
+                }
+            } else {
+                VStack(spacing: 4) {
+                    Text(value)
+                        .volleyaType(value.first?.isNumber == true ? VolleyaType.wordmark : VolleyaType.titleLarge)
+                        .foregroundStyle(tint)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(minHeight: VolleyaType.wordmark.size * 1.1)
+                    label.multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 5)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }

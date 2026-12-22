@@ -48,6 +48,8 @@ range is confirmed by inference.py: chunks below 16 are dropped
 (inference.py:367), and every real chunk is rounded up to a multiple of 8
 (inference.py:401) - so the default sweep below spans that range.
 """
+from __future__ import annotations
+
 import argparse, sys
 from pathlib import Path
 
@@ -55,10 +57,15 @@ import numpy as np
 import onnxruntime as ort
 import torch
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common import MANIFEST, verify_weight_sha256
+
 MODEL_W, MODEL_H = 512, 288
 
 
-def _load_torch_inpaintnet(tracker_repo, weights_path):
+def _load_torch_inpaintnet(tracker_repo, weights_path, manifest_path: Path = MANIFEST):
+    verify_weight_sha256("inpaintnet", Path(weights_path), manifest_path=manifest_path)
+
     sys.path.insert(0, str(Path(tracker_repo) / "backend"))
     from tracknet.model import InpaintNet
 

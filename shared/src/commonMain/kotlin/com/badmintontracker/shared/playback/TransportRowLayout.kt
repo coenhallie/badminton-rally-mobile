@@ -13,6 +13,8 @@ data class TransportRowMetrics(
     val pillPadding: Float,
     /** False when the chevrons had to go so that the skip interval could stay readable. */
     val showPillIcons: Boolean,
+    /** Move both skip buttons and the speed to their own row when one row cannot fit. */
+    val stacked: Boolean = false,
 )
 
 /**
@@ -71,8 +73,9 @@ object TransportRowLayout {
     ): TransportRowMetrics {
         val gutter = maxOf(MIN_GUTTER, readoutWidth + 2 * READOUT_INSET)
         val room = availableWidth - 2 * gutter
-        val step = steps.firstOrNull { controlsWidth(it, pillLabelWidth, signedPillLabelWidth) <= room } ?: steps.last()
-        return TransportRowMetrics(gutter, step.gap, step.pillPadding, step.showPillIcons)
+        val fitting = steps.firstOrNull { controlsWidth(it, pillLabelWidth, signedPillLabelWidth) <= room }
+        val step = fitting ?: steps.last()
+        return TransportRowMetrics(gutter, step.gap, step.pillPadding, step.showPillIcons, stacked = fitting == null)
     }
 
     /** The width the five controls take at [metrics], for a caller that wants to check a fit. */
@@ -88,7 +91,7 @@ object TransportRowLayout {
 
     private fun controlsWidth(step: Step, pillLabelWidth: Float, signedPillLabelWidth: Float): Float {
         val pillContent = if (step.showPillIcons) pillLabelWidth + PILL_ICON + PILL_ICON_GAP else signedPillLabelWidth
-        val pill = pillContent + 2 * step.pillPadding
+        val pill = maxOf(44f, pillContent + 2 * step.pillPadding)
         return 2 * pill + 2 * CIRCLE + PLAY_CIRCLE + 4 * step.gap
     }
 }

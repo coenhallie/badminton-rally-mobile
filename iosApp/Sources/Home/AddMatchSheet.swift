@@ -22,10 +22,10 @@ struct AddMatchSheet: View {
             VStack(spacing: 0) {
                 row(HomeCopy.shared.ADD_NEW_MATCH, detail: HomeCopy.shared.ADD_NEW_MATCH_DETAIL,
                     systemImage: "plus.circle", action: onNewMatch)
-                Divider().overlay(Shuttl.border)
+                Divider().overlay(Volleya.border)
                 row(HomeCopy.shared.ADD_RECORD_VIDEO, detail: HomeCopy.shared.ADD_RECORD_VIDEO_DETAIL,
                     systemImage: "video", action: onRecord)
-                Divider().overlay(Shuttl.border)
+                Divider().overlay(Volleya.border)
                 row(HomeCopy.shared.ADD_IMPORT_VIDEO, detail: HomeCopy.shared.ADD_IMPORT_VIDEO_DETAIL,
                     systemImage: "square.and.arrow.down", action: onImport)
             }
@@ -36,8 +36,8 @@ struct AddMatchSheet: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .background(Shuttl.bgSecondary)
-        .presentationBackground(Shuttl.bgSecondary)
+        .background(Volleya.bgSecondary)
+        .presentationBackground(Volleya.bgSecondary)
         // The rows' own height, measured: with a line under each title a fixed
         // detent clipped the last row at a large text size, and scrolling keeps
         // every row reachable at accessibility sizes.
@@ -50,20 +50,28 @@ struct AddMatchSheet: View {
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: systemImage)
-                    .foregroundStyle(Shuttl.accentDark)
-                    .frame(width: 24)
+                if Courtside.enabled {
+                    CourtsideGlyph(symbol: systemImage, tint: systemImage == "video" ? Courtside.violet : Courtside.accent)
+                } else {
+                    Image(systemName: systemImage)
+                        .foregroundStyle(Volleya.accentDark)
+                        .frame(width: 24)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .shuttlType(ShuttlType.bodyLarge)
-                        .foregroundStyle(Shuttl.text)
+                        .volleyaType(VolleyaType.bodyLarge)
+                        .foregroundStyle(Volleya.text)
                     Text(detail)
-                        .shuttlType(ShuttlType.bodySmall)
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .volleyaType(VolleyaType.bodySmall)
+                        .foregroundStyle(Volleya.textSecondary)
                 }
                 Spacer()
+                if Courtside.enabled {
+                    Image(systemName: "chevron.right").foregroundStyle(Volleya.textSecondary)
+                        .volleyaType(VolleyaType.labelMedium).accessibilityHidden(true)
+                }
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, VolleyaGutter.page)
             .padding(.vertical, 16)
             .contentShape(Rectangle())
         }

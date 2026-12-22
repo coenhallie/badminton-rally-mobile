@@ -61,7 +61,7 @@ class MovementProfileTest {
         assertEquals(1.0 / 3.0, profile.leftShare, 0.05)
         assertEquals(2.0 / 3.0, profile.rightShare, 0.05)
 
-        // Tracking dropout of 2.0 s inside a rally must cap the last seen sample's dwell at 0.5 s.
+        // Tracking dropout of 2.0 s inside a rally contributes only the measured frames.
         val gapped = standing(Point(2.0, 8.0), fromFrame = 0, seconds = 1.0, fps = 10.0) +
             standing(Point(4.0, 12.0), fromFrame = 30, seconds = 1.0, fps = 10.0)
         val gappedProfile = movementProfile(
@@ -70,9 +70,7 @@ class MovementProfileTest {
             windows = listOf(RallyWindow(1, 0.0, 4.0)),
             side = CourtSide.NEAR,
         )
-        // Front block: 9 frames of 0.1 s + 1 capped gap of 0.5 s = 1.4 s.
-        // Rear block: 9 frames of 0.1 s + last sample 0.1 s = 1.0 s. Total = 2.4 s (NOT 3.9 s).
-        assertEquals(2.4, gappedProfile.totalRallySeconds, 1e-6)
+        assertEquals(2.0, gappedProfile.totalRallySeconds, 1e-6)
     }
 
     @Test

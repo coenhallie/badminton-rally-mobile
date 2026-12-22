@@ -1,6 +1,9 @@
 package com.badmintontracker.shared.repo
 
+import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.postgrest.result.PostgrestResult
 import io.github.jan.supabase.postgrest.query.Count
+import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.PostgrestQueryBuilder
 import io.github.jan.supabase.postgrest.query.PostgrestRequestBuilder
 
@@ -25,23 +28,47 @@ import io.github.jan.supabase.postgrest.query.PostgrestRequestBuilder
  * another not at all; end an `order` on a unique column.
  */
 internal suspend inline fun <reified T : Any> PostgrestQueryBuilder.selectAllPages(
+    columns: Columns = Columns.ALL,
     crossinline request: PostgrestRequestBuilder.() -> Unit,
+): List<T> = readPages { from ->
+    select(columns) {
+        request()
+        pageStartingAt(from)
+    }
+}
+
+/** Table-valued functions are subject to the same API row cap as tables. */
+internal suspend inline fun <reified T : Any> Postgrest.rpcAllPages(
+    name: String,
+    crossinline request: PostgrestRequestBuilder.() -> Unit,
+): List<T> = readPages { from ->
+    rpc(name) {
+        request()
+        pageStartingAt(from)
+    }
+}
+
+private fun PostgrestRequestBuilder.pageStartingAt(from: Long) {
+    if (from == 0L) count(Count.EXACT)
+    range(from, from + PAGE_SIZE - 1)
+}
+
+private suspend inline fun <reified T : Any> readPages(
+    fetch: (Long) -> PostgrestResult,
 ): List<T> {
     val rows = ArrayList<T>()
     var total: Long? = null
+    var pages = 0
     do {
-        val from = rows.size.toLong()
-        val result = select {
-            request()
-            if (total == null) count(Count.EXACT)
-            range(from, from + PAGE_SIZE - 1)
-        }
+        check(++pages <= MAX_PAGES) { "Exceeded maximum page count ($MAX_PAGES)" }
+        val result = fetch(rows.size.toLong())
         val page = result.decodeList<T>()
-        total = result.countOrNull() ?: total
+        total = total ?: result.countOrNull()
+        check(page.isNotEmpty() || rows.size >= (total ?: 0L)) { "Incomplete server response" }
         rows += page
-    } while (page.isNotEmpty() && (total?.let { rows.size < it } ?: (page.size >= PAGE_SIZE)))
+    } while (total?.let { rows.size < it } ?: (page.size >= PAGE_SIZE))
     return rows
 }
 
-@PublishedApi
-internal const val PAGE_SIZE = 1_000L
+private const val PAGE_SIZE = 1_000L
+private const val MAX_PAGES = 100

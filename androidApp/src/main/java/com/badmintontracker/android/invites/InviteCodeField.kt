@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -36,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextRange
@@ -44,11 +47,13 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.badmintontracker.android.ui.components.FieldLabel
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTheme
-import com.badmintontracker.android.ui.theme.ShuttlTypeExtras
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaTheme
+import com.badmintontracker.android.ui.theme.VolleyaTypeExtras
 import com.badmintontracker.shared.invites.INVITE_CODE_LENGTH
 import com.badmintontracker.shared.invites.InviteCodeCell
 import com.badmintontracker.shared.invites.PlayerInviteCopy
@@ -129,7 +134,7 @@ fun InviteCodeField(
                 .fillMaxWidth()
                 .focusRequester(focusRequester)
                 .alpha(if (enabled) 1f else 0.6f),
-            // The label sits inside the decoration, as in ShuttlOutlinedTextField,
+            // The label sits inside the decoration, as in VolleyaOutlinedTextField,
             // so both kinds of field present their label the same way.
             decorationBox = { _ ->
                 Column {
@@ -154,51 +159,108 @@ fun InviteCodeField(
 private fun CodeBoxes(cells: List<InviteCodeCell>, typed: Int, focused: Boolean) {
     // The box the next character goes into; the last box while all are full.
     val activeIndex = if (focused) typed.coerceAtMost(INVITE_CODE_LENGTH - 1) else -1
-    Row(
-        modifier = Modifier.fillMaxWidth().clearAndSetSemantics { },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        cells.forEachIndexed { i, cell ->
-            if (i == INVITE_CODE_LENGTH / 2) GroupDash()
-            CodeBox(
-                cell = cell,
-                active = i == activeIndex,
-                showCaret = i == activeIndex && typed < INVITE_CODE_LENGTH,
-                modifier = Modifier.weight(1f),
-            )
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().clearAndSetSemantics { }) {
+        // 8 boxes + 10dp GroupDash + 8 gaps of 6dp = 58dp overhead on a single row.
+        val singleRowBoxWidth = (maxWidth - 58.dp) / INVITE_CODE_LENGTH.toFloat()
+        val splitTwoRows = density.fontScale >= 1.5f || singleRowBoxWidth < 30.dp
+        val half = INVITE_CODE_LENGTH / 2
+        val boxWidth = if (splitTwoRows) {
+            (minOf(maxWidth, 260.dp) - 18.dp) / half.toFloat()
+        } else {
+            singleRowBoxWidth
+        }
+        // Density-derived dp->sp so wide glyphs (W, M, Q) never clip inside boxes on
+        // narrow screens or at 1.3x-2.0x font scales.
+        val glyphFontSize = with(density) {
+            (boxWidth * 0.52f).coerceIn(14.dp, 26.dp).toSp()
+        }
+        val caretHeight = (boxWidth * 0.58f).coerceIn(16.dp, 28.dp)
+
+        if (splitTwoRows) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(0 until half, half until cells.size).forEach { range ->
+                    Row(
+                        modifier = Modifier.widthIn(max = 260.dp).fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        range.forEach { i ->
+                            CodeBox(
+                                cell = cells[i],
+                                active = i == activeIndex,
+                                showCaret = i == activeIndex && typed < INVITE_CODE_LENGTH,
+                                glyphFontSize = glyphFontSize,
+                                caretHeight = caretHeight,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                cells.forEachIndexed { i, cell ->
+                    if (i == half) GroupDash()
+                    CodeBox(
+                        cell = cell,
+                        active = i == activeIndex,
+                        showCaret = i == activeIndex && typed < INVITE_CODE_LENGTH,
+                        glyphFontSize = glyphFontSize,
+                        caretHeight = caretHeight,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun CodeBox(cell: InviteCodeCell, active: Boolean, showCaret: Boolean, modifier: Modifier) {
-    // The same strokes as ShuttlOutlinedTextField: 1dp textTertiary at rest
-    // (3:1 against the page), 2dp accent where typing goes. A character no
-    // code contains turns its box and itself to the error colour; the
-    // character is large text, so the error red's 3.8:1 on white reads.
-    val shape = RoundedCornerShape(ShuttlRadius.small)
+private fun CodeBox(
+    cell: InviteCodeCell,
+    active: Boolean,
+    showCaret: Boolean,
+    glyphFontSize: TextUnit,
+    caretHeight: Dp,
+    modifier: Modifier,
+) {
+    // The same strokes as VolleyaOutlinedTextField: 1dp textTertiary at rest
+    // (3:1 against the page), 2dp accent where typing goes. An invalid
+    // character and its box both take the error colour.
+    val shape = RoundedCornerShape(VolleyaRadius.small)
     val error = MaterialTheme.colorScheme.error
     val borderColor = when {
         !cell.isAllowed -> error
         active -> MaterialTheme.colorScheme.primary
-        else -> ShuttlTheme.extended.textTertiary
+        else -> VolleyaTheme.extended.textTertiary
     }
     val borderWidth = if (active || !cell.isAllowed) 2.dp else 1.dp
     Box(
         modifier = modifier
             .heightIn(min = 60.dp)
-            .background(ShuttlTheme.extended.bgInput, shape)
+            .background(VolleyaTheme.extended.bgInput, shape)
             .border(borderWidth, borderColor, shape)
             .padding(vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (showCaret) {
-            Caret()
+            Caret(height = caretHeight)
         } else {
             Text(
                 text = cell.text,
-                style = ShuttlTypeExtras.statNumber,
+                style = VolleyaTypeExtras.statNumber.copy(
+                    fontSize = glyphFontSize,
+                    lineHeight = glyphFontSize,
+                ),
                 color = if (cell.isAllowed) MaterialTheme.colorScheme.onSurface else error,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
@@ -209,7 +271,7 @@ private fun CodeBox(cell: InviteCodeCell, active: Boolean, showCaret: Boolean, m
 }
 
 @Composable
-private fun Caret() {
+private fun Caret(height: Dp) {
     val blink = rememberInfiniteTransition(label = "caret")
     val alpha by blink.animateFloat(
         initialValue = 1f,
@@ -228,7 +290,7 @@ private fun Caret() {
     Box(
         modifier = Modifier
             .width(2.dp)
-            .height(28.dp)
+            .height(height)
             .alpha(alpha)
             .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(1.dp)),
     )
@@ -239,6 +301,6 @@ private fun GroupDash() {
     Box(
         modifier = Modifier
             .size(width = 10.dp, height = 2.dp)
-            .background(ShuttlTheme.extended.textTertiary, RoundedCornerShape(1.dp)),
+            .background(VolleyaTheme.extended.textTertiary, RoundedCornerShape(1.dp)),
     )
 }

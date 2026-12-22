@@ -1,11 +1,10 @@
 package com.badmintontracker.android.share
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -17,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -42,8 +40,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.badmintontracker.android.ui.components.CourtsideHeading
+import com.badmintontracker.android.ui.components.ErrorBanner
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
 import com.badmintontracker.shared.model.MatchShare
 import com.badmintontracker.shared.repo.SharesRepository
 
@@ -71,15 +75,15 @@ fun ShareSheet(
         containerColor = MaterialTheme.colorScheme.surfaceVariant,
     ) {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+            modifier = Modifier
+                .courtsideContentWidth()
                 .imePadding()
                 .navigationBarsPadding()
-                .padding(16.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = VolleyaSpacing.page, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Share match", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(12.dp))
+            CourtsideHeading(title = "Share match", icon = VolleyaIcons.Share)
             OutlinedTextField(
                 value = state.email,
                 onValueChange = vm::onEmailChange,
@@ -95,21 +99,23 @@ fun ShareSheet(
                     },
                 ),
                 isError = state.error != null,
-                supportingText = { state.error?.let { Text(it) } },
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(8.dp))
-            Button(
+            state.error?.let { err ->
+                ErrorBanner(message = err)
+            }
+            VolleyaButton(
+                text = "Share",
                 onClick = vm::onShareClicked,
                 enabled = !state.isBusy && state.email.isNotBlank(),
-                modifier = Modifier.align(Alignment.End),
-            ) { Text("Share") }
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider()
+                loading = state.isBusy,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Text(
-                "People with access",
+                "PEOPLE WITH ACCESS",
                 style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(vertical = 12.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             when {
                 state.isLoading -> {
@@ -142,23 +148,31 @@ fun ShareSheet(
                     )
                 }
                 else -> {
-                    state.recipients.forEach { r ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                r.email ?: "Unknown user",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = { revokeTarget = r },
-                                enabled = !state.isBusy,
-                                modifier = Modifier.size(48.dp),
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        state.recipients.forEach { r ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = "Remove access")
+                                Text(
+                                    r.email ?: "Unknown user",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { revokeTarget = r },
+                                    enabled = !state.isBusy,
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Remove access",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }

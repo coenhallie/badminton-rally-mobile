@@ -5,11 +5,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,8 +34,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.badmintontracker.android.clipdetail.LabelBadge
-import com.badmintontracker.android.match.MatchPageGutter
-import com.badmintontracker.android.match.MatchRowInset
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.components.courtsidePanel
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
 import com.badmintontracker.shared.model.LabelColor
 import com.badmintontracker.shared.model.LabelCount
 import com.badmintontracker.shared.model.MatchLabelSummary
@@ -46,6 +51,7 @@ private const val STRIP_CHIP_LIMIT = 2
  * a chip that looks tappable but does not filter would promise something this
  * screen does not do.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MatchLabelStrip(
     summary: MatchLabelSummary,
@@ -58,25 +64,30 @@ fun MatchLabelStrip(
 
     Row(
         modifier = modifier
-            .fillMaxWidth()
+            .courtsidePanel(inset = 0.dp)
             .clickable(onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description }
-            // The match page's gutter and row inset: this strip heads its
-            // Rallies section, and its first line lands where every
-            // section's does (see MatchSectionGap).
-            .padding(horizontal = MatchPageGutter, vertical = MatchRowInset),
+            .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        shown.forEach { LabelCountChip(it) }
-        if (overflow > 0) {
-            Text(
-                "+$overflow",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            shown.forEach {
+                LabelCountChip(it, modifier = Modifier.align(Alignment.CenterVertically))
+            }
+            if (overflow > 0) {
+                Text(
+                    "+$overflow",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
+            }
         }
-        Spacer(Modifier.weight(1f))
         Icon(
             Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
@@ -91,8 +102,9 @@ fun MatchLabelStrip(
  * summaries have to read as the same thing.
  */
 @Composable
-internal fun LabelCountChip(label: LabelCount) {
+internal fun LabelCountChip(label: LabelCount, modifier: Modifier = Modifier) {
     Row(
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -119,28 +131,33 @@ fun MatchSummarySheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        // Pinned rather than left to surfaceContainerLow (the same bgSecondary
-        // value today): see AddMatchSheet for the full reasoning.
-        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        // Canvas background behind surfaceVariant label rows, mirroring iOS MatchSummarySheet.
+        containerColor = MaterialTheme.colorScheme.background,
     ) {
         Column(
             Modifier
+                .courtsideContentWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp)
+                .navigationBarsPadding()
+                .padding(horizontal = VolleyaSpacing.page)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 labelledNotes(summary.labelledNoteCount),
                 style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(bottom = 8.dp),
             )
-            Spacer(Modifier.height(16.dp))
             summary.labels.forEach { label ->
                 LabelShareRow(label)
-                Spacer(Modifier.height(12.dp))
             }
             val top = summary.topRally
             if (top != null && topRallyName != null) {
-                HorizontalDivider()
+                HorizontalDivider(
+                    modifier = Modifier.padding(top = 8.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -151,6 +168,7 @@ fun MatchSummarySheet(
                     Text(
                         "Most labelled · $topRallyName · ${labelledNotes(top.labelCount)}",
                         style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
                     Icon(
@@ -168,14 +186,31 @@ fun MatchSummarySheet(
 private fun LabelShareRow(label: LabelCount) {
     val swatch = LabelColor.from(label.colorKey)
     val barColor = swatch?.let { Color(it.background.toInt()) } ?: MaterialTheme.colorScheme.primary
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            LabelBadge(name = label.name, colorKey = label.colorKey)
-            Spacer(Modifier.weight(1f))
+    val rowShape = RoundedCornerShape(VolleyaRadius.medium)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant, rowShape)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                LabelBadge(name = label.name, colorKey = label.colorKey)
+            }
             Text(
                 "${label.count}   ${label.sharePercent}%",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
             )
         }
         Spacer(Modifier.height(6.dp))
@@ -184,7 +219,7 @@ private fun LabelShareRow(label: LabelCount) {
                 .fillMaxWidth()
                 .height(6.dp)
                 .clip(RoundedCornerShape(3.dp))
-                .background(MaterialTheme.colorScheme.outlineVariant)
+                .background(MaterialTheme.colorScheme.outline),
         ) {
             Box(
                 Modifier
@@ -193,7 +228,7 @@ private fun LabelShareRow(label: LabelCount) {
                     // percentage stays honest, the bar stays present.
                     .fillMaxWidth((label.sharePercent / 100f).coerceIn(0.01f, 1f))
                     .clip(RoundedCornerShape(3.dp))
-                    .background(barColor)
+                    .background(barColor),
             )
         }
     }

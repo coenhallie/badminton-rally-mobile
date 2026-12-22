@@ -46,6 +46,18 @@ class ScoreEventTest {
     }
 
     @Test
+    fun the_cache_keeps_legacy_points_unmarked_and_round_trips_the_correction_group() {
+        val cache = Json { encodeDefaults = true }
+        val wire = """[{"type":"point","side":"home"},{"type":"point","side":"away","correction_id":1}]"""
+        val log = cache.decodeFromString(logSerializer, wire)
+        cache.encodeToString(logSerializer, log) shouldBe wire
+        val state = foldMatchState(ScoringRules.BWF_21, MatchSetup(Side.HOME), log)
+        matchTimeline(state) shouldBe listOf(
+            TimelineEntry.Rally(state.points.first()), TimelineEntry.Correction(1, SideScore(1, 1)),
+        )
+    }
+
+    @Test
     fun undo_takes_back_the_last_rally_with_its_tags_and_note() {
         val log = listOf(
             point(Side.HOME),

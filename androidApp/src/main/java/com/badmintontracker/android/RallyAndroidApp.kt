@@ -1,8 +1,10 @@
 package com.badmintontracker.android
 
 import com.badmintontracker.android.localanalysis.AnalysisFiles
+import com.badmintontracker.shared.local.CloudPoseUnavailable
 import com.badmintontracker.android.localanalysis.BackgroundWorkMonitor
 import com.badmintontracker.android.localanalysis.LocalAnalysisRunner
+import com.badmintontracker.android.localanalysis.LocalAnalysisService
 import com.badmintontracker.shared.local.DeviceThroughputRepository
 import android.app.Application
 import android.net.Uri
@@ -21,10 +23,12 @@ import com.badmintontracker.shared.localvideo.LocalVideoRepository
 import com.badmintontracker.shared.prefs.ThemePreferenceRepository
 import com.russhwolf.settings.SharedPreferencesSettings
 import io.ktor.utils.io.jvm.javaio.toByteReadChannel
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class RallyAndroidApp : Application(), SingletonImageLoader.Factory {
 
@@ -44,7 +48,13 @@ class RallyAndroidApp : Application(), SingletonImageLoader.Factory {
     lateinit var throughput:         DeviceThroughputRepository private set
     lateinit var installCloudPose:   suspend (String, (Float) -> Unit) -> Unit private set
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val appExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        if (BuildConfig.DEBUG) {
+            Log.e("RallyAndroidApp", "Uncaught coroutine error", throwable)
+        }
+    }
+
+    internal val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + appExceptionHandler)
 
     override fun onCreate() {
         super.onCreate()
@@ -57,6 +67,7 @@ class RallyAndroidApp : Application(), SingletonImageLoader.Factory {
                     Log.w("RallyAndroidApp", "Encrypted session store unavailable ($reason) - falling back")
                 }
             },
+            allowPlaintextFallback = BuildConfig.DEBUG,
         )
         rally       = RallyApp(
             config = SupabaseConfig(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY),
@@ -67,7 +78,7 @@ class RallyAndroidApp : Application(), SingletonImageLoader.Factory {
             // pipeline wrote about it, and until this was passed nothing
             // deleted that.
             onLocalVideoRemoved = { entry, reason ->
-                val root = AnalysisFiles.accountRoot(filesDir, rally.auth.currentUserId()) ?: filesDir
+                val root = AnalysisFiles.accountRoot(filesDir, rally.auth.currentUserId()) ?: return@RallyApp
                 AnalysisFiles.deleteAll(root, entry.id, reason)
             },
         )
@@ -88,6 +99,15 @@ class RallyAndroidApp : Application(), SingletonImageLoader.Factory {
             log = { if (BuildConfig.DEBUG) Log.i("LocalAnalysis", it) },
             ownerId = { rally.auth.currentUserId() },
         )
+        LocalAnalysisService.onServiceTimeout = { localAnalysis.cancelAll() }
+        rally.registerOnAccountCleared {
+            localAnalysis.cancelAll()
+            val imageLoader = SingletonImageLoader.get(this)
+            imageLoader.memoryCache?.clear()
+            appScope.launch(Dispatchers.IO) {
+                imageLoader.diskCache?.clear()
+            }
+        }
 
         val cloudPoses = rally.cloudPoseCoordinator(log = { if (BuildConfig.DEBUG) Log.i("CloudPose", it) })
         installCloudPose = { videoId, onProgress ->
@@ -96,9 +116,11 @@ class RallyAndroidApp : Application(), SingletonImageLoader.Factory {
             // on-device run already holds but is not something to do on
             // the thread drawing a frame.
             withContext(Dispatchers.Default) {
-                cloudPoses.install(videoId, onProgress) { outcome ->
-                    localAnalysis.saveCloudAnalysis(videoId, outcome)
+                val owner = rally.auth.currentUserId() ?: throw CloudPoseUnavailable()
+                val installed = cloudPoses.installChecked(videoId, onProgress) { outcome ->
+                    localAnalysis.saveCloudAnalysis(owner, videoId, outcome)
                 }.getOrThrow()
+                if (!installed) throw CloudPoseUnavailable()
             }
         }
         analyzeCoordinator = rally.analyzeCoordinator(
@@ -106,15 +128,17 @@ class RallyAndroidApp : Application(), SingletonImageLoader.Factory {
             openChannel = { uri, offset ->
                 // Throwing here surfaces as FAILED(UPLOAD) with this message - the
                 // "file missing / permission revoked" state.
-                val stream = runCatching { contentResolver.openInputStream(Uri.parse(uri)) }.getOrNull()
-                    ?: error("Video file is missing or access was revoked")
-                try {
-                    stream.skipExactly(offset)
-                } catch (t: Throwable) {
-                    runCatching { stream.close() }
-                    throw t
+                withContext(Dispatchers.IO) {
+                    val stream = runCatching { contentResolver.openInputStream(Uri.parse(uri)) }.getOrNull()
+                        ?: error("Video file is missing or access was revoked")
+                    try {
+                        stream.skipExactly(offset)
+                    } catch (t: Throwable) {
+                        runCatching { stream.close() }
+                        throw t
+                    }
+                    stream.toByteReadChannel()
                 }
-                stream.toByteReadChannel()
             },
             log = { if (BuildConfig.DEBUG) Log.i("AnalyzeCoordinator", it) },
             installCloudPoses = installCloudPose,

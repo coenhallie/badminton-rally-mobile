@@ -124,8 +124,8 @@ class ScoringViewModel(
      * that brings rallies back point the row at one that is not the last.
      */
     private fun forgetVanishedRally(logs: List<ScoreLog>) {
-        val count = logs.firstOrNull { it.id == scoreLogId }?.state()?.pointCount ?: 0
-        pending.update { ordinal -> ordinal?.takeIf { it < count } }
+        val match = logs.firstOrNull { it.id == scoreLogId }?.state()
+        pending.update { ordinal -> ordinal?.takeIf { match != null && boardTarget(match, it) is BoardTarget.Rally } }
     }
 
     private fun build(
@@ -276,10 +276,7 @@ class ScoringViewModel(
         lastNotice.value = null
     }
 
-    /**
-     * The score editor's save. The tag row follows to the last rally, as it does
-     * after a tap, so a rally just added can be tagged straight away.
-     */
+    /** A correction has no individual rally to tag. The row can still log moments. */
     fun editScore(home: Int, away: Int, nextServer: Side?) {
         commitMomentDraft()
         if (!scorer.editScore(home, away, nextServer)) return
@@ -305,7 +302,7 @@ class ScoringViewModel(
      * Read straight through the scorer rather than off [state], because a tap and
      * the tag that follows it can both land before the state flow has emitted once.
      */
-    private fun lastOrdinal(): Int? = scorer.state()?.pointCount?.minus(1)?.takeIf { it >= 0 }
+    private fun lastOrdinal(): Int? = scorer.state()?.points?.lastOrNull()?.takeIf { it.correctionId == null }?.ordinal
 
     private fun pointAt(ordinal: Int) =
         scorer.state()?.points?.getOrNull(ordinal)

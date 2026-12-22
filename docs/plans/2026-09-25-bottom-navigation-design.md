@@ -362,7 +362,7 @@ plus review rulings):
   check. The system leaves 65pt to the bar's right on the iPhone 17 Pro
   simulator; the button needs 72pt, so it does not fit beside the bar.
 - **iOS tab labels use the system font.** iOS 26's floating bar ignores
-  `UITabBarItem` appearance fonts, so `ShuttlType` cannot reach them. Only the
+  `UITabBarItem` appearance fonts, so `VolleyaType` cannot reach them. Only the
   selected tab's SF Symbol is filled; the rest stay outlined.
 - **Tab icons are lucide (Android) and SF Symbols (iOS)**, not the mock's
   hand-drawn glyphs. Both apps already draw every icon from one of these two

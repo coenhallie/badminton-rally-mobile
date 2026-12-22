@@ -18,7 +18,7 @@
 - Success = videos.status `phase1_complete` or `completed`; failure = `failed_phase1`/`failed_phase2` (legacy `failed`).
 - Order of operations on Analyze: court marking → upload bytes → insert row → write keypoints → invoke `process-video` → poll.
 - Never delete the user's gallery file.
-- Follow existing code style: interface+Impl repos, `Result<Unit>` mutations, fakes-in-`testing/` tests with kotest+Turbine+runTest, manual `viewModelFactory` DI, Shuttl design tokens, zero-radius shapes.
+- Follow existing code style: interface+Impl repos, `Result<Unit>` mutations, fakes-in-`testing/` tests with kotest+Turbine+runTest, manual `viewModelFactory` DI, Volleya design tokens, zero-radius shapes.
 - Test commands: `./gradlew :shared:jvmTest` and `./gradlew :androidApp:testDebugUnitTest`; build check `./gradlew :androidApp:assembleDebug`.
 
 ---
@@ -1528,7 +1528,7 @@ git commit -m "feat(android): court marking view model"
 
 - [ ] **Step 5: Implement the screen (UI, no unit test — verified by build + device)**
 
-`CourtMarkingScreen.kt` requirements (desktop parity per Global Constraints; Shuttl style):
+`CourtMarkingScreen.kt` requirements (desktop parity per Global Constraints; Volleya style):
 
 ```kotlin
 package com.badmintontracker.android.localvideo.court
@@ -1566,9 +1566,9 @@ package com.badmintontracker.android.localvideo.court
 //      center line between service lines — from badminton-tracker homography.ts
 //      COURT_KEYPOINT_POSITIONS) with the 12 positions as dots in spec colors;
 //      next point drawn larger (r*1.6).
-//   4. Button row: ShuttlButton "Undo" (Secondary, enabled = points>0, -> vm.onUndo),
-//      ShuttlButton "Clear" (Secondary, enabled = points>0, -> vm.onClear),
-//      ShuttlButton "Start Analysis" (Primary, ONLY visible when marking.isComplete)
+//   4. Button row: VolleyaButton "Undo" (Secondary, enabled = points>0, -> vm.onUndo),
+//      VolleyaButton "Clear" (Secondary, enabled = points>0, -> vm.onClear),
+//      VolleyaButton "Start Analysis" (Primary, ONLY visible when marking.isComplete)
 //      -> onStartAnalysis(marking.toCourtKeypoints()).
 // - error != null -> ErrorBanner(error) instead of frame area.
 ```
@@ -1786,9 +1786,9 @@ package com.badmintontracker.android.localvideo
 // record():
 //   1. Insert a MediaStore item first so the app owns it (persistent access):
 //      val values = ContentValues().apply {
-//        put(MediaStore.Video.Media.DISPLAY_NAME, "shuttl_${System.currentTimeMillis()}.mp4")
+//        put(MediaStore.Video.Media.DISPLAY_NAME, "volleya_${System.currentTimeMillis()}.mp4")
 //        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-//        put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Shuttl")
+//        put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Volleya")
 //      }
 //      pendingRecordUri = contentResolver.insert(
 //        MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
@@ -1847,7 +1847,7 @@ package com.badmintontracker.android.localvideo
 //         row.statusText?.let { Text(it, bodySmall,
 //              color = if (entry.stage == AnalyzeStage.FAILED) colorScheme.error else onSurfaceVariant,
 //              maxLines 1, ellipsis) }
-//       if (row.canAnalyze) ShuttlButton("Analyze", Primary, compact) else
+//       if (row.canAnalyze) VolleyaButton("Analyze", Primary, compact) else
 //         CircularProgressIndicator(16.dp, strokeWidth 2.dp) for UPLOADING/PROCESSING
 //       IconButton(MoreVert) -> DropdownMenu with single "Remove from app" -> onRemove
 //     HorizontalDivider()
@@ -1966,7 +1966,7 @@ package com.badmintontracker.android.localvideo
 // - playerSurface: AndroidView inflating R.layout.clip_player_view (same as ClipDetail),
 //   fullscreen button listener toggling isFullscreen
 // - portrait: Scaffold(topBar = TopAppBar(title = entry.displayName, back arrow,
-//     actions = { if (canAnalyze) ShuttlButton("Analyze", Primary) })
+//     actions = { if (canAnalyze) VolleyaButton("Analyze", Primary) })
 //   ) { player 16:9 + FrameStepBar(player) + Spacer }
 // - fullscreen: Box(black) { playerSurface fillMaxSize + FrameStepBar bottom-center
 //     padding 24dp } — identical to ClipDetailScreen's fullscreen block

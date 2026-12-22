@@ -22,7 +22,11 @@ final class CourtFrameLoaderTests: XCTestCase {
     private var relativePath: String!
 
     override func setUpWithError() throws {
-        relativePath = "CourtFrameLoaderTests-\(UUID().uuidString).mp4"
+        try FileManager.default.createDirectory(
+            at: LocalVideoFiles.directory,
+            withIntermediateDirectories: true
+        )
+        relativePath = "\(LocalVideoFiles.folderName)/CourtFrameLoaderTests-\(UUID().uuidString).mp4"
         // One sync frame after the first, two seconds in: the shape of a phone
         // recording whose still came back from 1.0 s rather than 0.1 s.
         try TestVideo.write(

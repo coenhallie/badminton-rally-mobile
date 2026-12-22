@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.badmintontracker.android.localanalysis.LocalAnalysisState
 import com.badmintontracker.android.localanalysis.isDeviceRunInFlight
 import com.badmintontracker.android.localanalysis.toDeviceRun
+import com.badmintontracker.android.runSuspendCatching
 import com.badmintontracker.shared.exercises.DrillProgressRepository
 import com.badmintontracker.shared.invites.LinkedPlayerProfile
 import com.badmintontracker.shared.invites.PlayerAccessRepository
@@ -39,8 +40,12 @@ import com.badmintontracker.shared.scoring.Side
 import com.badmintontracker.shared.scoring.entryNamingLog
 import com.badmintontracker.shared.scoring.playersLine
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -173,8 +178,10 @@ class ClipListViewModel(
     private val drillProgress: DrillProgressRepository? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val signOutScope: CoroutineScope? = null,
 ) : ViewModel() {
     private val refreshing      = MutableStateFlow(true)
+    private var refreshJob: Job? = null
     private val errors          = MutableStateFlow<String?>(null)
     /**
      * The same message as [ClipListState.error], on its own, for the root
@@ -342,64 +349,76 @@ class ClipListViewModel(
     }
 
     fun refresh() {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             refreshing.value = true
-            val isCoach = auth.accountRole() == AccountRole.COACH
-            coroutineScope {
-                val clipsJob = async {
-                    runCatching { clips.refresh() }
-                        .onFailure { errors.value = "Couldn't refresh matches. Pull to try again." }
-                }
-                val sharesJob = async {
-                    runCatching { shares.listReceived() }
-                        .onSuccess { received ->
-                            sharerByVideoId.value =
-                                received.mapNotNull { r -> r.sharerEmail?.let { r.videoId to it } }.toMap()
-                        }
-                        // Soft failure: leave sharerByVideoId untouched, no user-facing error.
-                }
-                val metadataJob = async {
-                    // A success lands in the repository's cache on its own. Soft
-                    // failure, same contract as the shares lookup: the previous map
-                    // stays and nothing is said. A missing title degrades to
-                    // "Match · <date>", which is not worth interrupting for, and
-                    // emptying the map would visibly wipe every name on a blip.
-                    videos.listMatchMetadata()
-                }
-                val scoreLogsJob = async {
-                    if (isCoach) {
-                        // The players first, so a player deleted on another device is
-                        // forgotten in the cached logs (see forgetVanishedPlayers)
-                        // before the sync pushes them: a log still naming the deleted
-                        // id would be refused and fail the whole batch.
-                        refreshPlayersAndForgetVanishedOrMessage(
-                            players, scoreLogs, localVideos, drillProgress, auth::currentUserId,
-                        )
-                        scoreLogs.sync()
+            try {
+                val isCoach = auth.accountRole() == AccountRole.COACH
+                coroutineScope {
+                    val clipsJob = async {
+                        runSuspendCatching { clips.refresh() }
+                            .onFailure { errors.value = "Couldn't refresh matches. Pull to try again." }
                     }
-                    scoreLogs.refreshLinkedLogs()
+                    val sharesJob = async {
+                        runSuspendCatching { shares.listReceived() }
+                            .onSuccess { received ->
+                                sharerByVideoId.value =
+                                    received.mapNotNull { r -> r.sharerEmail?.let { r.videoId to it } }.toMap()
+                            }
+                            // Soft failure: leave sharerByVideoId untouched, no user-facing error.
+                    }
+                    val metadataJob = async {
+                        // A success lands in the repository's cache on its own. Soft
+                        // failure, same contract as the shares lookup: the previous map
+                        // stays and nothing is said. A missing title degrades to
+                        // "Match · <date>", which is not worth interrupting for, and
+                        // emptying the map would visibly wipe every name on a blip.
+                        videos.listMatchMetadata()
+                    }
+                    val scoreLogsJob = async {
+                        if (isCoach) {
+                            // The players first, so a player deleted on another device is
+                            // forgotten in the cached logs (see forgetVanishedPlayers)
+                            // before the sync pushes them: a log still naming the deleted
+                            // id would be refused and fail the whole batch.
+                            refreshPlayersAndForgetVanishedOrMessage(
+                                players, scoreLogs, localVideos, drillProgress, auth::currentUserId,
+                            )
+                            scoreLogs.sync()
+                        }
+                        scoreLogs.refreshLinkedLogs()
+                    }
+                    val accessJob = async {
+                        if (isCoach) playerAccess?.refreshAccessStates()
+                        playerAccess?.refreshLinkedProfiles()
+                    }
+                    val drillsJob = async {
+                        drillProgress?.sync()
+                    }
+                    clipsJob.await()
+                    sharesJob.await()
+                    metadataJob.await()
+                    scoreLogsJob.await()
+                    accessJob.await()
+                    drillsJob.await()
                 }
-                val accessJob = async {
-                    if (isCoach) playerAccess?.refreshAccessStates()
-                    playerAccess?.refreshLinkedProfiles()
+                storedResultsRefresh.update { it + 1 }
+                refreshGeneration.update { it + 1 }
+            } finally {
+                if (refreshJob === coroutineContext[Job]) {
+                    refreshing.value = false
                 }
-                val drillsJob = async {
-                    drillProgress?.sync()
-                }
-                clipsJob.await()
-                sharesJob.await()
-                metadataJob.await()
-                scoreLogsJob.await()
-                accessJob.await()
-                drillsJob.await()
             }
-            storedResultsRefresh.update { it + 1 }
-            refreshGeneration.update { it + 1 }
-            refreshing.value = false
         }
+        refreshJob = job
+        job.start()
     }
 
-    fun signOut() = viewModelScope.launch { auth.signOut() }
+    fun signOut() = (signOutScope ?: viewModelScope).launch {
+        withContext(NonCancellable) {
+            auth.signOut()
+        }
+    }
 
     /**
      * The row menu's "Match details" sheet: who's playing, and the name and

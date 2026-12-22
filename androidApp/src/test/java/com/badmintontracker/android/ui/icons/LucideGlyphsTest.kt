@@ -32,8 +32,25 @@ class LucideGlyphsTest {
     @Test
     fun every_match_list_glyph_builds_on_a_24_unit_viewport() {
         listOf(
-            ShuttlIcons.Smartphone, ShuttlIcons.Cloud, ShuttlIcons.Film,
-            ShuttlIcons.Flame, ShuttlIcons.PersonStanding, ShuttlIcons.Hash, ShuttlIcons.InfoCircle,
+            VolleyaIcons.Smartphone, VolleyaIcons.Cloud, VolleyaIcons.Film,
+            VolleyaIcons.Flame, VolleyaIcons.PersonStanding, VolleyaIcons.Hash, VolleyaIcons.InfoCircle,
+        ).forEach { icon ->
+            icon.viewportWidth shouldBe 24f
+            icon.viewportHeight shouldBe 24f
+        }
+    }
+
+    @Test
+    fun every_courtside_lucide_glyph_builds_on_a_24_unit_viewport() {
+        listOf(
+            VolleyaIcons.Rotate3D, VolleyaIcons.Sliders, VolleyaIcons.Target,
+            VolleyaIcons.Timer, VolleyaIcons.Stack, VolleyaIcons.PersonCircle,
+            VolleyaIcons.PersonPlus, VolleyaIcons.Activity, VolleyaIcons.Badminton,
+            VolleyaIcons.ListNumber, VolleyaIcons.PlayRect, VolleyaIcons.ChartBar,
+            VolleyaIcons.PencilSquare, VolleyaIcons.Video, VolleyaIcons.Tag,
+            VolleyaIcons.Moon, VolleyaIcons.Logout, VolleyaIcons.BackwardFrame,
+            VolleyaIcons.ForwardFrame, VolleyaIcons.Restart, VolleyaIcons.Search,
+            VolleyaIcons.Close, VolleyaIcons.Share, VolleyaIcons.Hand,
         ).forEach { icon ->
             icon.viewportWidth shouldBe 24f
             icon.viewportHeight shouldBe 24f

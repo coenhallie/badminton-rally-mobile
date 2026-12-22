@@ -4,8 +4,10 @@ import android.content.Context
 import android.net.Uri
 import com.badmintontracker.analysis.player.PlayerTrack
 import com.badmintontracker.analysis.player.CourtSide
+import com.badmintontracker.analysis.rally.ClipWindow
 import com.badmintontracker.shared.local.AnalysisMetric
 import com.badmintontracker.shared.local.DeviceThroughputRepository
+import com.badmintontracker.shared.local.LocalInferenceEngine
 import com.badmintontracker.shared.local.SkeletonAction
 import com.badmintontracker.shared.local.skeletonAction
 import com.badmintontracker.shared.local.LocalAnalysisCoordinator
@@ -16,15 +18,23 @@ import com.badmintontracker.shared.matchlist.DeviceRunKind
 import com.badmintontracker.shared.model.CourtKeypoints
 import com.badmintontracker.shared.model.toAnalysis
 import com.badmintontracker.shared.local.CloudPoseOutcome
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.io.InputStream
+import java.net.URI
 
 /**
  * Which handle the skeleton is played from, given what is on disk and what the
@@ -162,23 +172,72 @@ internal fun toDeviceRun(state: LocalAnalysisState): DeviceRun? = when (state) {
  * path, and the whole point of running both is that they stay separable enough
  * to compare.
  */
-class LocalAnalysisRunner(
-    private val context: Context,
+class LocalAnalysisRunner internal constructor(
+    private val context: Context?,
     private val scope: CoroutineScope,
     private val throughput: DeviceThroughputRepository,
     private val log: (String) -> Unit = {},
     /** Signed-in account ID for shared-phone isolation; null in legacy/test wiring uses `filesDir` directly. */
     private val ownerId: (() -> String?)? = null,
+    private val allowDirectFilePaths: Boolean = false,
+    private val filesDirProvider: () -> File = { requireNotNull(context).filesDir },
+    private val cacheDirProvider: () -> File = { requireNotNull(context).cacheDir },
+    private val startService: (String) -> Unit = { text -> LocalAnalysisService.start(requireNotNull(context), text) },
+    private val updateServiceText: (String) -> Unit = { text -> LocalAnalysisService.updateText(requireNotNull(context), text) },
+    private val stopService: () -> Unit = { LocalAnalysisService.stop(requireNotNull(context)) },
+    private val openContentStream: (String) -> InputStream? = { uri ->
+        requireNotNull(context).contentResolver.openInputStream(Uri.parse(uri))
+    },
+    private val engineFactory: (CourtKeypoints, Boolean) -> LocalInferenceEngine = { keypoints, wantsPose ->
+        val ctx = requireNotNull(context)
+        AndroidLocalInferenceEngine(
+            context = ctx,
+            marks = keypoints.toAnalysis(),
+            // Loaded only when asked for: pose roughly doubles the
+            // run, so a user who wanted clips must not pay for it.
+            poseModelPath = if (wantsPose) ModelCatalog.path(ctx, Model.POSE) else null,
+            log = log,
+        )
+    },
+    private val clipCutter: (File, List<ClipWindow>, File, () -> Boolean) -> List<ClipCutter.Clip> =
+        { source, windows, stage, isCancelled ->
+            ClipCutter().cut(source, windows, stage, isCancelled)
+        },
+    private val workDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
+    constructor(
+        context: Context,
+        scope: CoroutineScope,
+        throughput: DeviceThroughputRepository,
+        log: (String) -> Unit = {},
+        ownerId: (() -> String?)? = null,
+        allowDirectFilePaths: Boolean = false,
+    ) : this(
+        context = context,
+        scope = scope,
+        throughput = throughput,
+        log = log,
+        ownerId = ownerId,
+        allowDirectFilePaths = allowDirectFilePaths,
+        filesDirProvider = { context.filesDir },
+        cacheDirProvider = { context.cacheDir },
+    )
+
+    private val jobsLock = Any()
+
     /**
-     * Which analyses are in flight.
+     * Which analyses are in flight, and their running coroutines.
      *
      * Tracked separately from [states] because the state is what the UI reads
      * and it moves through Preparing, Analysing and Cutting; "is anything
      * running" is a different question and the service's lifetime depends on
      * getting it right rather than on matching a particular state.
      */
-    private val running = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val running = mutableSetOf<String>()
+    private val activeJobs = mutableMapOf<String, Job>()
+
+    /** Monotonically incremented by [cancelAll] so cancelled runs never clobber a later account's state. */
+    private var generation = 0L
 
     /**
      * Serializes queued device runs so multiple videos never compete for RAM,
@@ -186,9 +245,17 @@ class LocalAnalysisRunner(
      */
     private val runMutex = Mutex()
 
-    private fun currentRoot(): File? =
-        if (ownerId == null) context.filesDir
-        else AnalysisFiles.accountRoot(context.filesDir, ownerId.invoke())
+    private fun currentRootFor(owner: String?): File? =
+        if (ownerId == null) filesDirProvider()
+        else AnalysisFiles.accountRoot(filesDirProvider(), owner)
+
+    private fun currentRoot(): File? = currentRootFor(ownerId?.invoke())
+
+    private fun isOwnerStillCurrent(runOwner: String?): Boolean =
+        ownerId == null || ownerId.invoke() == runOwner
+
+    private fun isRunValid(runGen: Long, runOwner: String?): Boolean =
+        synchronized(jobsLock) { generation == runGen } && isOwnerStillCurrent(runOwner)
 
     private fun tracksStore(): PlayerTrackStore? = currentRoot()?.let(::PlayerTrackStore)
     private fun skeletonsStore(): SkeletonStore? = currentRoot()?.let(::SkeletonStore)
@@ -238,9 +305,31 @@ class LocalAnalysisRunner(
      * The caller has already decoded and selected off the main thread; this is
      * two file writes.
      */
-    fun saveCloudAnalysis(entryId: String, outcome: CloudPoseOutcome) {
-        val root = currentRoot() ?: return
-        PlayerTrackStore(root).saveAll(entryId, TrackSource.CLOUD, outcome.selections, outcome.fps, outcome.replayData)
+    fun saveCloudAnalysis(entryId: String, outcome: CloudPoseOutcome): Boolean {
+        val currentOwner = ownerId?.invoke()
+        val root = currentRootFor(currentOwner) ?: return false
+        return saveCloudAnalysisIntoRoot(root, currentOwner, entryId, outcome)
+    }
+
+    /**
+     * Store what a cloud analysis produced for [entryId] under [ownerId]'s
+     * storage root, refusing to write if [ownerId] is no longer the active
+     * account so an in-flight download can never cross-contaminate another user.
+     */
+    fun saveCloudAnalysis(ownerId: String, entryId: String, outcome: CloudPoseOutcome): Boolean {
+        if (!isOwnerStillCurrent(ownerId)) return false
+        val root = currentRootFor(ownerId) ?: return false
+        return saveCloudAnalysisIntoRoot(root, ownerId, entryId, outcome)
+    }
+
+    private fun saveCloudAnalysisIntoRoot(
+        root: File,
+        expectedOwner: String?,
+        entryId: String,
+        outcome: CloudPoseOutcome,
+    ): Boolean = runCatching {
+        if (!isOwnerStillCurrent(expectedOwner)) return false
+        if (outcome.selections.none { it.track.samples.isNotEmpty() }) return false
         SkeletonStore(root).saveAll(
             entryId = entryId,
             source = TrackSource.CLOUD,
@@ -250,8 +339,12 @@ class LocalAnalysisRunner(
             videoHeight = outcome.videoHeight,
             marks = outcome.marks,
         )
-        log("cloud analysis stored for $entryId")
-    }
+        if (!isOwnerStillCurrent(expectedOwner)) return false
+        val tracks = PlayerTrackStore(root)
+        tracks.saveAll(entryId, TrackSource.CLOUD, outcome.selections, outcome.fps, outcome.replayData)
+        if (!isOwnerStillCurrent(expectedOwner)) return false
+        tracks.load(entryId, TrackSource.CLOUD) != null
+    }.getOrDefault(false)
 
     /**
      * The video the analysis actually decoded, as a URI the player can open, or
@@ -270,19 +363,22 @@ class LocalAnalysisRunner(
      * coach the video was "no longer on this phone" while it sat in their
      * gallery. ExoPlayer opens either scheme.
      */
-    fun analysedSource(entryId: String, videoUri: String): String? = analysedSourceUri(
-        entryUri = videoUri,
-        direct = File(videoUri.removePrefix("file://")).takeIf { it.isFile && it.canRead() },
-        copy = if (isSafeEntryId(entryId)) {
-            currentRoot()?.let { root ->
-                resolveContainedChild(File(root, "local-sources"), "$entryId.mp4")
-                    .takeIf { it.isFile && it.length() > 0 }
-            }
-        } else {
-            null
-        },
-        contentReadable = canOpenContent(videoUri),
-    )
+    fun analysedSource(entryId: String, videoUri: String): String? {
+        val root = currentRoot()
+        return analysedSourceUri(
+            entryUri = videoUri,
+            direct = resolveAllowedDirectFile(videoUri, root)?.takeIf { it.isFile && it.canRead() },
+            copy = if (isSafeEntryId(entryId)) {
+                root?.let {
+                    resolveContainedChild(File(it, "local-sources"), "$entryId.mp4")
+                        .takeIf { f -> f.isFile && f.length() > 0 }
+                }
+            } else {
+                null
+            },
+            contentReadable = canOpenContent(videoUri),
+        )
+    }
 
     /**
      * Whether the picker's grant on [videoUri] still opens.
@@ -293,9 +389,10 @@ class LocalAnalysisRunner(
      * cheap call on a screen that is being opened, not per frame.
      */
     private fun canOpenContent(videoUri: String): Boolean = runCatching {
+        val ctx = context ?: return@runCatching false
         val uri = Uri.parse(videoUri)
         if (uri.scheme != "content") return@runCatching false
-        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+        ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
     }.getOrDefault(false)
 
     private val states = MutableStateFlow<Map<String, LocalAnalysisState>>(emptyMap())
@@ -311,138 +408,258 @@ class LocalAnalysisRunner(
         metrics: Set<AnalysisMetric> = setOf(AnalysisMetric.RALLY_CLIPS),
     ) {
         requireSafeEntryId(entryId)
-        if (!running.add(entryId)) return
-        set(entryId, LocalAnalysisState.Preparing("Queued"))
-        // Held for as long as anything is in flight, and released in a finally
-        // so a crash cannot strand a wake lock until reboot.
-        LocalAnalysisService.start(context, "Preparing")
-        scope.launch(Dispatchers.Default) {
-            try {
-                runMutex.withLock {
-                    val runRoot = currentRoot() ?: context.filesDir
-                    val tracks = PlayerTrackStore(runRoot)
-                    val skeletons = SkeletonStore(runRoot)
+        val runOwner = ownerId?.invoke()
+        val runRoot = currentRootFor(runOwner)
+        if (runRoot == null) {
+            set(entryId, LocalAnalysisState.Failed("Sign in to analyze videos on this device"))
+            return
+        }
+        val runGen: Long
+        val shouldStartService: Boolean
+        val job: Job
+        synchronized(jobsLock) {
+            if (entryId in running) return
+            val wasEmpty = running.isEmpty()
+            running.add(entryId)
+            runGen = generation
+            shouldStartService = wasEmpty
+            job = scope.launch(workDispatcher, start = CoroutineStart.LAZY) {
+                try {
+                    runMutex.withLock {
+                        ensureActive()
+                        if (!isRunValid(runGen, runOwner)) return@withLock
 
-                    val started = System.currentTimeMillis()
-                    set(entryId, LocalAnalysisState.Preparing("Copying video"))
-                    LocalAnalysisService.updateText(context, "Preparing")
-                    // MediaExtractor and MediaMetadataRetriever both want a real
-                    // path, and a gallery pick is a content:// URI whose backing
-                    // file the app cannot open directly.
-                    val local = materialise(videoUri, entryId, runRoot)
+                        val tracks = PlayerTrackStore(runRoot)
+                        val skeletons = SkeletonStore(runRoot)
 
-                    set(entryId, LocalAnalysisState.Analysing(0f))
-                    LocalAnalysisService.updateText(context, "Analyzing")
-                    val wantsPose = metrics.any { it.needsPose }
-                    val inferenceStarted = System.currentTimeMillis()
-                    val outcome = LocalAnalysisCoordinator(
-                        engine = AndroidLocalInferenceEngine(
-                            context = context,
-                            // Loaded only when asked for: pose roughly doubles the
-                            // run, so a user who wanted clips must not pay for it.
-                            poseModelPath = if (wantsPose) {
-                                ModelCatalog.path(context, Model.POSE)
-                            } else {
-                                null
-                            },
+                        val started = System.currentTimeMillis()
+                        setIfValid(entryId, runGen, runOwner, LocalAnalysisState.Preparing("Copying video"))
+                        if (isRunValid(runGen, runOwner)) updateServiceText("Preparing")
+                        // MediaExtractor and MediaMetadataRetriever both want a real
+                        // path, and a gallery pick is a content:// URI whose backing
+                        // file the app cannot open directly.
+                        val local = materialise(videoUri, entryId, runRoot)
+
+                        ensureActive()
+                        if (!isRunValid(runGen, runOwner)) return@withLock
+
+                        setIfValid(entryId, runGen, runOwner, LocalAnalysisState.Analysing(0f))
+                        if (isRunValid(runGen, runOwner)) updateServiceText("Analyzing")
+                        val wantsPose = metrics.any { it.needsPose }
+                        val inferenceStarted = System.currentTimeMillis()
+                        val outcome = LocalAnalysisCoordinator(
+                            engine = engineFactory(keypoints, wantsPose),
                             log = log,
-                        ),
-                        log = log,
-                    ).analyze(local.path, keypoints) { f ->
-                        set(entryId, LocalAnalysisState.Analysing(f))
-                    }
-                    val inferenceMs = (System.currentTimeMillis() - inferenceStarted).toDouble()
-                    val result = outcome.getOrElse {
-                        set(entryId, LocalAnalysisState.Failed(it.message ?: "analysis failed"))
-                        return@withLock
-                    }
+                        ).analyze(local.path, keypoints) { f ->
+                            setIfValid(entryId, runGen, runOwner, LocalAnalysisState.Analysing(f))
+                        }
+                        ensureActive()
+                        if (!isRunValid(runGen, runOwner)) return@withLock
 
-                    // What this phone actually managed, so the next estimate is
-                    // its own rather than a reference device's.
-                    val frames = result.result.totalFrames
-                    if (frames > 0) {
-                        val perFrame = inferenceMs / frames
-                        throughput.record(
-                            // Pose and base share one decode pass, so the split is
-                            // the ratio the two models were measured at rather than
-                            // something this run can separate.
-                            baseMsPerFrame = if (wantsPose) perFrame * BASE_SHARE else perFrame,
-                            poseMsPerFrame = if (wantsPose) perFrame * (1 - BASE_SHARE) else null,
-                            cutMsPerClipSecond = null,
-                        )
-                    }
+                        val inferenceMs = (System.currentTimeMillis() - inferenceStarted).toDouble()
+                        val result = outcome.getOrElse { err ->
+                            if (err is CancellationException) throw err
+                            setIfValid(entryId, runGen, runOwner, LocalAnalysisState.Failed(err.message ?: "analysis failed"))
+                            return@withLock
+                        }
 
-                    // Written before the clips are cut, which is minutes of work:
-                    // a track that survived the analysis should not be lost to a
-                    // failure in the step after it.
-                    if (result.selections.any { it.track.samples.isNotEmpty() }) {
-                        tracks.saveAll(entryId, TrackSource.LOCAL, result.selections, result.result.fps, result.replayData)
-                    }
-
-                    // Kept only for the latest run that asked for it: a run that
-                    // did not ask for a skeleton, or asked but found nobody,
-                    // removes the previous one, so what the detail offers always
-                    // belongs to the latest run and a coach who declined it stops
-                    // paying for it. Unlike the track above, which overwrites but
-                    // never deletes, a skeleton this run does not want is deleted
-                    // outright - see skeletonAction's KDoc for why. Written here,
-                    // before the clips, for the same reason the track is. If the
-                    // save throws, the outer catch turns it into Failed: a skeleton
-                    // the coach asked for that could not be written is a failed
-                    // run, not a silent omission.
-                    val skeleton = skeletonAction(metrics, result.selections.firstOrNull { it.poses.isNotEmpty() }?.poses.orEmpty())
-                    when (skeleton) {
-                        SkeletonAction.SAVE ->
-                            skeletons.saveAll(
-                                entryId, TrackSource.LOCAL, result.selections, result.result.fps,
-                                result.videoWidth, result.videoHeight, keypoints.toAnalysis(),
+                        // What this phone actually managed, so the next estimate is
+                        // its own rather than a reference device's.
+                        val frames = result.result.totalFrames
+                        if (frames > 0 && isRunValid(runGen, runOwner)) {
+                            val perFrame = inferenceMs / frames
+                            throughput.record(
+                                // Pose and base share one decode pass, so the split is
+                                // the ratio the two models were measured at rather than
+                                // something this run can separate.
+                                baseMsPerFrame = if (wantsPose) perFrame * BASE_SHARE else perFrame,
+                                poseMsPerFrame = if (wantsPose) perFrame * (1 - BASE_SHARE) else null,
+                                cutMsPerClipSecond = null,
                             )
-                        SkeletonAction.DELETE -> skeletons.delete(entryId)
-                    }
+                        }
 
-                    val windows = if (AnalysisMetric.RALLY_CLIPS in metrics) result.clipWindows else emptyList()
-                    set(entryId, LocalAnalysisState.Cutting(0, windows.size))
-                    if (windows.isNotEmpty()) LocalAnalysisService.updateText(context, "Cutting ${windows.size} clips")
-                    val dir = resolveContainedChild(File(runRoot, "local-clips"), entryId).apply { mkdirs() }
-                    val clips = if (windows.isEmpty()) {
-                        emptyList()
-                    } else {
-                        // Remove stale rally-*.mp4 files from any earlier run so
-                        // fewer rallies on a re-run do not leave orphaned clips.
-                        dir.listFiles()
-                            ?.filter { it.isFile && it.name.startsWith("rally-") && it.extension == "mp4" }
-                            ?.forEach { it.delete() }
-                        ClipCutter().cut(local, windows, dir)
-                    }
-                    tracks.saveClips(entryId, clips)
+                        ensureActive()
+                        if (!isRunValid(runGen, runOwner)) return@withLock
 
-                    set(
+                        // Written before the clips are cut, which is minutes of work:
+                        // a track that survived the analysis should not be lost to a
+                        // failure in the step after it.
+                        if (result.selections.any { it.track.samples.isNotEmpty() }) {
+                            tracks.saveAll(entryId, TrackSource.LOCAL, result.selections, result.result.fps, result.replayData)
+                        }
+
+                        // Kept only for the latest run that asked for it: a run that
+                        // did not ask for a skeleton, or asked but found nobody,
+                        // removes the previous one, so what the detail offers always
+                        // belongs to the latest run and a coach who declined it stops
+                        // paying for it. Unlike the track above, which overwrites but
+                        // never deletes, a skeleton this run does not want is deleted
+                        // outright - see skeletonAction's KDoc for why. Written here,
+                        // before the clips, for the same reason the track is. If the
+                        // save throws, the outer catch turns it into Failed: a skeleton
+                        // the coach asked for that could not be written is a failed
+                        // run, not a silent omission.
+                        val skeleton = skeletonAction(metrics, result.selections.firstOrNull { it.poses.isNotEmpty() }?.poses.orEmpty())
+                        when (skeleton) {
+                            SkeletonAction.SAVE ->
+                                skeletons.saveAll(
+                                    entryId, TrackSource.LOCAL, result.selections, result.result.fps,
+                                    result.videoWidth, result.videoHeight, keypoints.toAnalysis(),
+                                )
+                            SkeletonAction.DELETE -> skeletons.delete(entryId)
+                        }
+
+                        ensureActive()
+                        if (!isRunValid(runGen, runOwner)) return@withLock
+
+                        val windows = if (AnalysisMetric.RALLY_CLIPS in metrics) result.clipWindows else emptyList()
+                        setIfValid(entryId, runGen, runOwner, LocalAnalysisState.Cutting(0, windows.size))
+                        if (windows.isNotEmpty() && isRunValid(runGen, runOwner)) {
+                            updateServiceText("Cutting ${windows.size} clips")
+                        }
+                        val clips = if (AnalysisMetric.RALLY_CLIPS in metrics) {
+                            tracks.replaceClips(entryId) { stage ->
+                                val cut = if (windows.isEmpty()) {
+                                    emptyList()
+                                } else {
+                                    clipCutter(local, windows, stage) {
+                                        !coroutineContext.isActive || !isRunValid(runGen, runOwner)
+                                    }
+                                }
+                                if (!coroutineContext.isActive || !isRunValid(runGen, runOwner)) {
+                                    throw CancellationException("local analysis cancelled")
+                                }
+                                cut
+                            }
+                        } else emptyList()
+
+                        ensureActive()
+                        if (!isRunValid(runGen, runOwner)) return@withLock
+
+                        setIfValid(
+                            entryId,
+                            runGen,
+                            runOwner,
+                            LocalAnalysisState.Done(
+                                rallies = result.result.rallies.size,
+                                shuttleVisible = result.result.shuttlePositions.count { it.value.visible },
+                                totalFrames = result.result.totalFrames,
+                                clips = clips,
+                                elapsedSeconds = (System.currentTimeMillis() - started) / 1000.0,
+                                playerTrack = result.playerTrack,
+                                fps = result.result.fps,
+                                skeletonSaved = skeleton == SkeletonAction.SAVE,
+                                farTrack = result.selections.firstOrNull { it.side == CourtSide.FAR }?.track,
+                            ),
+                        )
+                        log("local analysis done: ${clips.size} clips in ${(System.currentTimeMillis() - started) / 1000}s")
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    setIfValid(
                         entryId,
-                        LocalAnalysisState.Done(
-                            rallies = result.result.rallies.size,
-                            shuttleVisible = result.result.shuttlePositions.count { it.value.visible },
-                            totalFrames = result.result.totalFrames,
-                            clips = clips,
-                            elapsedSeconds = (System.currentTimeMillis() - started) / 1000.0,
-                            playerTrack = result.playerTrack,
-                            fps = result.result.fps,
-                            skeletonSaved = skeleton == SkeletonAction.SAVE,
-                            farTrack = result.selections.firstOrNull { it.side == CourtSide.FAR }?.track,
-                        ),
+                        runGen,
+                        runOwner,
+                        LocalAnalysisState.Failed(e.message ?: e::class.simpleName ?: "failed"),
                     )
-                    log("local analysis done: ${clips.size} clips in ${(System.currentTimeMillis() - started) / 1000}s")
+                    log("local analysis failed: $e")
+                } finally {
+                    val shouldStop = synchronized(jobsLock) {
+                        if (activeJobs[entryId] === coroutineContext[Job]) {
+                            activeJobs.remove(entryId)
+                        }
+                        if (generation == runGen) {
+                            running.remove(entryId)
+                        }
+                        running.isEmpty()
+                    }
+                    // Only when nothing is left: two videos analysed back to back
+                    // share one service, and stopping on the first would drop the
+                    // wake lock under the second.
+                    if (shouldStop) stopService()
                 }
-            } catch (t: Throwable) {
-                set(entryId, LocalAnalysisState.Failed(t.message ?: t::class.simpleName ?: "failed"))
-                log("local analysis failed: $t")
-            } finally {
-                running.remove(entryId)
-                // Only when nothing is left: two videos analysed back to back
-                // share one service, and stopping on the first would drop the
-                // wake lock under the second.
-                if (running.isEmpty()) LocalAnalysisService.stop(context)
+            }
+            activeJobs[entryId] = job
+        }
+
+        setIfValid(entryId, runGen, runOwner, LocalAnalysisState.Preparing("Queued"))
+        // Held for as long as anything is in flight, and released in a finally
+        // so a crash cannot strand a wake lock until reboot. Only start the
+        // service on the empty -> non-empty transition so queuing a second
+        // video never resets the active notification back to "Preparing".
+        if (shouldStartService && isRunValid(runGen, runOwner)) {
+            try {
+                startService("Preparing")
+            } catch (ce: CancellationException) {
+                val shouldStop = synchronized(jobsLock) {
+                    if (activeJobs[entryId] === job) activeJobs.remove(entryId)
+                    if (generation == runGen) {
+                        running.remove(entryId)
+                        states.update { it - entryId }
+                    }
+                    running.isEmpty()
+                }
+                job.cancel()
+                if (shouldStop) stopService()
+                throw ce
+            } catch (e: Exception) {
+                val shouldStop = synchronized(jobsLock) {
+                    if (activeJobs[entryId] === job) activeJobs.remove(entryId)
+                    if (generation == runGen) {
+                        running.remove(entryId)
+                    }
+                    running.isEmpty()
+                }
+                job.cancel()
+                setIfValid(
+                    entryId,
+                    runGen,
+                    runOwner,
+                    LocalAnalysisState.Failed(e.message ?: e::class.simpleName ?: "Could not start analysis"),
+                )
+                log("local analysis service start failed: $e")
+                if (shouldStop) stopService()
+                return
             }
         }
+
+        val cancelledBeforeStart: Boolean
+        val shouldStop: Boolean
+        synchronized(jobsLock) {
+            cancelledBeforeStart = generation != runGen || activeJobs[entryId] !== job || !isOwnerStillCurrent(runOwner)
+            if (cancelledBeforeStart) {
+                if (activeJobs[entryId] === job) activeJobs.remove(entryId)
+                if (generation == runGen) {
+                    running.remove(entryId)
+                    states.update { it - entryId }
+                }
+            }
+            shouldStop = cancelledBeforeStart && running.isEmpty()
+        }
+        if (cancelledBeforeStart) {
+            job.cancel()
+            // An unstarted LAZY job never runs its finally block, so if
+            // cancelAll() raced with startService() we must stop the service
+            // here once nothing remains in flight.
+            if (shouldStop) stopService()
+        } else {
+            job.start()
+        }
+    }
+
+    /** Cancels all active on-device runs and drops in-memory state (e.g. sign-out, account switch, or FGS timeout). */
+    fun cancelAll() {
+        val toCancel: List<Job>
+        synchronized(jobsLock) {
+            generation++
+            toCancel = activeJobs.values.toList()
+            activeJobs.clear()
+            running.clear()
+            states.value = emptyMap()
+        }
+        toCancel.forEach { it.cancel() }
+        stopService()
     }
 
     fun clear(entryId: String) = states.update { it - entryId }
@@ -462,11 +679,65 @@ class LocalAnalysisRunner(
     private fun set(entryId: String, s: LocalAnalysisState) =
         states.update { it + (entryId to s) }
 
-    /** Copy a content:// video into app storage so the media APIs can open it. */
-    private fun materialise(videoUri: String, entryId: String, root: File): File {
+    private fun setIfValid(entryId: String, runGen: Long, runOwner: String?, s: LocalAnalysisState) {
+        synchronized(jobsLock) {
+            if (generation == runGen && isOwnerStillCurrent(runOwner)) {
+                states.update { it + (entryId to s) }
+            }
+        }
+    }
+
+    /**
+     * Resolves a direct local file path if [videoUri] is a `file:` URI or plain
+     * absolute path AND is canonically contained within [root] or the app cache
+     * directory (unless [allowDirectFilePaths] is enabled for tests).
+     */
+    private fun resolveAllowedDirectFile(videoUri: String, root: File?): File? {
+        val path = when {
+            videoUri.startsWith("file:", ignoreCase = true) -> {
+                val parsed = runCatching { URI(videoUri) }.getOrNull()
+                if (parsed != null) {
+                    if (!parsed.authority.isNullOrEmpty()) return null
+                    parsed.path?.takeIf { it.isNotBlank() } ?: return null
+                } else {
+                    videoUri.substringAfter(':').removePrefix("//").takeIf { it.startsWith("/") }
+                        ?: return null
+                }
+            }
+            videoUri.startsWith("/") && !videoUri.contains("://") && !videoUri.contains(':') -> videoUri
+            else -> return null
+        }
+        val direct = runCatching { File(path).canonicalFile }.getOrNull() ?: return null
+        val allowed = allowDirectFilePaths ||
+            (root != null && isAllowedInRoot(direct, root)) ||
+            isContainedIn(direct, cacheDirProvider())
+        return if (allowed) direct else null
+    }
+
+    private fun isAllowedInRoot(direct: File, root: File): Boolean {
+        if (!isContainedIn(direct, root)) return false
+        if (ownerId != null && root.canonicalFile == filesDirProvider().canonicalFile) {
+            if (isContainedIn(direct, File(filesDirProvider(), "users"))) return false
+        }
+        return true
+    }
+
+    /**
+     * Resolves a video handle for media APIs.
+     *
+     * Only `content://` URIs (copied into `root/local-sources`) and `file://`
+     * paths canonically inside [root] or the app's cache directory are accepted
+     * in production. Arbitrary direct file paths require the explicit
+     * [allowDirectFilePaths] test seam.
+     */
+    internal fun materialise(videoUri: String, entryId: String, root: File): File {
         requireSafeEntryId(entryId)
-        val direct = File(videoUri.removePrefix("file://"))
-        if (direct.isFile && direct.canRead()) return direct
+        if (!videoUri.startsWith("content://", ignoreCase = true)) {
+            val direct = resolveAllowedDirectFile(videoUri, root)
+                ?: throw SecurityException("Direct file path outside app storage or unsupported URI scheme")
+            require(direct.isFile && direct.canRead()) { "Video file is missing or unreadable" }
+            return direct
+        }
         val out = resolveContainedChild(File(root, "local-sources"), "$entryId.mp4")
         // Present means whole: copyAtomicallyFrom is the only thing that creates
         // it. "Exists and is not empty" used to be the test, and a copy of a 2GB
@@ -475,9 +746,15 @@ class LocalAnalysisRunner(
         // the one case that predates this: a build before it could leave an empty
         // file behind, and that one at least is recognisable.
         if (out.isFile && out.length() > 0) return out
-        context.contentResolver.openInputStream(Uri.parse(videoUri))
+        openContentStream(videoUri)
             ?.use { out.copyAtomicallyFrom(it) }
             ?: error("Video file is missing or access was revoked")
         return out
+    }
+
+    private fun isContainedIn(candidate: File, dir: File): Boolean {
+        val basePath = dir.canonicalFile.path
+        val prefix = if (basePath.endsWith(File.separator)) basePath else basePath + File.separator
+        return candidate.canonicalFile.path.startsWith(prefix)
     }
 }

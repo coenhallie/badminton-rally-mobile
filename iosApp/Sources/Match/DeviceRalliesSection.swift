@@ -52,6 +52,10 @@ struct DeviceRalliesSection: View {
 
     var body: some View {
         List {
+            if Courtside.enabled && !clips.isEmpty {
+                CourtsideHeading(title: clips.count == 1 ? "1 rally" : "\(clips.count) rallies")
+                    .rallyListRow()
+            }
             if loaded, clips.isEmpty {
                 PanelMessage(text: MatchPageCopy.shared.DEVICE_CLIPS_EMPTY)
                     .listRowInsets(EdgeInsets())
@@ -70,7 +74,7 @@ struct DeviceRalliesSection: View {
         // The page's own background between and behind the rows, not the one
         // `List` paints over it.
         .scrollContentBackground(.hidden)
-        .background(Shuttl.bg)
+        .background(Volleya.bg)
         // Off the main actor: `storedClips` parses a sidecar and stats one file
         // per clip, and this runs as the section appears. `storedClips` is
         // already `nonisolated` for exactly this. Keyed on the entry, so a page
@@ -144,14 +148,14 @@ struct LocalClipPlayerSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text(deviceClipLabel(clip))
-                    .shuttlType(ShuttlType.labelMedium)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.labelMedium)
+                    .foregroundStyle(Volleya.textSecondary)
                 Spacer(minLength: 8)
                 Button("Close") { dismiss() }
-                    .shuttlType(ShuttlType.labelMedium)
+                    .volleyaType(VolleyaType.labelMedium)
                     // `accentDark`, the palette's accent for lettering: `accent`
                     // is a fill, about 3:1 on this sheet in light.
-                    .foregroundStyle(Shuttl.accentDark)
+                    .foregroundStyle(Volleya.accentDark)
                     .buttonStyle(.plain)
                     // The least target around a one-word label, reaching past
                     // it rather than making the row taller than its label.
@@ -162,32 +166,37 @@ struct LocalClipPlayerSheet: View {
                 PlayerSurface(player: player)
             }
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: ShuttlRadius.large))
+            .clipShape(RoundedRectangle(cornerRadius: VolleyaRadius.large))
 
             HStack(spacing: 12) {
                 Button(action: togglePlay) {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        .shuttlType(ShuttlType.titleMedium)
-                        .foregroundStyle(Shuttl.onAccent)
-                        .frame(width: ShuttlTarget.minimum, height: ShuttlTarget.minimum)
-                        .background(Shuttl.accent, in: Circle())
+                        .volleyaType(VolleyaType.titleMedium)
+                        .foregroundStyle(Volleya.onAccent)
+                        .frame(width: VolleyaTarget.minimum, height: VolleyaTarget.minimum)
+                        .background(Volleya.accent, in: Circle())
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .disabled(player == nil)
                 .accessibilityLabel(isPlaying ? "Pause" : "Play")
 
-                LocalClipScrubBar(
-                    playhead: playhead,
-                    onSeek: player != nil ? { seek(toFraction: $0) } : nil
-                )
+                if Courtside.enabled, player != nil {
+                    CourtsideTimeline(playhead: playhead) { seek(toFraction: $0) }
+                        .padding(.horizontal, 6)
+                } else {
+                    LocalClipScrubBar(
+                        playhead: playhead,
+                        onSeek: player != nil ? { seek(toFraction: $0) } : nil
+                    )
+                }
             }
 
             Spacer(minLength: 0)
         }
-        .padding(ShuttlGutter.page)
+        .padding(VolleyaGutter.page)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Shuttl.bg)
+        .background(Volleya.bg)
         // Half the screen: a 16:9 clip and one line of label do not fill a page,
         // and a full-height sheet over a list the coach is working through reads
         // as a screen they have to navigate back out of.
@@ -297,10 +306,10 @@ private struct LocalClipScrubBar: View {
                 ZStack(alignment: .leading) {
                     Color.clear.contentShape(Rectangle())
                     Capsule()
-                        .fill(Shuttl.bgTertiary)
+                        .fill(Volleya.bgTertiary)
                         .frame(height: 4)
                     Capsule()
-                        .fill(Shuttl.accent)
+                        .fill(Volleya.accent)
                         .frame(width: max(0, proxy.size.width * shown), height: 4)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -323,7 +332,7 @@ private struct LocalClipScrubBar: View {
                         }
                 )
             }
-            .frame(height: ShuttlTarget.minimum)
+            .frame(height: VolleyaTarget.minimum)
             .onChange(of: isDragging) { _, active in
                 if !active { dragging = false }
             }
@@ -344,8 +353,8 @@ private struct LocalClipScrubBar: View {
             }
 
             Text(PlaybackClockKt.playbackClock(positionMs: position.positionMs, durationMs: position.durationMs))
-                .shuttlType(ShuttlType.bodySmall, monospacedDigit: true)
-                .foregroundStyle(Shuttl.textSecondary)
+                .volleyaType(VolleyaType.bodySmall, monospacedDigit: true)
+                .foregroundStyle(Volleya.textSecondary)
                 .fixedSize()
         }
     }

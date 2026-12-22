@@ -60,4 +60,13 @@ class CourtKeypointsBridgeTest {
         val result: com.badmintontracker.analysis.geometry.CourtKeypoints = wire.toAnalysis()
         result.corners.size shouldBe 4
     }
+
+    @Test
+    fun rejects_short_or_non_finite_coordinate_pairs() {
+        for (bad in listOf(emptyList(), listOf(1f), listOf(Float.NaN, 2f), listOf(1f, Float.POSITIVE_INFINITY), listOf(Float.NEGATIVE_INFINITY, 2f))) {
+            kotlin.test.assertFailsWith<IllegalArgumentException> {
+                wire.copy(topLeft = bad).toAnalysis()
+            }
+        }
+    }
 }

@@ -21,7 +21,7 @@ at milestone end.
 3. **Architecture: Approach A — promote persistence to shared.** Models and
    repositories move to `shared/commonMain`; ViewModels/UI stay native per platform.
 4. **Recordings are also saved to the Photos library** (user choice), mirroring
-   Android's gallery-visible `Movies/Shuttl` recordings.
+   Android's gallery-visible `Movies/Volleya` recordings.
 5. **Version bump at milestone end:** `Config/Version.xcconfig` → `MARKETING_VERSION =
    0.3.0`, `CURRENT_PROJECT_VERSION = 10`.
 
@@ -82,7 +82,7 @@ fallback, per-video isolation, delete/removeAllFor semantics.
 - **Record:** system camera via `UIImagePickerController` representable
   (`sourceType = .camera`, movie capture). Requires `NSCameraUsageDescription` and
   `NSMicrophoneUsageDescription`. The temp movie is copied into the store with
-  `displayName = "shuttl_<epochMillis>.mp4"` (Android's pattern) and additionally saved
+  `displayName = "volleya_<epochMillis>.mp4"` (Android's pattern) and additionally saved
   to the Photos library (`NSPhotoLibraryAddUsageDescription`); a Photos-save failure is
   non-fatal (the in-app copy is authoritative).
 - **Metadata:** duration via `AVURLAsset.load(.duration)` (0 on failure, like Android's

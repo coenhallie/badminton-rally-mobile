@@ -11,6 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 /**
  * Clip cutting on the device, held to frame accuracy.
@@ -48,6 +49,28 @@ class ClipCutterTest {
 
     private fun outDir(name: String): File =
         File(context.cacheDir, "cliptest/$name").apply { deleteRecursively(); mkdirs() }
+
+    @Test
+    fun a_cut_includes_both_requested_source_frame_timestamps() {
+        val source = stagedCorpusVideo(context)
+        assumeTrue("SKIPPED: corpus video absent", source != null)
+        val times = mutableListOf<Double>()
+        VideoFrameSource(source!!).forEachFrame(maxFrames = 240) { _, seconds, _ -> times.add(seconds) }
+        // Pick a real timestamp that truncating to microseconds would move
+        // just outside the cut. This recording also changes cadence.
+        val last = (30..times.lastIndex).first {
+            val micros = times[it] * 1_000_000
+            micros.toLong() != micros.roundToLong()
+        }
+        val first = last - 24
+        val clip = ClipCutter().cut(source, listOf(window(times[first], times[last])), outDir("endpoints")).single()
+        val actual = mutableListOf<Double>()
+        VideoFrameSource(clip.file).forEachFrame { _, seconds, _ -> actual.add(seconds) }
+        assertEquals(25, actual.size)
+        times.subList(first, last + 1).forEachIndexed { i, t ->
+            assertEquals("source frame ${first + i}", t - times[first], actual[i], .001)
+        }
+    }
 
     @Test
     fun a_clip_has_the_duration_it_was_asked_for() {

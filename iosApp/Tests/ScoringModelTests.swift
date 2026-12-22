@@ -295,14 +295,14 @@ final class ScoringModelTests: XCTestCase {
         XCTAssertNil(model.noticeMessage)
     }
 
-    func testEditingTheScoreSavesItAndMovesTheTagRowToTheLastRally() {
-        // As after a tap: a rally just added can be tagged straight away.
+    func testEditingTheScoreSavesItAndLeavesTagsOnMoments() {
         let (_, _, model) = fixture()
         model.score(.home)
         model.editScore(home: 3, away: 2, nextServer: .away)
         XCTAssertEqual(model.match?.currentGame, SideScore(home: 3, away: 2))
         XCTAssertEqual(model.match?.server, .away)
-        XCTAssertEqual(model.pendingTagOrdinal, 4)
+        XCTAssertNil(model.pendingTagOrdinal)
+        XCTAssertTrue(model.target is BoardTarget.Moments)
     }
 
     func testAnEditRetiresAPendingRedo() {

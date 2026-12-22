@@ -81,4 +81,26 @@ class SessionStoreResolutionTest {
 
         resolveSessionStore(secure = keychain, fallback = prefs) shouldNotBe prefs
     }
+
+    @Test
+    fun disallows_plaintext_fallback_and_returns_ephemeral_store_when_configured() {
+        val prefs = MapSettings()
+        val keychain = writeThrowing(MapSettings())
+        var fallbackReason: String? = null
+
+        val chosen = resolveSessionStore(
+            secure = keychain,
+            fallback = prefs,
+            onFallback = { fallbackReason = it },
+            allowPlaintextFallback = false,
+        )
+
+        fallbackReason.shouldContain("-34018")
+        chosen shouldNotBe prefs
+        chosen shouldNotBe keychain
+        chosen.putString(SESSION_KEY, """{"refresh_token":"ephemeral-secret"}""")
+        chosen.getStringOrNull(SESSION_KEY).shouldContain("ephemeral-secret")
+        // Plaintext fallback store must never receive tokens.
+        prefs.getStringOrNull(SESSION_KEY) shouldBe null
+    }
 }

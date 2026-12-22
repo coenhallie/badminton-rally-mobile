@@ -56,7 +56,7 @@ import kotlin.test.Test
  * With it, 2026-09-27: 0.974, median 6.8 cm, p95 22.4 cm.
  *
  * BLOCKED on a corpus: skips loudly unless the harness has written
- * `~/shuttl-corpus/IMG_5892/cloud-local/poses.raw` next to the corpus's
+ * `~/volleya-corpus/IMG_5892/cloud-local/poses.raw` next to the corpus's
  * `marks_ideal.json` and `reference_tracks.json`. `ANALYSIS_REQUIRE_CORPUS=1`
  * turns the skip into a failure, the convention of `CorpusFixture.jvmShared.kt`'s
  * `corpusIsRequired()`. Read straight off the filesystem, like
@@ -65,7 +65,7 @@ import kotlin.test.Test
  */
 class CloudLocalRunCorpusTest {
 
-    private val corpusDir = File(System.getProperty("user.home"), "shuttl-corpus/IMG_5892")
+    private val corpusDir = File(System.getProperty("user.home"), "volleya-corpus/IMG_5892")
 
     @Test
     fun a_local_cloud_run_puts_the_near_player_where_the_reference_has_her() {
@@ -76,7 +76,7 @@ class CloudLocalRunCorpusTest {
         if (missing.isNotEmpty()) {
             val message = "SKIPPED: corpus file(s) ${missing.joinToString()} not present, so a local " +
                 "cloud run was not selected against the reference. Run badminton-tracker's " +
-                "backend/scripts/run_phase2_locally.py, which needs ~/shuttl-corpus/IMG_5892/ " +
+                "backend/scripts/run_phase2_locally.py, which needs ~/volleya-corpus/IMG_5892/ " +
                 "(source.mov, marks_ideal.json) to already exist."
             if (System.getenv("ANALYSIS_REQUIRE_CORPUS") == "1") error(message)
             println(message)

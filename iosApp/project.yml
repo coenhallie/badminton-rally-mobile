@@ -43,7 +43,7 @@ targets:
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        CFBundleDisplayName: Shuttl
+        CFBundleDisplayName: Volleya
         SUPABASE_URL: "$(SUPABASE_URL)"
         SUPABASE_ANON_KEY: "$(SUPABASE_ANON_KEY)"
         UILaunchScreen: {}
@@ -54,10 +54,10 @@ targets:
           - Archivo-Bold.ttf
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSCameraUsageDescription: Shuttl uses the camera to record match videos and scan coach invite QR codes.
-        NSMicrophoneUsageDescription: Shuttl records audio with your match videos.
-        NSPhotoLibraryAddUsageDescription: Shuttl saves your recordings to the Photos library.
-        NSLocationWhenInUseUsageDescription: Shuttl adds the town you are in to a new match's name.
+        NSCameraUsageDescription: Volleya uses the camera to record match videos and scan coach invite QR codes.
+        NSMicrophoneUsageDescription: Volleya records audio with your match videos.
+        NSPhotoLibraryAddUsageDescription: Volleya saves your recordings to the Photos library.
+        NSLocationWhenInUseUsageDescription: Volleya adds the town you are in to a new match's name.
     preBuildScripts:
       - name: Compile Kotlin Framework
         basedOnDependencyAnalysis: false

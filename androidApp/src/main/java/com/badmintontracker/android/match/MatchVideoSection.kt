@@ -3,17 +3,25 @@ package com.badmintontracker.android.match
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -30,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -38,24 +48,30 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import com.badmintontracker.android.clipdetail.AddAnnotationSheet
-import com.badmintontracker.android.clipdetail.AnnotationRow
 import com.badmintontracker.android.clipdetail.FullscreenLabels
-import com.badmintontracker.android.clipdetail.NotesHeader
+import com.badmintontracker.android.clipdetail.LabelBadge
 import com.badmintontracker.android.clipdetail.PlaybackErrorOverlay
 import com.badmintontracker.android.clipdetail.PlaybackSettingsSheet
 import com.badmintontracker.android.clipdetail.ReplayLabelRow
 import com.badmintontracker.android.clipdetail.TransportBar
 import com.badmintontracker.android.clipdetail.VideoCard
+import com.badmintontracker.android.clipdetail.formatTimestamp
 import com.badmintontracker.android.clipdetail.quickTagConfirmation
 import com.badmintontracker.android.clipdetail.rememberQuickTagMessage
 import com.badmintontracker.android.clipdetail.rememberPlaybackPosition
 import com.badmintontracker.android.localvideo.LocalPlayerViewModel
+import com.badmintontracker.android.ui.components.CourtsideHeading
 import com.badmintontracker.android.ui.components.FullscreenEffect
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlButtonVariant
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaButtonVariant
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.components.courtsidePanel
 import com.badmintontracker.android.ui.components.frameExactPlayer
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.localvideo.LocalAnnotation
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
+import com.badmintontracker.shared.matchpage.MatchPageCopy
 import com.badmintontracker.shared.model.AnnotationLabel
 import com.badmintontracker.shared.prefs.PlaybackPreferenceRepository
 
@@ -206,11 +222,13 @@ fun MatchVideoSection(
     // What sits under the transport bar, in order, for both layouts below.
     val analyzeButton: @Composable () -> Unit = {
         analyzeLabel?.let { label ->
-            ShuttlButton(
+            VolleyaButton(
                 text = label,
                 onClick = onAnalyze,
-                variant = ShuttlButtonVariant.Primary,
-                modifier = Modifier.fillMaxWidth().padding(start = MatchPageGutter, end = MatchPageGutter, top = 16.dp),
+                variant = VolleyaButtonVariant.Primary,
+                modifier = Modifier
+                    .courtsideContentWidth()
+                    .padding(start = MatchPageGutter, end = MatchPageGutter, top = 16.dp),
             )
         }
     }
@@ -228,28 +246,22 @@ fun MatchVideoSection(
                 text = description,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = MatchPageGutter, end = MatchPageGutter, top = 22.dp),
+                modifier = Modifier
+                    .courtsideContentWidth()
+                    .padding(start = MatchPageGutter, end = MatchPageGutter, top = 22.dp),
             )
         }
-        // The caption doubles as the notes' heading: where they live is
-        // the one thing a coach needs to know before writing one.
-        NotesHeader(
-            caption = ANNOTATION_STORAGE_NOTE,
+        CoachNotesHeader(
             onAdd = { addDialog = player.currentPosition.coerceAtLeast(0L) / 1000f },
-            modifier = Modifier.padding(top = 22.dp, bottom = 8.dp),
         )
     }
     val notes: LazyListScope.() -> Unit = {
         items(annotations, key = { it.id }) { a ->
-            AnnotationRow(
-                timestampSeconds = a.timestampSeconds,
-                body = a.body,
-                labelName = a.labelName,
-                labelColor = a.labelColor,
+            CoachNoteRow(
+                annotation = a,
                 onClick = { vm.onAnnotationTap(a) },
                 onDelete = { pendingDelete = a },
             )
-            HorizontalDivider(modifier = Modifier.padding(horizontal = MatchPageGutter))
         }
     }
 
@@ -341,5 +353,113 @@ fun MatchVideoSection(
                 TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
             },
         )
+    }
+}
+
+@Composable
+private fun CoachNotesHeader(onAdd: () -> Unit) {
+    val fontScale = LocalDensity.current.fontScale
+    val addNoteButton: @Composable () -> Unit = {
+        VolleyaButton(
+            text = MatchPageCopy.ADD_NOTE,
+            onClick = onAdd,
+            variant = VolleyaButtonVariant.Primary,
+            compact = true,
+            leadingIcon = Icons.Default.Add,
+        )
+    }
+    BoxWithConstraints(modifier = Modifier.courtsideContentWidth()) {
+        val stacked = fontScale >= 1.3f || maxWidth < 340.dp
+        if (stacked) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = MatchPageGutter, end = MatchPageGutter, top = 14.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                CourtsideHeading(
+                    title = "Coach notes",
+                    icon = VolleyaIcons.PencilSquare,
+                    tint = VolleyaTheme.extended.violet,
+                )
+                addNoteButton()
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = MatchPageGutter, end = MatchPageGutter, top = 14.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CourtsideHeading(
+                    title = "Coach notes",
+                    icon = VolleyaIcons.PencilSquare,
+                    tint = VolleyaTheme.extended.violet,
+                    modifier = Modifier.weight(1f),
+                )
+                addNoteButton()
+            }
+        }
+    }
+    Text(
+        text = ANNOTATION_STORAGE_NOTE,
+        style = MaterialTheme.typography.bodySmall,
+        color = VolleyaTheme.extended.textTertiary,
+        modifier = Modifier
+            .courtsideContentWidth()
+            .padding(horizontal = MatchPageGutter)
+            .padding(bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun CoachNoteRow(
+    annotation: LocalAnnotation,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .courtsideContentWidth()
+            .padding(horizontal = MatchPageGutter, vertical = 4.dp)
+            .courtsidePanel(inset = 0.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = formatTimestamp(annotation.timestampSeconds),
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), CircleShape)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            annotation.labelName?.takeIf { it.isNotBlank() }?.let { name ->
+                LabelBadge(name = name, colorKey = annotation.labelColor)
+            }
+            if (annotation.body.isNotBlank()) {
+                Text(
+                    text = annotation.body,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        IconButton(onClick = onDelete) {
+            Icon(
+                imageVector = Icons.Default.Delete,
+                contentDescription = "Delete note",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }

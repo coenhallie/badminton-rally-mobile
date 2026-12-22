@@ -52,6 +52,14 @@ import Shared
 /// no marks for v1 and no camera for any of them.
 struct SkeletonStore {
 
+    /// Optional captured account root directory. When `nil`, resolves
+    /// `AnalysisFiles.activeDirectory` on each call.
+    let root: URL?
+
+    init(root: URL? = nil) {
+        self.root = root
+    }
+
     /// One player's joints, and which half of the court they were on.
     struct SidePoses {
         let side: CourtSide
@@ -113,14 +121,14 @@ struct SkeletonStore {
             tracks: [SidePoses(side: .near, poses: poses)],
             fps: fps, videoWidth: videoWidth, videoHeight: videoHeight, marks: marks
         )
-        let directory = try AnalysisFiles.directory(TrackSource.local.skeletonDir)
+        let directory = try AnalysisFiles.directory(TrackSource.local.skeletonDir, root: root)
         let target = directory.appendingPathComponent("\(entryId).skel")
         guard AnalysisFiles.isStrictlyInside(target, base: directory) else {
             throw AnalysisFiles.Failure.invalidEntryId(entryId)
         }
         // Atomically: a partial write must never become visible, which is what
         // makes `has` reading the header alone sound for files this store wrote.
-        try data.write(to: target, options: .atomic)
+        try data.write(to: target, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
     /// Every player's joints from one analysis, in the version 4 format.
@@ -146,12 +154,12 @@ struct SkeletonStore {
             tracks: withPoses.map { SidePoses(side: $0.side, poses: $0.poses) },
             fps: fps, videoWidth: videoWidth, videoHeight: videoHeight, marks: marks
         )
-        let directory = try AnalysisFiles.directory(source.skeletonDir)
+        let directory = try AnalysisFiles.directory(source.skeletonDir, root: root)
         let target = directory.appendingPathComponent("\(entryId).skel")
         guard AnalysisFiles.isStrictlyInside(target, base: directory) else {
             throw AnalysisFiles.Failure.invalidEntryId(entryId)
         }
-        try data.write(to: target, options: .atomic)
+        try data.write(to: target, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
     /// The version 4 bytes for `tracks`, none of them empty.
@@ -416,7 +424,7 @@ struct SkeletonStore {
     }
 
     private func fileFor(_ entryId: String, _ source: TrackSource = .local) -> URL? {
-        AnalysisFiles.validatedFile(in: source.skeletonDir, entryId: entryId, suffix: ".skel")
+        AnalysisFiles.validatedFile(in: source.skeletonDir, entryId: entryId, suffix: ".skel", root: root)
     }
 }
 

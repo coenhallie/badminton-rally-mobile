@@ -281,8 +281,7 @@ final class ScoringModel {
         lastNotice = nil
     }
 
-    /// The score editor's save. The tag row follows to the last rally, as it
-    /// does after a tap, so a rally just added can be tagged straight away.
+    /// A correction has no individual rally to tag. The row can still log moments.
     func editScore(home: Int, away: Int, nextServer: Side?) {
         commitMomentDraft()
         guard scorer.editScore(home: Int32(home), away: Int32(away), nextServer: nextServer) else { return }
@@ -313,12 +312,13 @@ final class ScoringModel {
     }
 
     private var lastOrdinal: Int? {
-        let count = match?.points.count ?? 0
-        return count > 0 ? count - 1 : nil
+        guard let point = match?.points.last, point.correctionId == nil else { return nil }
+        return Int(point.ordinal)
     }
 
     private func point(at ordinal: Int) -> ScoredPoint? {
-        guard let points = match?.points, ordinal >= 0, ordinal < points.count else { return nil }
+        guard let points = match?.points, ordinal >= 0, ordinal < points.count,
+              points[ordinal].correctionId == nil else { return nil }
         return points[ordinal]
     }
 
@@ -331,7 +331,7 @@ final class ScoringModel {
         match = found?.state()
         // A row still pointing at a rally that undo took back would put the next
         // label on a point that no longer exists.
-        if let ordinal = pendingTagOrdinal, ordinal >= (match?.points.count ?? 0) {
+        if let ordinal = pendingTagOrdinal, point(at: ordinal) == nil {
             pendingTagOrdinal = nil
         }
     }

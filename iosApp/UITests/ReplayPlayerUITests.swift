@@ -5,11 +5,57 @@ import XCTest
 /// floating label window.
 ///
 /// Drives the local video player, which needs no network and shares every piece
-/// under test with the rally replay page (`ShuttlPlayer`).
+/// under test with the rally replay page (`VolleyaPlayer`).
 final class ReplayPlayerUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+    }
+
+    func testPlaybackTargetsAtDefaultAndLargestTextSizes() throws {
+        let app = XCUIApplication()
+        for size in ["L", "AccessibilityXXXL"] {
+            app.launchArguments = ["-VolleyaCourtside", size == "L" ? "NO" : "YES",
+                                   "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size]
+            app.launch()
+            let matches = app.buttons["All matches"].firstMatch
+            guard matches.waitForExistence(timeout: 10) else { throw XCTSkip("Needs a signed-in coach") }
+            matches.tap()
+            // A local, unanalyzed recording opens straight into the video player.
+            let local = NSPredicate(format: "label ENDSWITH %@", "On this phone. Not analyzed.")
+            let video = app.buttons.matching(local).firstMatch
+            guard video.waitForExistence(timeout: 5) else { throw XCTSkip("Needs a local video") }
+            video.tap()
+            let settings = app.buttons["Playback settings"].firstMatch
+            XCTAssertTrue(settings.waitForExistence(timeout: 5))
+            for prefix in ["Skip back ", "Skip forward ", "Speed "] {
+                let button = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+                checkTarget(button)
+            }
+            settings.tap()
+            for title in ["Done", "0.25×", "0.5×", "1×", "1.5×", "2×", "1s", "2s", "5s", "10s", "15s", "30s"] {
+                checkTarget(app.buttons[title].firstMatch)
+            }
+            app.buttons["Done"].firstMatch.tap()
+            XCTAssertTrue(settings.isHittable)
+            if size == "AccessibilityXXXL" {
+                app.buttons["Fullscreen"].firstMatch.tap()
+                let exit = app.buttons["Exit fullscreen"].firstMatch
+                XCTAssertTrue(exit.waitForExistence(timeout: 5))
+                let clock = app.staticTexts.matching(identifier: "playback.timecode").firstMatch
+                XCTAssertTrue(clock.waitForExistence(timeout: 5))
+                XCTAssertEqual(clock.frame.midY, exit.frame.midY, accuracy: 2)
+                XCTAssertLessThan(clock.frame.maxX, exit.frame.minX)
+                exit.tap()
+                XCTAssertTrue(app.buttons["Fullscreen"].firstMatch.waitForExistence(timeout: 5))
+            }
+        }
+    }
+
+    private func checkTarget(_ button: XCUIElement) {
+        XCTAssertTrue(button.exists)
+        XCTAssertGreaterThanOrEqual(button.frame.width, 44, button.label)
+        XCTAssertGreaterThanOrEqual(button.frame.height, 44, button.label)
     }
 
     func testTaggingFromTheRowAndFromTheFullscreenWindow() throws {

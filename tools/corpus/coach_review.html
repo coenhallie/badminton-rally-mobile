@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' blob: file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Volleya · Singles review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#091415;color:#f3faf8;font:15px/1.45 system-ui,sans-serif;--muted:#acbfba;--line:#2c4744;--green:#69f3ae}
+header,main{max-width:1500px;margin:auto;padding:18px 3vw}
+header,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid var(--line)}
+strong{font:bold italic 27px system-ui;letter-spacing:-1.5px}strong span,time{color:var(--green)}
+main{display:grid;grid-template-columns:1.65fr 1fr;gap:24px;align-items:start}
+section,aside{min-width:0}section{position:sticky;top:14px}aside{background:#112323;border:1px solid var(--line);border-radius:18px;padding:20px}
+video{display:block;width:100%;aspect-ratio:16/9;background:#040909;border-radius:14px;margin:14px 0}
+h2{font-size:21px;margin:0 0 10px}h3{font-size:16px;margin:18px 0 8px}
+button,input,select,.file{color:inherit;background:#182f30;border-radius:8px;border:1px solid #385551;font:inherit;min-width:0;padding:9px}
+button,.file{font-weight:600;cursor:pointer}button:hover,.file:hover{border-color:var(--green)}
+button:disabled{opacity:.47;cursor:default}.accent{color:#07241a;background:var(--green);border-color:transparent}
+.end{margin-left:auto}time{font:600 22px ui-monospace,monospace}label{font-size:13px;color:var(--muted)}
+label input,label select{display:block;color:white;width:100%;margin:4px 0}p,small{color:var(--muted);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
+.grid button{font-size:14px;padding:7px;width:100%;text-align:left}
+#message{color:#ffda84;font-size:14px;margin:10px 0}summary{cursor:pointer;margin:13px 0;color:var(--green)}
+#list{max-height:170px;overflow:auto}#list button{width:100%;text-align:left;margin-bottom:5px}
+#picker{max-width:215px;font-size:13px}#speed{width:80px}#identity input:not([type=file]){width:135px}#times button{border-radius:8px 8px 0 0;color:var(--green)}#times input{border-radius:0 0 8px 8px;background:#0d1d1e}#times button::before{content:"＋ ";color:#6bc59d}
+@media(max-width:920px){main{grid-template-columns:1fr}section{position:static}header,main{padding:15px}aside{padding:15px}}
+</style>
+<header><strong>Volleya<span>.</span></strong> Singles review <small class="end">Offline · Independent coach labels</small>
+<button id="export" disabled>Export CSV</button></header>
+<main><section>
+<div class="row" id="identity"><label>Match ID<input id="match" value="arena" maxlength="40"></label>
+<label>Coach ID<input id="coach" placeholder="e.g. coach-a" maxlength="40"></label>
+<label class="end">Open another recording<input type="file" id="picker" accept="video/*"></label></div>
+<video id="video" src="arena.mp4" playsinline muted controls preload="auto"></video>
+<div class="row"><time id="clock">0.000 s</time>
+<button id="back">−0.05 s</button><button id="next">+0.05 s</button>
+<select aria-label="Playback speed" id="speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>1.5</option></select>×
+<button id="play" class="end">Play</button></div>
+<p id="hint">Watch the full recording. Use the player controls to seek, then capture the times on the right. Export your work before closing.</p>
+<h3 id="count">Saved rallies · 0</h3><div id="list"></div>
+</section>
+<aside><h2 id="title">Mark a rally</h2>
+<small>Pause on the serve and on the first frame where the shuttle is dead. Only complete points go in this file.</small>
+<form id="event">
+<h3>1 &nbsp; Capture timing</h3><div id="times" class="grid"></div>
+<h3>2 &nbsp; Read the ending</h3><div id="result" class="grid"></div>
+<p>Keep P1 and P2 consistent across end changes. Only confirmed net or out errors with a known player can be marked forced or unforced.</p>
+<details><summary>Stroke, court position and evidence</summary>
+<small>Use the actor’s perspective facing the net. Separate foot position from the shuttle contact. Leave uncertain fields unknown.</small>
+<div class="grid" id="extra"></div>
+<label>What was visible?<input name="observation" maxlength="280"></label>
+<label>Possible contributing factor<input name="cause_hypothesis" maxlength="280"></label>
+<label>Reason for uncertainty<input name="review_reason" maxlength="280"></label>
+</details>
+<div id="message" role="status"></div>
+<div class="row"><button class="accent" type="submit" id="save">Save rally</button>
+<button type="button" id="clearRally">Clear</button>
+<button type="button" class="end" id="remove" hidden>Delete</button></div>
+</form></aside>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), video=$('video'), form=$('event'), rows=[];
+const fields='match_id,event_id,reviewer,start_s,last_contact_s,attempt_s,dead_s,winner,actor,hand,base_depth,base_side,contact_depth,contact_side,stroke,around_head,outcome,pressure,evidence_s,observation,cause_hypothesis,review_reason'.split(',');
+let editing=null, url='', dirty=false, pending=false;
+function say(s){$('message').textContent=s}
+function capture(key,label){
+ const box=document.createElement('div'), set=document.createElement('button'), input=document.createElement('input');
+ set.textContent=label;set.type='button';set.id='mark-'+key;
+ input.name=key;input.type='number';input.step='0.001';input.min=0;input.placeholder='Seconds';input.style.width='100%';input.setAttribute('aria-label',label);
+ set.onclick=()=>{if(!Number.isFinite(video.duration))return say('Load the video first.');
+ video.pause();input.value=video.currentTime.toFixed(3);pending=true;say('')};
+ box.append(set,input);$('times').append(box)
+}
+for(const [key,name] of Object.entries({start_s:'Serve *',dead_s:'Shuttle dead *',last_contact_s:'Last contact',attempt_s:'Last attempt',evidence_s:'Evidence'}))capture(key,name);
+function menu(parent,key,label,choices){
+ const box=document.createElement('label'), select=document.createElement('select');
+ box.textContent=label;select.name=key;
+ for(const item of choices.split(' '))select.add(new Option(item==='na'?'N/A':item.toUpperCase().replaceAll('_',' '),item));
+ box.append(select);$(parent).append(box)
+}
+menu('result','actor','Responsible player','unknown p1 p2');
+menu('result','winner','Winner','unknown p1 p2');
+menu('result','outcome','Outcome','unknown net long wide out clean_winner missed_attempt service_fault other_fault let');
+menu('result','pressure','Pressure','unclear forced unforced na');
+menu('extra','stroke','Stroke','unknown forehand backhand na');
+menu('extra','hand','Racket hand','unknown left right');
+menu('extra','around_head','Around the head','unknown yes no');
+for(const where of ['base','contact']){
+ menu('extra',where+'_depth',where==='base'?'Foot depth':'Contact depth','unknown forecourt midcourt rear');
+ menu('extra',where+'_side',where==='base'?'Foot side':'Contact side','unknown left centre right');
+}
+video.addEventListener('error',()=>{$('hint').textContent='Choose a local video above. The included arena.mp4 should be beside this page.'});
+video.onloadedmetadata=()=>{$('hint').textContent='Watch all rallies independently. Mark a time by clicking its label. Export your saved work before closing.'};
+$('picker').onchange=()=>{
+ const file=$('picker').files[0];if(!file)return;
+ if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(file);video.src=url;video.playbackRate=Number($('speed').value);
+ $('match').value='';clearForm()
+};
+$('speed').onchange=()=>video.playbackRate=Number($('speed').value);
+video.onplay=()=>$('play').textContent='Pause';video.onpause=()=>$('play').textContent='Play';
+$('play').onclick=()=>video.paused?video.play().catch(()=>say('Choose a playable video first.')):video.pause();
+video.ontimeupdate=()=>$('clock').textContent=video.currentTime.toFixed(3)+' s';
+for(const [id,d] of [['back',-.05],['next',.05]])$(id).onclick=()=>{
+ video.pause();if(video.duration)video.currentTime=Math.max(0,Math.min(video.duration,video.currentTime+d))
+};
+function clearForm(){
+ form.reset();editing=null;pending=false;$('title').textContent='Mark a rally';$('save').textContent='Save rally';$('remove').hidden=true;say('')
+}
+function refresh(){
+ rows.sort((a,b)=>a.start_s-b.start_s);
+ $('list').replaceChildren();$('count').textContent='Saved rallies · '+rows.length;
+ $('export').disabled=!rows.length;
+ for(const id of ['match','coach','picker'])$(id).disabled=!!rows.length;
+ rows.forEach((r,i)=>{
+ const button=document.createElement('button');
+ button.textContent='#'+(i+1)+'    '+r.start_s+' – '+r.dead_s+' s   ·   '+r.outcome.replaceAll('_',' ')+'   ·   '+r.pressure;
+ button.onclick=()=>{
+ if(pending&&!confirm('Discard unsaved changes to this rally?'))return;
+ clearForm();editing=r;video.pause();video.currentTime=Number(r.start_s);
+ for(const key of fields)if(form.elements.namedItem(key))form.elements.namedItem(key).value=r[key];
+ $('remove').hidden=false;$('title').textContent='Edit rally '+(i+1);$('save').textContent='Update rally'
+ };$('list').append(button)
+ })
+}
+form.oninput=()=>{pending=true};
+$('clearRally').onclick=clearForm;
+$('remove').onclick=()=>{if(editing&&confirm('Delete this rally?')){rows.splice(rows.indexOf(editing),1);dirty=true;clearForm();refresh()}};
+form.onsubmit=e=>{
+ e.preventDefault();const r=Object.fromEntries(new FormData(form));
+ r.match_id=$('match').value.trim();r.reviewer=$('coach').value.trim();
+ if(![r.match_id,r.reviewer].every(s=>/^[a-z0-9][a-z0-9_-]*$/i.test(s)))return say('Enter a match and coach ID using letters, digits, underscores or hyphens.');
+ const a=Number(r.start_s), b=Number(r.dead_s);
+ if(!Number.isFinite(video.duration)||!r.start_s||!r.dead_s||!Number.isFinite(a)||!Number.isFinite(b)||a<0||a>=b||b>video.duration+.001)return say('Set a serve and a later ending inside this recording.');
+ for(const key of ['attempt_s','last_contact_s','evidence_s'])if(r[key]){const v=Number(r[key]);if(!Number.isFinite(v)||v<a||v>b)return say('Keep all timestamps within the rally.')}
+ if(rows.some(x=>x!==editing&&a<Number(x.dead_s)&&b>Number(x.start_s)))return say('This overlaps a saved rally. Select it to edit the timing.');
+ if(['forced','unforced'].includes(r.pressure)&&(!['net','out','wide','long'].includes(r.outcome)||r.actor==='unknown'))return say('Confirm a net or out error and its actor, or choose unclear.');
+ if(r.outcome==='missed_attempt'&&!['unknown','na'].includes(r.stroke))return say('Use N/A for a missed attempt with no contact.');
+ if(editing)rows[rows.indexOf(editing)]=r;else rows.push(r);
+ dirty=true;clearForm();refresh();video.pause();video.currentTime=b;say('Saved in this tab. Export CSV to keep your labels.')
+};
+function quote(value){
+ let s=String(value??'');if(/^(?:[ ]*[\t\r]|\s*[=+@|-])/.test(s))s="'"+s;
+ return '"'+s.replaceAll('"','""')+'"'
+}
+$('export').onclick=()=>{
+ if(pending)return say('Save or clear the current rally before exporting.');
+ const lines=rows.map((r,i)=>fields.map(k=>quote(k==='event_id'?i+1:r[k])).join(','));
+ const href=URL.createObjectURL(new Blob([[fields.join(','),...lines].join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');a.href=href;a.download=rows[0].match_id+'-'+rows[0].reviewer+'.csv';a.click();
+ setTimeout(()=>URL.revokeObjectURL(href),30000);dirty=false;say('Check the CSV in Downloads before closing.')
+};
+window.addEventListener('beforeunload',e=>{if(dirty||pending){e.preventDefault();e.returnValue=''}});
+</script></html>

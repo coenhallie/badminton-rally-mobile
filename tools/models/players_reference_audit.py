@@ -34,7 +34,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-CORPUS = Path.home() / "shuttl-corpus"
+CORPUS = Path.home() / "volleya-corpus"
 RIGHT_M = 1.0
 PATH_WINDOW = 5
 CONTROLS = 8

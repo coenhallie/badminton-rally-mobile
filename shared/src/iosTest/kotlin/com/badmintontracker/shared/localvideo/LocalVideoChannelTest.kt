@@ -1,5 +1,6 @@
 package com.badmintontracker.shared.localvideo
 
+import io.ktor.utils.io.cancel
 import io.ktor.utils.io.readRemaining
 import io.ktor.utils.io.core.readBytes
 import kotlinx.coroutines.test.runTest
@@ -57,5 +58,14 @@ class LocalVideoChannelTest {
             }
             assertTrue(e.message!!.contains("non-negative"))
         }
+    }
+
+    @Test
+    fun early_channel_cancellation_stops_streaming_cleanly() = runTest {
+        val bytes = ByteArray(512_000) { (it % 251).toByte() }
+        val path = writeTempFile(bytes)
+        val channel = openLocalVideoChannel(path, offset = 0, scope = backgroundScope)
+        channel.cancel(IllegalStateException("aborted"))
+        assertTrue(channel.isClosedForRead)
     }
 }

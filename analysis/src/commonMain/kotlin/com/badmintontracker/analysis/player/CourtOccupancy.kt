@@ -3,9 +3,7 @@ package com.badmintontracker.analysis.player
 import com.badmintontracker.analysis.geometry.Court
 import com.badmintontracker.analysis.geometry.Point
 import kotlin.math.exp
-import kotlin.math.floor
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -29,52 +27,46 @@ class CourtOccupancy(
     val cellSizeM: Double = DEFAULT_CELL_SIZE_M,
     val marginM: Double = NearPlayerSelector.OUT_OF_COURT_MARGIN_M,
 ) {
-    val columns: Int = ((Court.WIDTH_DOUBLES + 2 * marginM) / cellSizeM).roundToInt()
-    val rows: Int = ((Court.LENGTH + 2 * marginM) / cellSizeM).roundToInt()
+    val columns: Int
+    val rows: Int
+    private val cells: DoubleArray
 
-    private val cells = DoubleArray(columns * rows)
+    init {
+        require(cellSizeM.isFinite() && cellSizeM >= MIN_CELL_SIZE_M) {
+            "cellSizeM must be finite and >= $MIN_CELL_SIZE_M: $cellSizeM"
+        }
+        require(marginM.isFinite() && marginM >= 0.0) {
+            "marginM must be finite and >= 0: $marginM"
+        }
+        val cols = ((Court.WIDTH_DOUBLES + 2 * marginM) / cellSizeM).roundToInt()
+        val rws = ((Court.LENGTH + 2 * marginM) / cellSizeM).roundToInt()
+        require(cols > 0 && rws > 0 && cols.toLong() * rws.toLong() <= MAX_CELLS) {
+            "invalid occupancy grid dimensions: ${cols}x$rws"
+        }
+        columns = cols
+        rows = rws
+        cells = DoubleArray(columns * rows)
+    }
+
     private var total = 0.0
 
     /** Seconds accumulated, before any smoothing. */
     val totalSeconds: Double get() = total
 
     fun add(position: Point, seconds: Double) {
-        if (seconds <= 0.0) return
-        // floor, not toInt: toInt truncates toward zero, which files a position
-        // up to a cell's width below the grid under index 0 instead of dropping it.
-        val col = floor((position.x + marginM) / cellSizeM).toInt()
-        val row = floor((position.y + marginM) / cellSizeM).toInt()
-        if (col !in 0 until columns || row !in 0 until rows) return
+        if (!seconds.isFinite() || seconds <= 0 || !position.inGrid(marginM)) return
+        // The bitmap spans the exact court extents. Rounding the number of
+        // pixels must not discard a valid position in the outermost strip.
+        val col = ((position.x + marginM) * columns / (Court.WIDTH_DOUBLES + 2*marginM)).toInt().coerceIn(0, columns - 1)
+        val row = ((position.y + marginM) * rows / (Court.LENGTH + 2*marginM)).toInt().coerceIn(0, rows - 1)
         cells[row * columns + col] += seconds
         total += seconds
     }
 
-    /**
-     * Credits every sample with the time to the next one, capped.
-     *
-     * With [within], only samples inside a rally are credited, and a rally's
-     * last sample no further than the rally's last frame: the gap after it is
-     * the walk to the next point, which is exactly what a rallies-only map
-     * leaves out. Null is the whole match.
-     */
+    /** Compatibility entry point for tracks without source timestamps. */
     fun addAll(samples: List<PlayerSample>, fps: Double, within: RallyFrames? = null) {
-        if (fps <= 0.0) return
-        // Each sample covers the gap to the next one, capped. Up to the cap,
-        // this is what makes the map independent of sampling rate: a player
-        // seen every sixth frame gets the same seconds as one seen every
-        // frame. Past the cap the player was lost, not standing still, and
-        // crediting a long absence to the last known position paints a bright
-        // spot exactly where the tracking failed - between rallies, at the
-        // shuttle tube, off the edge of the frame. The last sample gets one
-        // frame, which is all that is known about it.
-        val maxFrames = max(1.0, MAX_GAP_S * fps)
-        samples.forEachIndexed { i, sample ->
-            val rallyEnd = if (within == null) null else within.endOf(sample.frame) ?: return@forEachIndexed
-            val next = samples.getOrNull(i + 1)
-            var frames = if (next == null) 1.0 else min(maxFrames, max(1, next.frame - sample.frame).toDouble())
-            if (rallyEnd != null) frames = min(frames, (rallyEnd - sample.frame + 1).toDouble())
-            add(sample.courtPosition, frames / fps)
-        }
+        if (fps <= 0 || !fps.isFinite()) return
+        dwell(samples.orderedUnique(), CourtClock(fps), within, true) { p, seconds, _ -> add(p, seconds) }
     }
 
     /** Raw seconds per cell, row-major from the far baseline. */
@@ -89,22 +81,34 @@ class CourtOccupancy(
      * three sigma.
      */
     fun smoothed(sigmaM: Double = DEFAULT_SIGMA_M): List<List<Double>> {
-        if (sigmaM <= 0.0) return grid()
+        if (!sigmaM.isFinite() || sigmaM <= 0.0 || total == 0.0) return grid()
         val sigma = sigmaM / cellSizeM
-        val radius = max(1, (3 * sigma).roundToInt())
+        if (!sigma.isFinite()) return grid()
+        val maxRadius = max(columns, rows) * 2
+        val radius = max(1, (3 * sigma).coerceAtMost(maxRadius.toDouble()).roundToInt())
         val kernel = DoubleArray(2 * radius + 1) { i ->
             val d = (i - radius).toDouble()
             exp(-(d * d) / (2 * sigma * sigma))
         }
         val sum = kernel.sum()
+        if (!sum.isFinite() || !(sum > 0.0)) return grid()
         for (i in kernel.indices) kernel[i] /= sum
 
+        // Reflect about each cell boundary. Clamping repeats a corner
+        // observation many times and underweights its neighbours. Reflection
+        // preserves both total time and a uniform field, even on a tiny grid.
+        fun reflected(size: Int) = IntArray(size + 2 * radius) { i ->
+            val j = (i - radius).mod(2 * size)
+            if (j < size) j else 2 * size - 1 - j
+        }
+        val horizontalIndex = reflected(columns)
+        val verticalIndex = reflected(rows)
         val horizontal = DoubleArray(cells.size)
         for (r in 0 until rows) {
             for (c in 0 until columns) {
                 var acc = 0.0
                 for (k in kernel.indices) {
-                    val cc = min(columns - 1, max(0, c + k - radius))
+                    val cc = horizontalIndex[c + k]
                     acc += cells[r * columns + cc] * kernel[k]
                 }
                 horizontal[r * columns + c] = acc
@@ -115,7 +119,7 @@ class CourtOccupancy(
             for (c in 0 until columns) {
                 var acc = 0.0
                 for (k in kernel.indices) {
-                    val rr = min(rows - 1, max(0, r + k - radius))
+                    val rr = verticalIndex[r + k]
                     acc += horizontal[rr * columns + c] * kernel[k]
                 }
                 out[r * columns + c] = acc
@@ -131,16 +135,13 @@ class CourtOccupancy(
          */
         const val DEFAULT_CELL_SIZE_M = 0.25
 
+        private const val MIN_CELL_SIZE_M = 0.05
+        private const val MAX_CELLS = 1_000_000L
+
         /** Roughly a stride, which is the scale a coach reads a heatmap at. */
         const val DEFAULT_SIGMA_M = 0.5
 
-        /**
-         * The longest gap a sample may be credited with, in seconds.
-         *
-         * Long enough that sampling at a few frames a second still yields the
-         * same map as every frame; short enough that a player who leaves the
-         * near court for ten seconds banks half a second there, not ten.
-         */
+        /** Maximum gap for legacy movement runs. Dwell estimates use a stricter bound. */
         const val MAX_GAP_S = 0.5
     }
 }

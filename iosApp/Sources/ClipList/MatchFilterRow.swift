@@ -14,90 +14,97 @@ struct MatchFilterRow: View {
     let onSort: (MatchListSort) -> Void
     let onLegend: () -> Void
 
-    /// The chips' frame in their own scroll view, and that view's width: what
-    /// decides which edges have more chips past them to fade toward.
-    @State private var chipsFrame: CGRect = .zero
-    @State private var viewportWidth: CGFloat = 0
-
+    // Keep full words visible even when an individual filter is wider than
+    // the available space beside the sort. "Not analyzed" must keep its "Not".
     var body: some View {
-        HStack(spacing: 0) {
-            if showChips {
-                // One line at the screen's width; at a large text size it
-                // scrolls rather than wrapping into a second row of chips.
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        pill(MatchListCopy.shared.FILTER_ALL, .all)
-                        pill(MatchListCopy.shared.FILTER_ON_THIS_PHONE, .onThisPhone)
-                        pill(MatchListCopy.shared.FILTER_NOT_ANALYZED, .notAnalyzed)
+        if showChips {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    chips.fixedSize()
+                    Spacer(minLength: 0)
+                    sortMenu.fixedSize()
+                    legend
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    ViewThatFits(in: .horizontal) {
+                        chips.fixedSize()
+                        filterMenu
                     }
-                    // One named group, not three unlabelled buttons: without
-                    // this VoiceOver reads "All, button. On this phone,
-                    // button. Not analyzed, button." with nothing to say the
-                    // three of them are one control choosing one filter.
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel(MatchListCopy.shared.FILTER_GROUP)
-                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(Self.chipsSpace)) }) {
-                        chipsFrame = $0
+                    HStack(spacing: 4) {
+                        sortMenu
+                        Spacer(minLength: 0)
+                        legend
                     }
                 }
-                .coordinateSpace(.named(Self.chipsSpace))
-                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { viewportWidth = $0 }
-                .mask { fadeMask }
-                // Outside the chips' scroll, so however far they scroll, and
-                // at any text size, the order stays in sight and nothing
-                // slides under it.
-                sortMenu
-            } else {
+            }
+        } else {
+            legend.frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    private var filters: [(String, MatchListFilter)] {
+        [
+            (MatchListCopy.shared.FILTER_ALL, .all),
+            (MatchListCopy.shared.FILTER_ON_THIS_PHONE, .onThisPhone),
+            (MatchListCopy.shared.FILTER_NOT_ANALYZED, .notAnalyzed),
+        ]
+    }
+
+    private var chips: some View {
+        HStack(spacing: 6) {
+            ForEach(filters, id: \.1) { title, filter in
+                pill(title, filter)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(MatchListCopy.shared.FILTER_GROUP)
+    }
+
+    private var filterMenu: some View {
+        let name = filters.first { $0.1 == selected }?.0 ?? MatchListCopy.shared.FILTER_ALL
+        return Menu {
+            Picker(MatchListCopy.shared.FILTER_GROUP, selection: Binding(get: { selected }, set: onSelect)) {
+                ForEach(filters, id: \.1) { title, filter in
+                    Text(title).tag(filter)
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .volleyaFixedType(VolleyaType.titleLarge)
+                Text(name)
+                    .volleyaType(VolleyaType.filterLabel)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
+                Image(systemName: "chevron.down").volleyaFixedType(VolleyaType.labelMedium)
             }
-            Button(action: onLegend) {
-                Image(systemName: "info.circle")
-                    .foregroundStyle(Shuttl.textSecondary)
-                    // Centred in its 44pt box, with the row's trailing inset
-                    // backing the box's own 12pt out (see `trailingInset`), so
-                    // the glyph ends where the row menus' glyphs below it end.
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(MatchListCopy.shared.LEGEND_BUTTON)
+            .foregroundStyle(Volleya.text)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .frame(minHeight: VolleyaTarget.minimum)
+            .background(Volleya.bgSecondary, in: RoundedRectangle(cornerRadius: VolleyaRadius.medium))
+            .contentShape(Rectangle())
         }
+        .accessibilityLabel(MatchListCopy.shared.FILTER_GROUP)
+        .accessibilityValue(name)
     }
 
-    private static let chipsSpace = "matchFilterChips"
-
-    /// Fades the chips out toward an edge they continue past, and only then.
-    /// A chip cut off square at the sort's edge reads as one run of text with
-    /// the sort's name; faded, it reads as more to scroll to. The fade is
-    /// fully clear for its last `chipFadeGap`, so even the faintest letters
-    /// keep a gap from the sort's name. Half a point of slack either way, so
-    /// a row that fits exactly draws no fade.
-    private var fadeMask: some View {
-        let fadesLeading = chipsFrame.minX < -0.5
-        let fadesTrailing = chipsFrame.maxX > viewportWidth + 0.5
-        return HStack(spacing: 0) {
-            (fadesLeading ? Color.clear : Color.black).frame(width: Self.chipFadeGap)
-            LinearGradient(colors: [fadesLeading ? .clear : .black, .black], startPoint: .leading, endPoint: .trailing)
-                .frame(width: Self.chipFade - Self.chipFadeGap)
-            Rectangle()
-            LinearGradient(colors: [.black, fadesTrailing ? .clear : .black], startPoint: .leading, endPoint: .trailing)
-                .frame(width: Self.chipFade - Self.chipFadeGap)
-            (fadesTrailing ? Color.clear : Color.black).frame(width: Self.chipFadeGap)
+    private var legend: some View {
+        Button(action: onLegend) {
+            Image(systemName: "info.circle")
+                .volleyaFixedType(VolleyaType.titleLarge)
+                .foregroundStyle(Volleya.textSecondary)
+                .frame(width: VolleyaTarget.minimum, height: VolleyaTarget.minimum)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(MatchListCopy.shared.LEGEND_BUTTON)
     }
-
-    private static let chipFade: CGFloat = 24
-    private static let chipFadeGap: CGFloat = 6
 
     /// The list's order, as its name and a chevron, opening the four orders.
     /// Plain text rather than a fourth pill: the pills are one choice of what
     /// to show, and an outlined "Newest" among them read as another filter.
     ///
-    /// As wide as its widest name at any choice, so picking an order never
-    /// moves where the chips' scroll ends; the name sits at the trailing end,
-    /// by the info button. The hit area is the row's full 44pt, as the pills'
-    /// is.
+    /// Reserve the widest name so changing order cannot change the layout.
     private var sortMenu: some View {
         Menu {
             Picker(MatchListCopy.shared.SORT, selection: Binding(get: { sort }, set: onSort)) {
@@ -126,13 +133,13 @@ struct MatchFilterRow: View {
     private func sortLabel(_ option: MatchListSort) -> some View {
         HStack(spacing: 3) {
             Text(MatchListCopy.shared.sortLabel(sort: option))
-                .shuttlType(ShuttlType.bodySmall)
-                .lineLimit(1)
+                .volleyaType(VolleyaType.filterLabel)
+                .fixedSize(horizontal: false, vertical: true)
             Image(systemName: "chevron.down")
-                .shuttlType(ShuttlType.labelSmall)
+                .volleyaFixedType(VolleyaType.labelSmall)
                 .imageScale(.small)
         }
-        .foregroundStyle(Shuttl.textSecondary)
+        .foregroundStyle(Volleya.textSecondary)
     }
 
     private static let sortPaddingLeading: CGFloat = 4
@@ -146,28 +153,20 @@ struct MatchFilterRow: View {
     /// around it is the row's full 44pt, taken by a clear frame outside the
     /// drawn shape.
     ///
-    /// bodySmall with 9pt sides, sized to fit beside the sort at rest on a
-    /// 402pt iPhone (a 17 Pro), measured in the running app: the row between
-    /// its insets is 350pt, the info button takes 44 and the sort, at its
-    /// widest name, 77, which leaves 229. With 10pt sides the three pills and
-    /// their gaps came to 229.7, so "Not analyzed" sat faded under the sort's
-    /// edge; with 9 they are 223.7, and the sort's 4pt leading padding keeps
-    /// its name clear of the last pill. Narrower phones and larger text sizes
-    /// scroll, and the fade says so.
     private func pill(_ text: String, _ filter: MatchListFilter) -> some View {
         let isSelected = selected == filter
         return Button { onSelect(filter) } label: {
             Text(text)
-                .shuttlType(ShuttlType.bodySmall)
-                .foregroundStyle(isSelected ? Shuttl.bg : Shuttl.textSecondary)
+                .volleyaType(VolleyaType.filterLabel)
+                .foregroundStyle(isSelected ? Volleya.bg : Volleya.textSecondary)
                 .lineLimit(1)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 7)
                 .background {
                     if isSelected {
-                        Capsule().fill(Shuttl.text)
+                        Capsule().fill(Courtside.enabled ? Courtside.accent : Volleya.text)
                     } else {
-                        Capsule().strokeBorder(Shuttl.borderSecondary, lineWidth: 1)
+                        Capsule().strokeBorder(Volleya.borderSecondary, lineWidth: 1)
                     }
                 }
                 .frame(minHeight: 44)
@@ -229,8 +228,8 @@ struct MatchLegendSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text(MatchListCopy.shared.LEGEND_TITLE)
-                    .shuttlType(ShuttlType.titleLarge)
-                    .foregroundStyle(Shuttl.text)
+                    .volleyaType(VolleyaType.titleLarge)
+                    .foregroundStyle(Volleya.text)
                 ForEach(Array(legend.enumerated()), id: \.offset) { _, pair in
                     let label = pair.first as? String ?? ""
                     let detail = pair.second as? String ?? ""
@@ -261,18 +260,18 @@ struct MatchLegendSheet: View {
                         .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(label)
-                                .shuttlType(ShuttlType.bodyLarge)
-                                .foregroundStyle(Shuttl.text)
+                                .volleyaType(VolleyaType.bodyLarge)
+                                .foregroundStyle(Volleya.text)
                             Text(detail)
-                                .shuttlType(ShuttlType.bodySmall)
-                                .foregroundStyle(Shuttl.textSecondary)
+                                .volleyaType(VolleyaType.bodySmall)
+                                .foregroundStyle(Volleya.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .accessibilityElement(children: .combine)
                 }
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, VolleyaGutter.page)
             .padding(.top, 24)
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -292,6 +291,6 @@ struct MatchLegendSheet: View {
         // One step above the raised cards it explains: this sheet is a
         // surface the app draws itself, unlike the row `Menu` above, which is
         // a system material SwiftUI gives no background to override.
-        .presentationBackground(Shuttl.bgRaised)
+        .presentationBackground(Volleya.bgRaised)
     }
 }

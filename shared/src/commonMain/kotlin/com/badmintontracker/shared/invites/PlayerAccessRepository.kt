@@ -1,5 +1,9 @@
 package com.badmintontracker.shared.invites
 
+import com.badmintontracker.shared.util.SyncLock
+import com.badmintontracker.shared.util.recoverSuspendCatching
+import com.badmintontracker.shared.util.runSuspendCatching
+import com.badmintontracker.shared.util.withLock
 import com.russhwolf.settings.Settings
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
@@ -15,14 +19,9 @@ import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -50,60 +49,50 @@ interface PlayerAccessRepository {
     fun clear()
 }
 
-class PlayerAccessRepositoryImpl internal constructor(
+class PlayerAccessRepositoryImpl(
     private val client: SupabaseClient,
     private val settings: Settings,
-    private val awaitAuthReady: suspend () -> Unit,
 ) : PlayerAccessRepository {
 
-    constructor(client: SupabaseClient, settings: Settings) :
-        this(client, settings, { client.auth.awaitInitialization() })
+    private class Session(val owner: String?)
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val lock = SyncLock()
 
-    private val accessState = MutableStateFlow(loadAccessCache(currentUserId()))
+    private var loadedOwner: String? = currentUserId()
+    private var session = Session(loadedOwner)
+
+    private val accessState = MutableStateFlow(loadAccessCache(loadedOwner))
     override val accessByPlayerId: StateFlow<Map<String, PlayerAccessState>> = accessState.asStateFlow()
 
-    private val initialProfiles: List<LinkedPlayerProfile>? = loadProfilesCache(currentUserId())
+    private val initialProfiles: List<LinkedPlayerProfile>? = loadProfilesCache(loadedOwner)
     private val profilesState = MutableStateFlow(initialProfiles.orEmpty())
     override val linkedProfiles: StateFlow<List<LinkedPlayerProfile>> = profilesState.asStateFlow()
 
     private val loadedState = MutableStateFlow(initialProfiles != null)
     override val linkedProfilesLoaded: StateFlow<Boolean> = loadedState.asStateFlow()
 
-    internal val cacheReconciliation: Job = scope.launch {
-        runCatching {
-            awaitAuthReady()
-            val owner = currentUserId()
-            val cachedAccess = loadAccessCache(owner)
-            if (cachedAccess.isNotEmpty()) accessState.compareAndSet(emptyMap(), cachedAccess)
-            val cachedProfiles = loadProfilesCache(owner)
-            if (cachedProfiles != null) {
-                if (profilesState.compareAndSet(emptyList(), cachedProfiles) ||
-                    (cachedProfiles.isEmpty() && profilesState.value.isEmpty())
-                ) {
-                    loadedState.value = true
-                }
-            }
-        }
-    }
-
     /**
      * Reloads cached access/linked state for the currently signed-in owner, or clears
-     * when signed out. Driven by [com.badmintontracker.shared.RallyApp.sessionCacheCleaner]
+     * in-memory state when signed out. Driven by [com.badmintontracker.shared.RallyApp.sessionCacheCleaner]
      * so there is one owner-transition authority across all repositories.
      */
-    internal fun reloadForCurrentOwner() {
+    internal fun reloadForCurrentOwner() = lock.withLock {
         val owner = currentUserId()
-        if (owner == null) {
-            clear()
-            return
+        if (owner == loadedOwner) return@withLock
+        adoptLocked(owner)
+    }
+
+    internal fun clear(clearDisk: Boolean) = lock.withLock {
+        loadedOwner = null
+        session = Session(null)
+        accessState.value = emptyMap()
+        profilesState.value = emptyList()
+        loadedState.value = false
+        if (clearDisk) {
+            settings.remove(KEY_ACCESS_CACHE)
+            settings.remove(KEY_PROFILES_CACHE)
         }
-        accessState.value = loadAccessCache(owner)
-        val cachedProfiles = loadProfilesCache(owner)
-        profilesState.value = cachedProfiles.orEmpty()
-        loadedState.value = cachedProfiles != null
     }
 
     @Serializable private data class PlayerIdArg(@SerialName("p_player_id") val playerId: String)
@@ -118,9 +107,10 @@ class PlayerAccessRepositoryImpl internal constructor(
     )
     @Serializable private data class ErrorBody(val error: String? = null)
     @Serializable private data class AuthRedeemRow(
-        @SerialName("player_id") val playerId: String,
-        @SerialName("player_name") val playerName: String,
-        @SerialName("coach_email") val coachEmail: String = "",
+        @SerialName("player_id") val playerId: String? = null,
+        @SerialName("player_name") val playerName: String? = null,
+        @SerialName("coach_email") val coachEmail: String? = null,
+        @SerialName("error_code") val errorCode: String? = null,
     )
     @Serializable private data class CachedAccess(
         @SerialName("owner_id") val ownerId: String?,
@@ -131,20 +121,20 @@ class PlayerAccessRepositoryImpl internal constructor(
         val profiles: List<LinkedPlayerProfile>,
     )
 
-    override suspend fun refreshAccessStates(): Result<Unit> = runCatching {
-        val requestOwner = currentUserId() ?: throw IllegalStateException("Not signed in.")
+    override suspend fun refreshAccessStates(): Result<Unit> = runSuspendCatching {
+        val request = beginRequest() ?: throw IllegalStateException("Not signed in.")
         val rows = client.postgrest.rpc("list_player_access_states").decodeList<PlayerAccessState>()
-        publishAccess(rows.associateBy { it.playerId }, requestOwner)
+        publishAccess(request) { rows.associateBy { it.playerId } }
         Unit
-    }.recoverCatching { throw it.toInviteException() }
+    }.recoverSuspendCatching { throw it.toInviteException() }
 
-    override suspend fun createInvite(playerId: String): Result<CreatedInvite> = runCatching {
-        val requestOwner = currentUserId() ?: throw IllegalStateException("Not signed in.")
+    override suspend fun createInvite(playerId: String): Result<CreatedInvite> = runSuspendCatching {
+        val request = beginRequest() ?: throw IllegalStateException("Not signed in.")
         val rows = client.postgrest.rpc("create_player_invite", PlayerIdArg(playerId))
             .decodeList<CreatedInvite>()
         val created = rows.firstOrNull() ?: throw InviteException(InviteErrorKind.UNKNOWN)
-        if (currentUserId() == requestOwner) {
-            val updated = accessState.value + (
+        publishAccess(request) { current ->
+            current + (
                 playerId to PlayerAccessState(
                     playerId = playerId,
                     status = PlayerAccessStatus.PENDING,
@@ -152,42 +142,36 @@ class PlayerAccessRepositoryImpl internal constructor(
                     pendingExpiresAt = created.expiresAt,
                 )
             )
-            publishAccess(updated, requestOwner)
         }
         created
-    }.recoverCatching { throw it.toInviteException() }
+    }.recoverSuspendCatching { throw it.toInviteException() }
 
-    override suspend fun revokeInvite(playerId: String): Result<Unit> = runCatching {
-        val requestOwner = currentUserId() ?: throw IllegalStateException("Not signed in.")
+    override suspend fun revokeInvite(playerId: String): Result<Unit> = runSuspendCatching {
+        val request = beginRequest() ?: throw IllegalStateException("Not signed in.")
         client.postgrest.rpc("revoke_player_invite", PlayerIdArg(playerId))
-        if (currentUserId() == requestOwner) {
-            val updated = accessState.value + (
-                playerId to PlayerAccessState(playerId = playerId, status = PlayerAccessStatus.UNINVITED)
-            )
-            publishAccess(updated, requestOwner)
+        publishAccess(request) { current ->
+            current + (playerId to PlayerAccessState(playerId = playerId, status = PlayerAccessStatus.UNINVITED))
         }
-    }.recoverCatching { throw it.toInviteException() }
+        Unit
+    }.recoverSuspendCatching { throw it.toInviteException() }
 
-    override suspend fun unlinkPlayer(playerId: String): Result<Unit> = runCatching {
-        val requestOwner = currentUserId() ?: throw IllegalStateException("Not signed in.")
+    override suspend fun unlinkPlayer(playerId: String): Result<Unit> = runSuspendCatching {
+        val request = beginRequest() ?: throw IllegalStateException("Not signed in.")
         client.postgrest.rpc("unlink_player_login", PlayerIdArg(playerId))
-        if (currentUserId() == requestOwner) {
-            val updated = accessState.value + (
-                playerId to PlayerAccessState(playerId = playerId, status = PlayerAccessStatus.UNINVITED)
-            )
-            publishAccess(updated, requestOwner)
+        publishAccess(request) { current ->
+            current + (playerId to PlayerAccessState(playerId = playerId, status = PlayerAccessStatus.UNINVITED))
         }
-    }.recoverCatching { throw it.toInviteException() }
+        Unit
+    }.recoverSuspendCatching { throw it.toInviteException() }
 
-    override suspend fun refreshLinkedProfiles(): Result<Unit> = runCatching {
-        val requestOwner = currentUserId() ?: throw IllegalStateException("Not signed in.")
+    override suspend fun refreshLinkedProfiles(): Result<Unit> = runSuspendCatching {
+        val request = beginRequest() ?: throw IllegalStateException("Not signed in.")
         val rows = client.postgrest.rpc("list_my_player_profiles").decodeList<LinkedPlayerProfile>()
-        if (publishProfiles(rows, requestOwner)) {
-            loadedState.value = true
-        }
-    }.recoverCatching { throw it.toInviteException() }
+        publishProfiles(request, rows)
+        Unit
+    }.recoverSuspendCatching { throw it.toInviteException() }
 
-    override suspend fun previewInvite(code: String): Result<InvitePreview> = runCatching {
+    override suspend fun previewInvite(code: String): Result<InvitePreview> = runSuspendCatching {
         val normalized = normalizeInviteCode(code)
             ?: throw InviteException(InviteErrorKind.INVALID_OR_EXPIRED)
         val response = client.functions(
@@ -200,20 +184,20 @@ class PlayerAccessRepositoryImpl internal constructor(
             throw parseEdgeError(bodyText, response.status.value)
         }
         json.decodeFromString(InvitePreview.serializer(), bodyText)
-    }.recoverCatching { throw it.toInviteException() }
+    }.recoverSuspendCatching { throw it.toInviteException() }
 
     override suspend fun redeemInviteNewAccount(
         code: String,
         email: String,
         password: String,
-    ): Result<RedeemedInvite> = runCatching {
+    ): Result<RedeemedInvite> = runSuspendCatching {
         val normalized = normalizeInviteCode(code)
             ?: throw InviteException(InviteErrorKind.INVALID_OR_EXPIRED)
         val trimmedEmail = email.trim().lowercase()
         if (!EMAIL_REGEX.matches(trimmedEmail)) {
             throw InviteException(InviteErrorKind.INVALID_EMAIL)
         }
-        if (password.length < MIN_PASSWORD_LENGTH) {
+        if (password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
             throw InviteException(InviteErrorKind.WEAK_PASSWORD)
         }
         val response = client.functions(
@@ -230,47 +214,87 @@ class PlayerAccessRepositoryImpl internal constructor(
             this.email = trimmedEmail
             this.password = password
         }
-        runCatching { refreshLinkedProfiles() }
+        runSuspendCatching { refreshLinkedProfiles() }
         redeemed
-    }.recoverCatching { throw it.toInviteException() }
+    }.recoverSuspendCatching { throw it.toInviteException() }
 
-    override suspend fun redeemInviteExistingAccount(code: String): Result<RedeemedInvite> = runCatching {
-        val requestOwner = currentUserId() ?: throw IllegalStateException("Not signed in.")
+    override suspend fun redeemInviteExistingAccount(code: String): Result<RedeemedInvite> = runSuspendCatching {
+        val request = beginRequest() ?: throw IllegalStateException("Not signed in.")
         val normalized = normalizeInviteCode(code)
             ?: throw InviteException(InviteErrorKind.INVALID_OR_EXPIRED)
         val rows = client.postgrest.rpc("redeem_player_invite_authenticated", CodeArg(normalized))
             .decodeList<AuthRedeemRow>()
         val row = rows.firstOrNull() ?: throw InviteException(InviteErrorKind.INVALID_OR_EXPIRED)
-        if (currentUserId() == requestOwner) {
-            runCatching { refreshLinkedProfiles() }
+        if (!row.errorCode.isNullOrBlank()) {
+            throw mapErrorCode(row.errorCode, null, row.errorCode)
         }
-        RedeemedInvite(playerId = row.playerId, playerName = row.playerName, coachEmail = row.coachEmail)
-    }.recoverCatching { throw it.toInviteException() }
+        val playerId = row.playerId ?: throw InviteException(InviteErrorKind.INVALID_OR_EXPIRED)
+        val playerName = row.playerName ?: throw InviteException(InviteErrorKind.INVALID_OR_EXPIRED)
+        if (lock.withLock { activeLocked(request) }) {
+            runSuspendCatching { refreshLinkedProfiles() }
+        }
+        RedeemedInvite(
+            playerId = playerId,
+            playerName = playerName,
+            coachEmail = row.coachEmail.orEmpty(),
+        )
+    }.recoverSuspendCatching { throw it.toInviteException() }
 
-    override fun clear() {
-        accessState.value = emptyMap()
-        profilesState.value = emptyList()
-        loadedState.value = false
-    }
+    override fun clear() = clear(clearDisk = true)
 
     private fun jsonHeaders(): Headers = Headers.build {
         append(HttpHeaders.ContentType, ContentType.Application.Json.toString())
     }
 
-    private fun publishAccess(next: Map<String, PlayerAccessState>, expectedOwner: String): Boolean {
-        if (currentUserId() != expectedOwner) return false
-        accessState.value = next
-        val envelope = CachedAccess(expectedOwner, next.values.toList())
-        settings.putString(KEY_ACCESS_CACHE, json.encodeToString(CachedAccess.serializer(), envelope))
-        return true
+    /** Caller must hold [lock]. */
+    private fun adoptLocked(owner: String?) {
+        loadedOwner = owner
+        session = Session(owner)
+        if (owner == null) {
+            accessState.value = emptyMap()
+            profilesState.value = emptyList()
+            loadedState.value = false
+        } else {
+            accessState.value = loadAccessCache(owner)
+            val cachedProfiles = loadProfilesCache(owner)
+            profilesState.value = cachedProfiles.orEmpty()
+            loadedState.value = cachedProfiles != null
+        }
     }
 
-    private fun publishProfiles(next: List<LinkedPlayerProfile>, expectedOwner: String): Boolean {
-        if (currentUserId() != expectedOwner) return false
+    /** Caller must hold [lock]. */
+    private fun activeLocked(request: Session): Boolean =
+        session === request && currentUserId() == request.owner
+
+    private fun beginRequest(): Session? = lock.withLock {
+        val owner = currentUserId()
+        if (owner != loadedOwner) {
+            adoptLocked(owner)
+        }
+        if (owner == null) null else session
+    }
+
+    private fun publishAccess(
+        request: Session,
+        transform: (Map<String, PlayerAccessState>) -> Map<String, PlayerAccessState>,
+    ): Boolean = lock.withLock {
+        if (!activeLocked(request)) return@withLock false
+        val next = transform(accessState.value)
+        accessState.value = next
+        // Never persist live single-use invite codes to plaintext Settings; keep them in memory only.
+        val sanitized = next.values.map { it.copy(pendingCode = null) }
+        val envelope = CachedAccess(request.owner, sanitized)
+        settings.putString(KEY_ACCESS_CACHE, json.encodeToString(CachedAccess.serializer(), envelope))
+        true
+    }
+
+    private fun publishProfiles(request: Session, next: List<LinkedPlayerProfile>): Boolean = lock.withLock {
+        if (!activeLocked(request)) return@withLock false
         profilesState.value = next
-        val envelope = CachedProfiles(expectedOwner, next)
+        loadedState.value = true
+        val envelope = CachedProfiles(request.owner, next)
         settings.putString(KEY_PROFILES_CACHE, json.encodeToString(CachedProfiles.serializer(), envelope))
-        return true
+        true
     }
 
     private fun loadAccessCache(owner: String?): Map<String, PlayerAccessState> {
@@ -337,6 +361,7 @@ class PlayerAccessRepositoryImpl internal constructor(
         const val KEY_ACCESS_CACHE = "player_access_cache_v1"
         const val KEY_PROFILES_CACHE = "linked_player_profiles_cache_v1"
         const val MIN_PASSWORD_LENGTH = 8
+        const val MAX_PASSWORD_LENGTH = 128
         val EMAIL_REGEX = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
     }
 }

@@ -25,8 +25,12 @@ from pathlib import Path
 import numpy as np
 import torch
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common import MANIFEST, verify_weight_sha256
 
-def _load_checkpoint(path):
+
+def _load_checkpoint(name: str, path, manifest_path: Path = MANIFEST):
+    verify_weight_sha256(name, Path(path), manifest_path=manifest_path)
     # weights_only=False: torch 2.6+ defaults to True, which refuses to
     # unpickle this checkpoint because it carries param_dict (seq_len,
     # bg_mode) alongside the state dict, not just tensors. Do not drop this.
@@ -107,7 +111,7 @@ def _fp16_is_finite(fp16_out: Path, dummy) -> bool:
 def _export_tracknet(out: Path) -> bool:
     from tracknet.model import TrackNet
 
-    ckpt = _load_checkpoint("tools/models/weights/tracknet.pt")
+    ckpt = _load_checkpoint("tracknet", "tools/models/weights/tracknet.pt")
     params = ckpt.get("param_dict", {})
     seq_len = params.get("seq_len", 8)
     bg_mode = params.get("bg_mode", "concat")
@@ -137,7 +141,7 @@ def _export_tracknet(out: Path) -> bool:
 def _export_inpaintnet(out: Path) -> bool:
     from tracknet.model import InpaintNet
 
-    ckpt = _load_checkpoint("tools/models/weights/inpaintnet.pt")
+    ckpt = _load_checkpoint("inpaintnet", "tools/models/weights/inpaintnet.pt")
     print("[InpaintNet] input=(1, 3, length) [x, y, visibility], length dynamic")
 
     model = InpaintNet()

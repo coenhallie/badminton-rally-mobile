@@ -54,4 +54,23 @@ class DeviceThroughputRepositoryTest {
         assertEquals(666.0, reopened.throughput.value.poseMsPerFrame)
         assertTrue(reopened.throughput.value.measured)
     }
+
+    @Test
+    fun rejects_non_finite_and_non_positive_measurements() {
+        val settings = MapSettings()
+        val repo = DeviceThroughputRepository(settings)
+        val initial = repo.throughput.value
+
+        for (bad in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 0.0, -5.0)) {
+            repo.record(baseMsPerFrame = bad, poseMsPerFrame = 500.0, cutMsPerClipSecond = 100.0)
+            assertEquals(initial, repo.throughput.value, "bad base $bad must be rejected")
+        }
+
+        // Valid base with invalid optional pose/cut ignores only the invalid optionals.
+        repo.record(baseMsPerFrame = 800.0, poseMsPerFrame = Double.NaN, cutMsPerClipSecond = -1.0)
+        assertEquals(800.0, repo.throughput.value.baseMsPerFrame)
+        assertEquals(initial.poseMsPerFrame, repo.throughput.value.poseMsPerFrame)
+        assertEquals(initial.cutMsPerClipSecond, repo.throughput.value.cutMsPerClipSecond)
+        assertTrue(repo.throughput.value.measured)
+    }
 }

@@ -25,10 +25,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
+import com.badmintontracker.android.ui.components.CourtsideHeading
 import com.badmintontracker.android.ui.components.FieldLabel
-import com.badmintontracker.android.ui.components.ShuttlOutlinedTextField
-import com.badmintontracker.android.ui.components.ShuttlPillTabs
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.components.VolleyaOutlinedTextField
+import com.badmintontracker.android.ui.components.VolleyaPillTabs
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.players.PlayersCopy
 import com.badmintontracker.shared.players.playerNameProblem
 import com.badmintontracker.shared.prefs.RacketArm
@@ -60,8 +62,8 @@ fun PlayerNameDialog(
     error: String? = null,
     saving: Boolean = false,
 ) {
-    var name by rememberSaveable { mutableStateOf(initialName) }
-    var edited by rememberSaveable { mutableStateOf(false) }
+    var name by rememberSaveable(initialName) { mutableStateOf(initialName) }
+    var edited by rememberSaveable(initialName) { mutableStateOf(false) }
     var armIndex by rememberSaveable { mutableIntStateOf(HAND_OPTIONS.indexOf(initialArm)) }
     // The name the caller's error is about: typing past it hides the error,
     // which no longer describes what is in the field.
@@ -79,8 +81,8 @@ fun PlayerNameDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         // Not the dialog default: in light that is the pill track's own value.
-        containerColor = ShuttlTheme.extended.bgDialog,
-        title = { Text(title) },
+        containerColor = VolleyaTheme.extended.bgDialog,
+        title = { CourtsideHeading(title = title, icon = VolleyaIcons.PersonCircle) },
         text = {
             // Here, in the dialog window's own composition, not beside the
             // dialog: the field's focus node is attached when this window
@@ -88,7 +90,7 @@ fun PlayerNameDialog(
             // and throw.
             LaunchedEffect(Unit) { focus.requestFocus() }
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ShuttlOutlinedTextField(
+                VolleyaOutlinedTextField(
                     value = name,
                     onValueChange = { name = it; edited = true },
                     label = PlayersCopy.NAME_FIELD,
@@ -108,7 +110,7 @@ fun PlayerNameDialog(
                     Spacer(Modifier.height(16.dp))
                     FieldLabel(PlayersCopy.MENU_PLAYING_HAND)
                     Spacer(Modifier.height(6.dp))
-                    ShuttlPillTabs(
+                    VolleyaPillTabs(
                         labels = HAND_OPTIONS.map(PlayersCopy::handOption),
                         selectedIndex = armIndex,
                         onSelect = { armIndex = it },
@@ -149,10 +151,10 @@ fun PlayingHandDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         // Not the dialog default: in light that is the pill track's own value.
-        containerColor = ShuttlTheme.extended.bgDialog,
-        title = { Text(PlayersCopy.MENU_PLAYING_HAND) },
+        containerColor = VolleyaTheme.extended.bgDialog,
+        title = { CourtsideHeading(title = PlayersCopy.MENU_PLAYING_HAND, icon = VolleyaIcons.Hand) },
         text = {
-            ShuttlPillTabs(
+            VolleyaPillTabs(
                 labels = HAND_OPTIONS.map(PlayersCopy::handOption),
                 selectedIndex = armIndex,
                 onSelect = { armIndex = it },

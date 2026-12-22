@@ -1,6 +1,6 @@
 # App icon
 
-`generate.py` renders the launcher icon for both platforms from the SHUTTL.
+`generate.py` renders the launcher icon for both platforms from the Volleya
 wordmark and writes it straight into `androidApp/` and `iosApp/`. The PNGs in
 those trees are generated - change this script and re-run it, don't hand-edit
 them.
@@ -9,14 +9,13 @@ them.
 python3 tools/appicon/generate.py     # needs Pillow
 ```
 
-The mark is `S.`, the wordmark's first letter plus its trailing period, set in
-Archivo Bold - the typeface the app already bundles. The full `SHUTTL.` is not
-usable as an icon: Android's adaptive mask only guarantees the inner 66dp of a
-108dp canvas, so at a 48dp launcher size seven glyphs get about 4dp each and
-stop being readable. `generate.py` asserts the mark's ink fits that circle.
+The mark is `V.`, the wordmark's first letter plus its trailing period, set in
+Archivo Bold. The full `Volleya.` is hard to read at launcher sizes. Android's
+adaptive mask guarantees only the inner 66dp circle of a 108dp canvas.
+`generate.py` checks that the mark fits inside that circle.
 
 White on `#0B0C0D`, the same near-black as the wordmark's ink and as
-`ShuttlPalette.textHeading` in light / `bg` in dark.
+`VolleyaPalette.textHeading` in light / `bg` in dark.
 
 What it writes:
 

@@ -60,19 +60,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.badmintontracker.android.localanalysis.BackgroundWorkAction
 import com.badmintontracker.android.ui.components.FieldLabel
-import com.badmintontracker.android.ui.components.ShuttlPillTabs
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlButtonVariant
-import com.badmintontracker.android.ui.components.ShuttlEmptyState
-import com.badmintontracker.android.ui.components.ShuttlOutlinedTextField
 import com.badmintontracker.android.ui.components.SwipeToRemoveRow
-import com.badmintontracker.android.ui.icons.ShuttlIcons
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaButtonVariant
+import com.badmintontracker.android.ui.components.VolleyaEmptyState
+import com.badmintontracker.android.ui.components.VolleyaOutlinedTextField
+import com.badmintontracker.android.ui.components.VolleyaPillTabs
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
 import com.badmintontracker.shared.model.AnnotationLabel
 import com.badmintontracker.shared.model.LabelColor
 import com.badmintontracker.shared.model.LabelUsage
@@ -144,35 +145,37 @@ fun LabelsScreen(vm: LabelsViewModel, onBack: () -> Unit) {
                         contentAlignment = Alignment.Center,
                     ) {
                         if (state.loadFailed) {
-                            ShuttlEmptyState(
-                                icon = ShuttlIcons.Tag,
+                            VolleyaEmptyState(
+                                icon = VolleyaIcons.Tag,
                                 title = "Couldn't load your labels",
                                 body = "Check your connection and try again.",
                                 action = {
-                                    ShuttlButton(
+                                    VolleyaButton(
                                         text = "Retry",
                                         onClick = vm::refresh,
-                                        variant = ShuttlButtonVariant.Secondary,
+                                        variant = VolleyaButtonVariant.Secondary,
                                         compact = true,
                                     )
                                 },
+                                modifier = Modifier.courtsideContentWidth(),
                             )
                         } else {
                             // With the in-list "add" row gone, an empty screen must teach
                             // the action itself rather than leave a first-time user staring
                             // at nothing but a small "+" in the corner.
-                            ShuttlEmptyState(
-                                icon = ShuttlIcons.Tag,
+                            VolleyaEmptyState(
+                                icon = VolleyaIcons.Tag,
                                 title = "No labels yet",
                                 body = "Create a label to tag notes as you review a match.",
                                 action = {
-                                    ShuttlButton(
+                                    VolleyaButton(
                                         text = "Add label",
                                         onClick = vm::startCreating,
                                         leadingIcon = Icons.Default.Add,
                                         compact = true,
                                     )
                                 },
+                                modifier = Modifier.courtsideContentWidth(),
                             )
                         }
                     }
@@ -191,6 +194,7 @@ fun LabelsScreen(vm: LabelsViewModel, onBack: () -> Unit) {
                             SwipeToRemoveRow(
                                 label = "Delete",
                                 onSwiped = { deleteTarget = label; false },
+                                modifier = Modifier.courtsideContentWidth(),
                             ) {
                                 LabelRow(
                                     label = label,
@@ -231,6 +235,37 @@ fun LabelsScreen(vm: LabelsViewModel, onBack: () -> Unit) {
     }
 }
 
+/** Keep the scope at the trailing edge when it fits and under the name otherwise. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun LabelSummary(name: String, scope: LabelUsage) {
+    val caption = when (scope) {
+        LabelUsage.BOTH -> null
+        LabelUsage.SCOREBOARD -> "BOARD"
+        LabelUsage.CLIPS -> "CLIPS"
+    }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            name,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.align(Alignment.CenterVertically).padding(end = if (caption == null) 0.dp else 12.dp),
+        )
+        if (caption != null) {
+            Text(
+                caption,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
+        }
+    }
+}
+
 @Composable
 private fun LabelRow(
     label: AnnotationLabel,
@@ -252,7 +287,7 @@ private fun LabelRow(
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clickable(onClick = onToggle)
-                .padding(horizontal = 24.dp, vertical = 14.dp),
+                .padding(horizontal = VolleyaSpacing.page, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val dotColor = label.color?.let { Color(it.background.toInt()) }
@@ -263,37 +298,7 @@ private fun LabelRow(
                     .background(dotColor, CircleShape),
             )
             Spacer(Modifier.width(12.dp))
-            // The name is the sole weighted child so it absorbs all of the row's slack
-            // instead of splitting it with a second weighted spacer. The scope caption's
-            // width must stay intrinsic (it is a fixed short word, not something that
-            // should stretch or move), so the name yields space to it rather than the
-            // other way around: a long name ellipsizes, a short one lets the caption
-            // sit flush against the row's trailing edge every time.
-            Text(
-                label.name,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-
-            // Only on rows that are not `both`, so the common case stays quiet
-            // and the caption reads as an exception rather than as a column.
-            // Without it the split is invisible from the list, and "which labels
-            // are on my board?" means opening every row in turn.
-            val scopeCaption = when (label.scope) {
-                LabelUsage.BOTH -> null
-                LabelUsage.SCOREBOARD -> "BOARD"
-                LabelUsage.CLIPS -> "CLIPS"
-            }
-            if (scopeCaption != null) {
-                Text(
-                    text = scopeCaption,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            LabelSummary(label.name, label.scope)
         }
 
         if (expanded) {
@@ -304,7 +309,7 @@ private fun LabelRow(
             var hadFocus by remember(label.id) { mutableStateOf(false) }
 
             // commit() deliberately does NOT clear hadFocus. onDone here does not clear
-            // focus (ShuttlOutlinedTextField never calls defaultKeyboardAction), so after
+            // focus (VolleyaOutlinedTextField never calls defaultKeyboardAction), so after
             // Done the cursor is still in the field; clearing the flag would make the next
             // blur early-return and silently discard whatever was typed after Done.
             // Re-committing the same text is harmless: the guard below is the name itself,
@@ -355,11 +360,12 @@ private fun LabelEditorFields(
 ) {
     Column(
         modifier = Modifier
-            .padding(horizontal = 24.dp)
+            .courtsideContentWidth()
+            .padding(horizontal = VolleyaSpacing.page)
             .padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ShuttlOutlinedTextField(
+        VolleyaOutlinedTextField(
             value = name,
             onValueChange = onNameChange,
             label = "Name",
@@ -396,11 +402,12 @@ private fun UsagePicker(selected: LabelUsage, onSelect: (LabelUsage) -> Unit) {
     Column {
         FieldLabel("Use")
         Spacer(Modifier.height(6.dp))
-        ShuttlPillTabs(
+        VolleyaPillTabs(
             labels = options.map { it.second },
             selectedIndex = options.indexOfFirst { it.first == selected },
             onSelect = { onSelect(options[it].first) },
-            modifier = Modifier.semantics { contentDescription = "Use" },
+            groupLabel = "Use",
+            menuWhenNarrow = true,
         )
     }
 }
@@ -482,7 +489,7 @@ private fun ColorSwatch(color: LabelColor, selected: Boolean, onClick: () -> Uni
  * label twice, and - the case that matters more - against silently swallowing
  * a legitimate retry.
  *
- * `ShuttlOutlinedTextField`'s `onDone` never calls `defaultKeyboardAction`, so
+ * `VolleyaOutlinedTextField`'s `onDone` never calls `defaultKeyboardAction`, so
  * pressing Done does not clear focus: the field's own commit fires from Done,
  * and then fires again from whatever focus loss eventually follows (a swatch
  * tap, the keyboard dismissing, tapping away). A guard keyed only on focus -

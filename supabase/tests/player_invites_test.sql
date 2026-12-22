@@ -1,5 +1,5 @@
 -- Coach-to-player invites, linked player RLS, write guards, cloud pose RPC,
--- linked score logs RPC, and synced drill session logs.
+-- linked score logs RPC, synced drill session logs, and audit hardening checks.
 -- See docs/superpowers/specs/2026-11-23-player-invites-design.md
 \set ON_ERROR_STOP on
 begin;
@@ -13,12 +13,14 @@ insert into storage.buckets (id, name) values
 on conflict (id) do nothing;
 
 -- Coach A (legacy JWT without app_metadata), Coach B, Player Marco (account_role='player'),
--- and Stranger.
-insert into auth.users (id, email, raw_app_meta_data) values
-  ('aaaaaaaa-0000-0000-0000-000000000001', 'coach@test.local',    '{}'::jsonb),
-  ('aaaaaaaa-0000-0000-0000-000000000002', 'coach2@test.local',   '{}'::jsonb),
-  ('aaaaaaaa-0000-0000-0000-000000000003', 'marco@test.local',    '{"account_role":"player"}'::jsonb),
-  ('aaaaaaaa-0000-0000-0000-000000000004', 'stranger@test.local', '{}'::jsonb);
+-- Stranger, an unverified invite-created player, and a soft-deleted user.
+insert into auth.users (id, email, raw_app_meta_data, deleted_at) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', 'coach@test.local',      '{}'::jsonb, null),
+  ('aaaaaaaa-0000-0000-0000-000000000002', 'coach2@test.local',     '{"account_role":"coach"}'::jsonb, null),
+  ('aaaaaaaa-0000-0000-0000-000000000003', 'marco@test.local',      '{"account_role":"player"}'::jsonb, null),
+  ('aaaaaaaa-0000-0000-0000-000000000004', 'stranger@test.local',   '{}'::jsonb, null),
+  ('aaaaaaaa-0000-0000-0000-000000000005', 'unverified@test.local', '{"account_role":"player","email_verified_by_owner":false}'::jsonb, null),
+  ('aaaaaaaa-0000-0000-0000-000000000006', 'deleted@test.local',    '{"account_role":"coach"}'::jsonb, now());
 
 -- 1. Verify seed_annotation_labels skipped player signup and seeded coach signup.
 do $$
@@ -106,6 +108,21 @@ values (
   'bbbbbbbb-0000-0000-0000-000000000002'
 );
 
+-- Failed match for reset_video_for_reanalysis and malformed poses_frame_count tests
+insert into public.videos (id, owner_id, filename, size, storage_path, status, error, progress,
+                           results_meta, manual_court_keypoints)
+values (
+  '11111111-0000-0000-0000-000000000003',
+  'aaaaaaaa-0000-0000-0000-000000000001',
+  'failed.mp4', 100,
+  'aaaaaaaa-0000-0000-0000-000000000001/failed.mp4',
+  'failed_phase1',
+  'timeout',
+  45,
+  '{"poses_artifact_path":"aaaaaaaa-0000-0000-0000-000000000001/11111111-0000-0000-0000-000000000003/poses.raw","poses_frame_count":"not-a-number"}'::jsonb,
+  '{"corners":[[0,0],[1,0],[1,1],[0,1]]}'::jsonb
+);
+
 -- Score-only match (Marco vs Tom, no video)
 insert into public.score_logs (id, title, rules, setup, home_player_id, away_player_id)
 values (
@@ -148,12 +165,27 @@ select pg_temp.expect_sqlstate(
     'P0002'
 );
 
+-- Unknown non-empty account_role is rejected by is_coach_account().
+select pg_temp.act_as('aaaaaaaa-0000-0000-0000-000000000004', 'spectator');
+do $$
+begin
+    if public.is_coach_account() then
+        raise exception 'unknown account_role must not pass is_coach_account()';
+    end if;
+end $$;
+select pg_temp.expect_sqlstate(
+    'unknown account_role cannot insert into players',
+    $$insert into public.players (name) values ('Blocked')$$,
+    '42501'
+);
+
 select pg_temp.act_as('aaaaaaaa-0000-0000-0000-000000000001');
 do $$
 declare
-    r1 record;
-    r2 record;
-    st record;
+    r1  record;
+    r2  record;
+    st  record;
+    res record;
 begin
     select * into r1 from public.create_player_invite('bbbbbbbb-0000-0000-0000-000000000001');
     if r1.code !~ '^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$' then
@@ -172,51 +204,98 @@ begin
         raise exception 'expected pending status with new code, got %', st;
     end if;
 
-    -- Coach cannot redeem own invite.
-    begin
-        perform * from public.redeem_player_invite_authenticated(r2.code);
-        raise exception 'coach should not redeem own invite';
-    exception when sqlstate 'P0004' then
-        null;
-    end;
+    -- Coach cannot redeem own invite (returns error_code instead of raising).
+    select * into res from public.redeem_player_invite_authenticated(r2.code);
+    if res.player_id is not null or res.error_code is distinct from 'cannot_invite_self' then
+        raise exception 'expected cannot_invite_self error_code, got %', res;
+    end if;
 
     -- Store active code in temp config for Marco's redemption below.
     perform set_config('app.test_code', r2.code, true);
     perform set_config('app.old_code',  r1.code, true);
 end $$;
 
--- Marco redeems the active code; revoked old code is rejected.
+-- Marco redeems the active code; revoked old code returns invalid_or_expired.
 select pg_temp.act_as('aaaaaaaa-0000-0000-0000-000000000003', 'player');
-
-select pg_temp.expect_sqlstate(
-    'revoked invite code rejected',
-    $$select * from public.redeem_player_invite_authenticated(current_setting('app.old_code'))$$,
-    'P0006'
-);
 
 do $$
 declare
     res record;
 begin
+    select * into res from public.redeem_player_invite_authenticated(current_setting('app.old_code'));
+    if res.player_id is not null or res.error_code is distinct from 'invalid_or_expired' then
+        raise exception 'revoked invite code expected invalid_or_expired, got %', res;
+    end if;
+
     select * into res from public.redeem_player_invite_authenticated(
         substr(current_setting('app.test_code'), 1, 4) || '-' || substr(current_setting('app.test_code'), 5, 4)
     );
-    if res.player_id <> 'bbbbbbbb-0000-0000-0000-000000000001'::uuid or res.player_name <> 'Marco' then
+    if res.error_code is not null
+       or res.player_id <> 'bbbbbbbb-0000-0000-0000-000000000001'::uuid
+       or res.player_name <> 'Marco' then
         raise exception 'unexpected redemption output: %', res;
+    end if;
+
+    -- Re-using the redeemed code returns invalid_or_expired.
+    select * into res from public.redeem_player_invite_authenticated(current_setting('app.test_code'));
+    if res.player_id is not null or res.error_code is distinct from 'invalid_or_expired' then
+        raise exception 'reused invite code expected invalid_or_expired, got %', res;
     end if;
 end $$;
 
--- Re-using the redeemed code fails.
+-- S-H1: 20 failed guesses commit to invite_rate_limits and the 21st returns rate_limited.
+select pg_temp.act_as('aaaaaaaa-0000-0000-0000-000000000004');
+do $$
+declare
+    i   int;
+    res record;
+begin
+    for i in 1..20 loop
+        select * into res from public.redeem_player_invite_authenticated('ZZZZZZZZ');
+        if res.player_id is not null or res.error_code is distinct from 'invalid_or_expired' then
+            raise exception 'guess % expected invalid_or_expired, got %', i, res;
+        end if;
+    end loop;
+
+    select * into res from public.redeem_player_invite_authenticated('ZZZZZZZZ');
+    if res.player_id is not null or res.error_code is distinct from 'rate_limited' then
+        raise exception '21st guess expected rate_limited, got %', res;
+    end if;
+end $$;
+
+reset role;
+do $$
+declare
+    v_cnt int;
+begin
+    select attempt_count into v_cnt
+      from public.invite_rate_limits
+     where bucket_key = 'uid:aaaaaaaa-0000-0000-0000-000000000004';
+    if v_cnt is distinct from 21 then
+        raise exception 'expected committed attempt_count=21, got %', v_cnt;
+    end if;
+end $$;
+
+-- M-3: check_invite_rate_limit rejects NULL max_attempts / window_seconds.
+set local role service_role;
 select pg_temp.expect_sqlstate(
-    'reused invite code rejected',
-    $$select * from public.redeem_player_invite_authenticated(current_setting('app.test_code'))$$,
-    'P0006'
+    'check_invite_rate_limit rejects null max_attempts',
+    $$select public.check_invite_rate_limit('ip:null-test', null, 900)$$,
+    '22023'
 );
+select pg_temp.expect_sqlstate(
+    'check_invite_rate_limit rejects null window_seconds',
+    $$select public.check_invite_rate_limit('ip:null-test', 20, null)$$,
+    '22023'
+);
+reset role;
+set local role authenticated;
 
 ------------------------------------------------------------------
 -- 4. Linked player read access, privacy masking & server-side write guards
 ------------------------------------------------------------------
 
+select pg_temp.act_as('aaaaaaaa-0000-0000-0000-000000000003', 'player');
 do $$
 declare
     m   record;
@@ -291,7 +370,7 @@ begin
     end if;
 end $$;
 
--- Player account_role='player' is denied creating coach resources server-side.
+-- Player account_role='player' is denied creating coach resources and calling coach RPCs.
 select pg_temp.expect_sqlstate(
     'player account cannot insert into players',
     $$insert into public.players (name) values ('MyOwnPlayer')$$,
@@ -314,10 +393,175 @@ select pg_temp.expect_sqlstate(
       values ('videos', 'aaaaaaaa-0000-0000-0000-000000000003/x.mp4', 'aaaaaaaa-0000-0000-0000-000000000003')$$,
     '42501'
 );
+select pg_temp.expect_sqlstate(
+    'player account denied share_match',
+    $$select public.share_match('11111111-0000-0000-0000-000000000001', 'coach2@test.local')$$,
+    'P0002'
+);
+select pg_temp.expect_sqlstate(
+    'player account denied unshare_match',
+    $$select public.unshare_match('11111111-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000002')$$,
+    'P0002'
+);
+select pg_temp.expect_sqlstate(
+    'player account denied revoke_player_invite',
+    $$select public.revoke_player_invite('bbbbbbbb-0000-0000-0000-000000000001')$$,
+    'P0002'
+);
+select pg_temp.expect_sqlstate(
+    'player account denied unlink_player_login',
+    $$select public.unlink_player_login('bbbbbbbb-0000-0000-0000-000000000001')$$,
+    'P0002'
+);
+select pg_temp.expect_sqlstate(
+    'player account denied delete_match',
+    $$select public.delete_match('11111111-0000-0000-0000-000000000001', true)$$,
+    'P0002'
+);
+select pg_temp.expect_sqlstate(
+    'player account denied reset_video_for_reanalysis',
+    $$select public.reset_video_for_reanalysis('11111111-0000-0000-0000-000000000003')$$,
+    'P0002'
+);
+
+------------------------------------------------------------------
+-- 4b. Coach hardening: share_match verification, reset_video_for_reanalysis,
+--     and malformed poses_frame_count handling
+------------------------------------------------------------------
+
+select pg_temp.act_as('aaaaaaaa-0000-0000-0000-000000000001');
+
+-- S-H3: share_match rejects unverified invite-created player accounts and soft-deleted accounts.
+select pg_temp.expect_sqlstate(
+    'share_match rejects unverified player email',
+    $$select public.share_match('11111111-0000-0000-0000-000000000001', 'unverified@test.local')$$,
+    'P0003'
+);
+select pg_temp.expect_sqlstate(
+    'share_match rejects soft-deleted user',
+    $$select public.share_match('11111111-0000-0000-0000-000000000001', 'deleted@test.local')$$,
+    'P0003'
+);
+do $$
+declare v_target uuid;
+begin
+    v_target := public.share_match('11111111-0000-0000-0000-000000000001', 'coach2@test.local');
+    if v_target is distinct from 'aaaaaaaa-0000-0000-0000-000000000002'::uuid then
+        raise exception 'share_match failed for verified coach2: %', v_target;
+    end if;
+    perform public.unshare_match('11111111-0000-0000-0000-000000000001', v_target);
+end $$;
+
+-- M-4: direct UPDATE on videos(status, error, progress) is revoked; reset_video_for_reanalysis enforces state.
+select pg_temp.expect_sqlstate(
+    'direct videos.status UPDATE is revoked',
+    $$update public.videos set status = 'uploaded' where id = '11111111-0000-0000-0000-000000000003'$$,
+    '42501'
+);
+select pg_temp.expect_sqlstate(
+    'direct videos.error UPDATE is revoked',
+    $$update public.videos set error = null where id = '11111111-0000-0000-0000-000000000003'$$,
+    '42501'
+);
+select pg_temp.expect_sqlstate(
+    'direct videos.progress UPDATE is revoked',
+    $$update public.videos set progress = null where id = '11111111-0000-0000-0000-000000000003'$$,
+    '42501'
+);
+select pg_temp.expect_sqlstate(
+    'reset_video_for_reanalysis rejects completed video',
+    $$select public.reset_video_for_reanalysis('11111111-0000-0000-0000-000000000001')$$,
+    'P0008'
+);
+
+do $$
+declare v record; pa record;
+begin
+    perform public.reset_video_for_reanalysis('11111111-0000-0000-0000-000000000003');
+    select status, error, progress into v from public.videos
+     where id = '11111111-0000-0000-0000-000000000003';
+    if v.status <> 'uploaded' or v.error is not null or v.progress is not null then
+        raise exception 'reset_video_for_reanalysis did not reset failed video: %', v;
+    end if;
+    -- Calling again on uploaded video is allowed.
+    perform public.reset_video_for_reanalysis('11111111-0000-0000-0000-000000000003');
+
+    -- L-2: non-numeric poses_frame_count does not raise and falls back to 0.
+    select * into pa from public.get_cloud_pose_artifact('11111111-0000-0000-0000-000000000003');
+    if not found or pa.poses_frame_count <> 0 then
+        raise exception 'expected poses_frame_count=0 for malformed value, got %', pa;
+    end if;
+end $$;
+
+-- 0-clip phase1_complete resets cleanly; phase1_complete with clips and processing_phase1 fail with P0008.
+reset role;
+insert into public.videos (id, owner_id, filename, size, storage_path, status, error, progress)
+values
+  ('11111111-0000-0000-0000-000000000004', 'aaaaaaaa-0000-0000-0000-000000000001',
+   'zero-rallies.mp4', 100, 'aaaaaaaa-0000-0000-0000-000000000001/zero-rallies.mp4',
+   'phase1_complete', null, 100),
+  ('11111111-0000-0000-0000-000000000005', 'aaaaaaaa-0000-0000-0000-000000000001',
+   'has-clips.mp4', 100, 'aaaaaaaa-0000-0000-0000-000000000001/has-clips.mp4',
+   'phase1_complete', null, 100),
+  ('11111111-0000-0000-0000-000000000006', 'aaaaaaaa-0000-0000-0000-000000000001',
+   'in-progress.mp4', 100, 'aaaaaaaa-0000-0000-0000-000000000001/in-progress.mp4',
+   'processing_phase1', null, 50);
+
+insert into public.rally_clips (id, video_id, owner_id, rally_index, start_timestamp, end_timestamp, duration_seconds, clip_storage_path)
+values
+  ('22222222-0000-0000-0000-000000000005', '11111111-0000-0000-0000-000000000005',
+   'aaaaaaaa-0000-0000-0000-000000000001', 1, 0, 10, 10,
+   'aaaaaaaa-0000-0000-0000-000000000001/c5.mp4');
+
+set local role authenticated;
+select pg_temp.act_as('aaaaaaaa-0000-0000-0000-000000000001');
+
+do $$
+declare v record;
+begin
+    perform public.reset_video_for_reanalysis('11111111-0000-0000-0000-000000000004');
+    select status, error, progress into v from public.videos
+     where id = '11111111-0000-0000-0000-000000000004';
+    if v.status <> 'uploaded' or v.error is not null or v.progress is not null then
+        raise exception 'reset_video_for_reanalysis did not reset 0-clip phase1_complete video: %', v;
+    end if;
+end $$;
+
+select pg_temp.expect_sqlstate(
+    'reset_video_for_reanalysis rejects phase1_complete video with clips',
+    $$select public.reset_video_for_reanalysis('11111111-0000-0000-0000-000000000005')$$,
+    'P0008'
+);
+select pg_temp.expect_sqlstate(
+    'reset_video_for_reanalysis rejects processing_phase1 video',
+    $$select public.reset_video_for_reanalysis('11111111-0000-0000-0000-000000000006')$$,
+    'P0008'
+);
+
+select pg_temp.act_as('aaaaaaaa-0000-0000-0000-000000000004');
+select pg_temp.expect_sqlstate(
+    'stranger denied reset_video_for_reanalysis',
+    $$select public.reset_video_for_reanalysis('11111111-0000-0000-0000-000000000003')$$,
+    'P0002'
+);
 
 ------------------------------------------------------------------
 -- 5. Synced drill_session_logs (player logs -> coach sees; delete rules)
 ------------------------------------------------------------------
+
+select pg_temp.act_as('aaaaaaaa-0000-0000-0000-000000000003', 'player');
+
+-- L-1: even though logged_by_user_id is nullable for ON DELETE SET NULL, INSERT RLS still requires auth.uid().
+select pg_temp.expect_sqlstate(
+    'drill_session_logs INSERT still forbids explicit null logged_by_user_id',
+    $$insert into public.drill_session_logs (
+          player_id, logged_by_user_id, exercise_id, completed_at,
+          sets_completed, sets_target, duration_seconds, effort
+      ) values (
+          'bbbbbbbb-0000-0000-0000-000000000001', null, 'shadow', now(), 1, 1, 60, 'easy'
+      )$$,
+    '42501'
+);
 
 insert into public.drill_session_logs (
     id, player_id, exercise_id, completed_at, sets_completed, sets_target, duration_seconds, effort, note
@@ -366,7 +610,7 @@ begin
     end if;
 end $$;
 
--- Player logs a fresh session that must survive after the coach removes access.
+-- Player logs a fresh session that must survive after the coach removes access AND after auth user deletion.
 insert into public.drill_session_logs (
     id, player_id, exercise_id, completed_at, sets_completed, sets_target, duration_seconds, effort, note
 ) values (
@@ -376,7 +620,7 @@ insert into public.drill_session_logs (
     now(), 3, 3, 180, 'easy', 'Pre-unlink session'
 );
 
--- Service-role-only / internal RPCs must reject direct authenticated & anon calls.
+-- Service-role-only / internal RPCs & trigger functions must reject direct authenticated & anon calls.
 select pg_temp.expect_sqlstate(
     'authenticated cannot call complete_player_invite_redemption',
     $$select * from public.complete_player_invite_redemption('00000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000003')$$,
@@ -393,6 +637,16 @@ select pg_temp.expect_sqlstate(
     '42501'
 );
 
+do $$
+begin
+    if has_function_privilege('authenticated', 'public.seed_annotation_labels()', 'EXECUTE')
+       or has_function_privilege('authenticated', 'public.check_match_players_owner()', 'EXECUTE')
+       or has_function_privilege('authenticated', 'public.forget_player_on_delete()', 'EXECUTE')
+       or has_function_privilege('authenticated', 'public.unbind_score_log_on_video_delete()', 'EXECUTE') then
+        raise exception 'trigger functions must not be executable by authenticated';
+    end if;
+end $$;
+
 reset role;
 set local role anon;
 select pg_temp.expect_sqlstate(
@@ -405,11 +659,41 @@ select pg_temp.expect_sqlstate(
     $$select public.check_invite_rate_limit('ip:test', 20, 0)$$,
     '42501'
 );
+select pg_temp.expect_sqlstate(
+    'anon cannot call share_match',
+    $$select public.share_match('11111111-0000-0000-0000-000000000001', 'coach2@test.local')$$,
+    '42501'
+);
+select pg_temp.expect_sqlstate(
+    'anon cannot call unshare_match',
+    $$select public.unshare_match('11111111-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000002')$$,
+    '42501'
+);
+select pg_temp.expect_sqlstate(
+    'anon cannot call list_match_shares',
+    $$select * from public.list_match_shares('11111111-0000-0000-0000-000000000001')$$,
+    '42501'
+);
+select pg_temp.expect_sqlstate(
+    'anon cannot call list_received_match_shares',
+    $$select * from public.list_received_match_shares()$$,
+    '42501'
+);
+select pg_temp.expect_sqlstate(
+    'anon cannot call leave_shared_match',
+    $$select public.leave_shared_match('11111111-0000-0000-0000-000000000001')$$,
+    '42501'
+);
+select pg_temp.expect_sqlstate(
+    'anon cannot call reset_video_for_reanalysis',
+    $$select public.reset_video_for_reanalysis('11111111-0000-0000-0000-000000000003')$$,
+    '42501'
+);
 reset role;
 set local role authenticated;
 
 ------------------------------------------------------------------
--- 6. Unlinking revokes all access immediately without deleting data
+-- 6. Unlinking & auth.users deletion revoke access without deleting data
 ------------------------------------------------------------------
 
 select pg_temp.act_as('aaaaaaaa-0000-0000-0000-000000000001');
@@ -439,15 +723,26 @@ begin
     end if;
 end $$;
 
--- Verify coach still has both surviving drill logs (coach's + Marco's pre-unlink log).
+-- Deleting Marco's auth.users row preserves drill_session_logs via ON DELETE SET NULL.
+reset role;
+delete from auth.users where id = 'aaaaaaaa-0000-0000-0000-000000000003';
+
 select pg_temp.act_as('aaaaaaaa-0000-0000-0000-000000000001');
+set local role authenticated;
 do $$
-declare cnt int;
+declare
+    cnt    int;
+    logger uuid;
 begin
     select count(*) into cnt from public.drill_session_logs
      where player_id = 'bbbbbbbb-0000-0000-0000-000000000001';
     if cnt <> 2 then
-        raise exception 'coach lost drill history after unlink, saw %', cnt;
+        raise exception 'coach lost drill history after unlink/user deletion, saw %', cnt;
+    end if;
+    select logged_by_user_id into logger from public.drill_session_logs
+     where id = '66666666-0000-0000-0000-000000000003';
+    if logger is not null then
+        raise exception 'expected logged_by_user_id to be set null on user deletion, got %', logger;
     end if;
 end $$;
 

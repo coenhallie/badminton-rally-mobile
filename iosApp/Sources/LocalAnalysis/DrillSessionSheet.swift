@@ -66,7 +66,7 @@ struct DrillSessionSheet: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Shuttl.bg)
+        .background(Volleya.bg)
         .onChange(of: activeRunning, initial: true) { _, running in
             if running {
                 keepAwake?.boardAppeared(awakeId)
@@ -102,7 +102,7 @@ struct DrillSessionSheet: View {
             } label: {
                 Image(systemName: "xmark")
                     .imageScale(.medium)
-                    .foregroundStyle(Shuttl.textHeading)
+                    .foregroundStyle(Volleya.textHeading)
                     .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
             }
@@ -110,8 +110,8 @@ struct DrillSessionSheet: View {
             .accessibilityLabel("Close")
 
             Text(exercise.title)
-                .shuttlType(ShuttlType.titleMedium)
-                .foregroundStyle(Shuttl.textHeading)
+                .volleyaType(VolleyaType.titleMedium)
+                .foregroundStyle(Volleya.textHeading)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -121,12 +121,14 @@ struct DrillSessionSheet: View {
                     soundEnabled.toggle()
                 } label: {
                     Text(soundEnabled ? "Sound on" : "Muted")
-                        .shuttlType(ShuttlType.labelSmall)
-                        .foregroundStyle(soundEnabled ? Shuttl.accentDark : Shuttl.textSecondary)
+                        .volleyaType(VolleyaType.labelSmall)
+                        .foregroundStyle(soundEnabled ? Volleya.accentDark : Volleya.textSecondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(soundEnabled ? Shuttl.bgSecondary : Shuttl.bg, in: Capsule())
-                        .overlay(Capsule().stroke(Shuttl.border, lineWidth: 1))
+                        .background(soundEnabled ? Volleya.bgSecondary : Volleya.bg, in: Capsule())
+                        .overlay(Capsule().stroke(Volleya.border, lineWidth: 1))
+                        .frame(minHeight: Courtside.enabled ? 44 : nil)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
@@ -143,9 +145,12 @@ struct DrillSessionSheet: View {
                     ExerciseVisualView(exerciseId: exercise.id, racketArm: racketArm)
 
                     VStack(alignment: .leading, spacing: 12) {
+                        if Courtside.enabled {
+                            CourtsideHeading(title: "Session plan", icon: "timer", tint: Courtside.violet)
+                        }
                         Text(DrillSessionKt.formatPlanSummary(plan: plan))
-                            .shuttlType(ShuttlType.titleMedium)
-                            .foregroundStyle(Shuttl.textHeading)
+                            .volleyaType(VolleyaType.titleMedium)
+                            .foregroundStyle(Volleya.textHeading)
 
                         StepperRow(
                             label: "Sets",
@@ -186,22 +191,22 @@ struct DrillSessionSheet: View {
                         )
                     }
                     .padding(16)
-                    .background(Shuttl.bgSecondary, in: RoundedRectangle(cornerRadius: ShuttlRadius.large))
+                    .background(Volleya.bgSecondary, in: RoundedRectangle(cornerRadius: VolleyaRadius.large))
                     .overlay(
-                        RoundedRectangle(cornerRadius: ShuttlRadius.large)
-                            .stroke(Shuttl.border, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: VolleyaRadius.large)
+                            .stroke(Volleya.border, lineWidth: 1)
                     )
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text("\(ExercisesCopy.shared.SETUP_LABEL): \(exercise.setup)")
-                            .shuttlType(ShuttlType.bodySmall)
-                            .foregroundStyle(Shuttl.textSecondary)
+                            .volleyaType(VolleyaType.bodySmall)
+                            .foregroundStyle(Volleya.textSecondary)
                         Text("\(ExercisesCopy.shared.CUE_LABEL): \(exercise.coachingCue)")
-                            .shuttlType(ShuttlType.bodySmall)
-                            .foregroundStyle(Shuttl.text)
+                            .volleyaType(VolleyaType.bodySmall)
+                            .foregroundStyle(Volleya.text)
                     }
                 }
-                .padding(.horizontal, ShuttlGutter.page)
+                .padding(.horizontal, VolleyaGutter.page)
                 .padding(.bottom, 12)
             }
 
@@ -212,7 +217,7 @@ struct DrillSessionSheet: View {
                 playCue(next.cue)
             }
             .buttonStyle(PrimaryButtonStyle())
-            .padding(.horizontal, ShuttlGutter.page)
+            .padding(.horizontal, VolleyaGutter.page)
             .padding(.vertical, 16)
         }
     }
@@ -230,9 +235,9 @@ struct DrillSessionSheet: View {
             return "\(ExercisesCopy.shared.WORK_LABEL) · SET \(state.currentSet) OF \(plan.sets)"
         }()
         let phaseColor: Color = {
-            if state.paused { return Shuttl.textSecondary }
-            if isRest { return Shuttl.warning }
-            return Shuttl.accentDark
+            if state.paused { return Volleya.textSecondary }
+            if isRest { return Volleya.warning }
+            return Volleya.accentDark
         }()
 
         return VStack(spacing: 0) {
@@ -240,11 +245,11 @@ struct DrillSessionSheet: View {
             HStack(spacing: 6) {
                 ForEach(1...Int(plan.sets), id: \.self) { setIdx in
                     let color: Color = {
-                        if setIdx <= Int(state.completedSets) { return Shuttl.accent }
+                        if setIdx <= Int(state.completedSets) { return Volleya.accent }
                         if setIdx == Int(state.currentSet) && state.phase == .work {
-                            return Shuttl.accent.opacity(0.50)
+                            return Volleya.accent.opacity(0.50)
                         }
-                        return Shuttl.border
+                        return Volleya.border
                     }()
                     Capsule()
                         .fill(color)
@@ -255,12 +260,12 @@ struct DrillSessionSheet: View {
 
             HStack {
                 Text(ExercisesCopy.shared.setProgressLabel(currentSet: state.currentSet, totalSets: plan.sets))
-                    .shuttlType(ShuttlType.labelSmall)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.labelSmall)
+                    .foregroundStyle(Volleya.textSecondary)
                 Spacer()
                 Text(DrillSessionKt.formatClockSeconds(seconds: state.elapsedSeconds))
-                    .shuttlType(ShuttlType.labelSmall)
-                    .foregroundStyle(Shuttl.textTertiary)
+                    .volleyaType(VolleyaType.labelSmall)
+                    .foregroundStyle(Volleya.textTertiary)
             }
             .padding(.top, 6)
 
@@ -269,8 +274,8 @@ struct DrillSessionSheet: View {
                 .padding(.top, 12)
 
             Text("\(ExercisesCopy.shared.CUE_LABEL): \(exercise.coachingCue)")
-                .shuttlType(ShuttlType.bodySmall)
-                .foregroundStyle(Shuttl.textSecondary)
+                .volleyaType(VolleyaType.bodySmall)
+                .foregroundStyle(Volleya.textSecondary)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .padding(.top, 10)
@@ -279,34 +284,34 @@ struct DrillSessionSheet: View {
 
             VStack(spacing: 12) {
                 Text(phaseTitle)
-                    .shuttlType(ShuttlType.labelSmall)
+                    .volleyaType(VolleyaType.labelSmall)
                     .foregroundStyle(phaseColor)
 
                 if isTimedDisplay {
                     let progress: CGFloat = state.phaseTotalSeconds > 0
                         ? CGFloat(state.remainingSeconds) / CGFloat(state.phaseTotalSeconds)
                         : 0
-                    let ringColor = isRest ? Shuttl.warning : Shuttl.accent
+                    let ringColor = isRest ? (Courtside.enabled ? Courtside.violet : Volleya.warning) : Volleya.accent
                     ZStack {
                         Circle()
-                            .stroke(Shuttl.border, lineWidth: 8)
+                            .stroke(Volleya.border, lineWidth: 8)
                         Circle()
                             .trim(from: 0, to: max(0, min(1, progress)))
                             .stroke(ringColor, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         Text(isReady ? "\(state.remainingSeconds)" : DrillSessionKt.formatClockSeconds(seconds: state.remainingSeconds))
-                            .shuttlType(ShuttlType.display)
-                            .foregroundStyle(Shuttl.textHeading)
+                            .volleyaType(VolleyaType.display)
+                            .foregroundStyle(Volleya.textHeading)
                     }
                     .frame(width: 144, height: 144)
                 } else {
                     VStack(spacing: 2) {
                         Text("\(plan.targetReps)")
-                            .shuttlType(ShuttlType.display)
-                            .foregroundStyle(Shuttl.textHeading)
+                            .volleyaType(VolleyaType.display)
+                            .foregroundStyle(Volleya.textHeading)
                         Text(plan.repUnit)
-                            .shuttlType(ShuttlType.titleMedium)
-                            .foregroundStyle(Shuttl.textSecondary)
+                            .volleyaType(VolleyaType.titleMedium)
+                            .foregroundStyle(Volleya.textSecondary)
                     }
                 }
             }
@@ -378,7 +383,7 @@ struct DrillSessionSheet: View {
             }
             .padding(.bottom, 16)
         }
-        .padding(.horizontal, ShuttlGutter.page)
+        .padding(.horizontal, VolleyaGutter.page)
     }
 
     private var summaryStage: some View {
@@ -387,25 +392,25 @@ struct DrillSessionSheet: View {
                 VStack(spacing: 16) {
                     ZStack {
                         Circle()
-                            .fill(Shuttl.accent)
+                            .fill(Volleya.accent)
                             .frame(width: 56, height: 56)
                         Image(systemName: "checkmark")
                             .imageScale(.large)
-                            .foregroundStyle(Shuttl.onAccent)
+                            .foregroundStyle(Volleya.onAccent)
                     }
                     .padding(.top, 12)
 
                     Text(ExercisesCopy.shared.SESSION_COMPLETE_TITLE)
-                        .shuttlType(ShuttlType.headlineMedium)
-                        .foregroundStyle(Shuttl.textHeading)
+                        .volleyaType(VolleyaType.headlineMedium)
+                        .foregroundStyle(Volleya.textHeading)
 
                     Text(exercise.title)
-                        .shuttlType(ShuttlType.bodyMedium)
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .volleyaType(VolleyaType.bodyMedium)
+                        .foregroundStyle(Volleya.textSecondary)
                         .multilineTextAlignment(.center)
 
                     HStack(spacing: 8) {
-                        ShuttlStatTile(
+                        VolleyaStatTile(
                             value: ExercisesCopy.shared.setsCompletedStat(
                                 completed: state.completedSets,
                                 target: state.plan.sets
@@ -413,7 +418,7 @@ struct DrillSessionSheet: View {
                             unit: "",
                             label: "Sets completed"
                         )
-                        ShuttlStatTile(
+                        VolleyaStatTile(
                             value: DrillSessionKt.formatClockSeconds(seconds: state.elapsedSeconds),
                             unit: "",
                             label: "Duration"
@@ -422,8 +427,8 @@ struct DrillSessionSheet: View {
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text(ExercisesCopy.shared.HOW_DID_IT_FEEL)
-                            .shuttlType(ShuttlType.labelSmall)
-                            .foregroundStyle(Shuttl.textSecondary)
+                            .volleyaType(VolleyaType.labelSmall)
+                            .foregroundStyle(Volleya.textSecondary)
                         HStack(spacing: 8) {
                             ForEach(DrillSessionKt.allDrillEfforts, id: \.self) { effort in
                                 let active = effort == selectedEffort
@@ -431,13 +436,13 @@ struct DrillSessionSheet: View {
                                     selectedEffort = effort
                                 } label: {
                                     Text(effort.label)
-                                        .shuttlType(ShuttlType.labelMedium)
-                                        .foregroundStyle(active ? Shuttl.onAccent : Shuttl.textSecondary)
+                                        .volleyaType(VolleyaType.labelMedium)
+                                        .foregroundStyle(active ? Volleya.onAccent : Volleya.textSecondary)
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 10)
-                                        .background(active ? Shuttl.accent : Shuttl.bgSecondary, in: Capsule())
+                                        .background(active ? Volleya.accent : Volleya.bgSecondary, in: Capsule())
                                         .overlay(
-                                            Capsule().stroke(active ? Shuttl.accent : Shuttl.border, lineWidth: 1)
+                                            Capsule().stroke(active ? Volleya.accent : Volleya.border, lineWidth: 1)
                                         )
                                 }
                                 .buttonStyle(.plain)
@@ -447,19 +452,19 @@ struct DrillSessionSheet: View {
                     }
 
                     TextField(ExercisesCopy.shared.NOTE_PLACEHOLDER, text: $noteText)
-                        .shuttlType(ShuttlType.bodySmall)
-                        .foregroundStyle(Shuttl.textHeading)
+                        .volleyaType(VolleyaType.bodySmall)
+                        .foregroundStyle(Volleya.textHeading)
                         .padding(12)
-                        .background(Shuttl.bgInput, in: RoundedRectangle(cornerRadius: ShuttlRadius.small))
+                        .background(Volleya.bgInput, in: RoundedRectangle(cornerRadius: VolleyaRadius.small))
                         .overlay(
-                            RoundedRectangle(cornerRadius: ShuttlRadius.small)
-                                .stroke(Shuttl.border, lineWidth: 1)
+                            RoundedRectangle(cornerRadius: VolleyaRadius.small)
+                                .stroke(Volleya.border, lineWidth: 1)
                         )
                         .onChange(of: noteText) { _, value in
                             if value.count > 160 { noteText = String(value.prefix(160)) }
                         }
                 }
-                .padding(.horizontal, ShuttlGutter.page)
+                .padding(.horizontal, VolleyaGutter.page)
             }
 
             VStack(spacing: 10) {
@@ -484,7 +489,7 @@ struct DrillSessionSheet: View {
                 }
                 .buttonStyle(SecondaryPillButtonStyle())
             }
-            .padding(.horizontal, ShuttlGutter.page)
+            .padding(.horizontal, VolleyaGutter.page)
             .padding(.vertical, 16)
         }
     }
@@ -530,13 +535,13 @@ private struct StepperRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(label)
-                .shuttlType(ShuttlType.bodyMedium)
-                .foregroundStyle(Shuttl.textSecondary)
+                .volleyaType(VolleyaType.bodyMedium)
+                .foregroundStyle(Volleya.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             StepperCircleButton(symbol: "-", enabled: minusEnabled, action: onMinus)
             Text(valueText)
-                .shuttlType(ShuttlType.titleMedium)
-                .foregroundStyle(Shuttl.textHeading)
+                .volleyaType(VolleyaType.titleMedium)
+                .foregroundStyle(Volleya.textHeading)
                 .frame(width: 108)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -553,11 +558,11 @@ private struct StepperCircleButton: View {
     var body: some View {
         Button(action: action) {
             Text(symbol)
-                .shuttlType(ShuttlType.titleLarge)
-                .foregroundStyle(Shuttl.textHeading)
+                .volleyaType(VolleyaType.titleLarge)
+                .foregroundStyle(Volleya.textHeading)
                 .frame(width: 36, height: 36)
-                .background(Shuttl.bg, in: Circle())
-                .overlay(Circle().stroke(Shuttl.border, lineWidth: 1))
+                .background(Volleya.bg, in: Circle())
+                .overlay(Circle().stroke(Volleya.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

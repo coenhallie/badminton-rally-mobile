@@ -66,7 +66,7 @@ function postJson(body: unknown, headers: Record<string, string> = {}): Request 
 
 Deno.test("normalizeInviteCode strips hyphens/spaces and qr prefix", () => {
   assertEquals(normalizeInviteCode("k7m4-qp9r"), "K7M4QP9R");
-  assertEquals(normalizeInviteCode("shuttl-invite:K7M4-QP9R"), "K7M4QP9R");
+  assertEquals(normalizeInviteCode("volleya-invite:K7M4-QP9R"), "K7M4QP9R");
   assertEquals(normalizeInviteCode("0000-0000"), null); // 0 is excluded from Crockford alphabet
   assertEquals(normalizeInviteCode("SHORT"), null);
 });
@@ -202,4 +202,147 @@ Deno.test("redeem rolls back newly created auth user when completeRedemption thr
   assertEquals(res.status, 500);
   assertEquals(await res.json(), { error: "redemption_failed" });
   assertEquals(deletedUsers, ["new-user-1"]);
+});
+
+Deno.test("non-POST/OPTIONS methods return 405", async () => {
+  const { deps } = makeDeps();
+  const res = await handleInviteRequest(
+    new Request("https://example.supabase.co/functions/v1/redeem-player-invite", {
+      method: "GET",
+    }),
+    deps,
+  );
+  assertEquals(res.status, 405);
+  assertEquals(await res.json(), { error: "method_not_allowed" });
+});
+
+Deno.test("malformed JSON, JSON array, primitive, and unknown action return 400 invalid_request", async () => {
+  const { deps } = makeDeps();
+  const malformed = new Request("https://example.supabase.co/functions/v1/redeem-player-invite", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{not-json",
+  });
+  const rMalformed = await handleInviteRequest(malformed, deps);
+  assertEquals(rMalformed.status, 400);
+  assertEquals(await rMalformed.json(), { error: "invalid_request" });
+
+  const rArray = await handleInviteRequest(postJson(["preview"]), deps);
+  assertEquals(rArray.status, 400);
+  assertEquals(await rArray.json(), { error: "invalid_request" });
+
+  const rPrimitive = await handleInviteRequest(postJson("preview"), deps);
+  assertEquals(rPrimitive.status, 400);
+  assertEquals(await rPrimitive.json(), { error: "invalid_request" });
+
+  const rAction = await handleInviteRequest(postJson({ action: "delete", code: "K7M4-QP9R" }), deps);
+  assertEquals(rAction.status, 400);
+  assertEquals(await rAction.json(), { error: "invalid_request" });
+});
+
+Deno.test("oversized request bodies (>4096 bytes) are rejected with 413 before rate-limit or DB access", async () => {
+  let touched = false;
+  const { deps } = makeDeps({
+    checkRateLimit: async () => {
+      touched = true;
+      return true;
+    },
+    findActiveInvite: async () => {
+      touched = true;
+      return makeInvite();
+    },
+  });
+
+  // Streaming body > 4096 bytes without explicit content-length header.
+  const hugePayload = { action: "preview", code: "K7M4-QP9R", pad: "a".repeat(4100) };
+  const rStream = await handleInviteRequest(postJson(hugePayload), deps);
+  assertEquals(rStream.status, 413);
+  assertEquals(touched, false);
+
+  // Declared Content-Length > 4096 bytes.
+  const rHeader = await handleInviteRequest(
+    new Request("https://example.supabase.co/functions/v1/redeem-player-invite", {
+      method: "POST",
+      headers: { "content-type": "application/json", "content-length": "5000" },
+      body: JSON.stringify({ action: "preview", code: "K7M4-QP9R" }),
+    }),
+    deps,
+  );
+  assertEquals(rHeader.status, 413);
+  assertEquals(touched, false);
+});
+
+Deno.test("redeem rejects passwords longer than 128 characters before creating user", async () => {
+  const { deps, createdUsers } = makeDeps();
+  const res = await handleInviteRequest(
+    postJson({
+      action: "redeem",
+      code: "K7M4-QP9R",
+      email: "marco@example.com",
+      password: "a".repeat(129),
+    }),
+    deps,
+  );
+  assertEquals(res.status, 400);
+  assertEquals(createdUsers.length, 0);
+
+  // Boundary: 128-character password is accepted.
+  const ok = await handleInviteRequest(
+    postJson({
+      action: "redeem",
+      code: "K7M4-QP9R",
+      email: "marco@example.com",
+      password: "a".repeat(128),
+    }),
+    deps,
+  );
+  assertEquals(ok.status, 200);
+  assertEquals(createdUsers.length, 1);
+});
+
+Deno.test("per-code rate limit runs after code normalization and blocks before invite lookup", async () => {
+  const checkedBuckets: Array<{ key: string; max: number; window: number }> = [];
+  let lookedUp = false;
+  const { deps } = makeDeps({
+    checkRateLimit: async (bucketKey, maxAttempts, windowSeconds) => {
+      checkedBuckets.push({ key: bucketKey, max: maxAttempts, window: windowSeconds });
+      return !bucketKey.startsWith("code:");
+    },
+    findActiveInvite: async () => {
+      lookedUp = true;
+      return makeInvite();
+    },
+  });
+
+  const res = await handleInviteRequest(
+    postJson({ action: "preview", code: "volleya-invite:k7m4-qp9r" }),
+    deps,
+  );
+  assertEquals(res.status, 429);
+  assertEquals(await res.json(), { error: "rate_limited" });
+  assertEquals(lookedUp, false);
+  assertEquals(checkedBuckets.length, 2);
+  assertEquals(checkedBuckets[0].key.startsWith("ip:"), true);
+  assertEquals(checkedBuckets[1].key.startsWith("code:"), true);
+  assertEquals(checkedBuckets[1].max, 20);
+  assertEquals(checkedBuckets[1].window, 900);
+});
+
+Deno.test("responses never emit wildcard Access-Control-Allow-Origin and respect explicit ALLOWED_ORIGIN", async () => {
+  const { deps } = makeDeps();
+  Deno.env.delete("ALLOWED_ORIGIN");
+  const rDefault = await handleInviteRequest(postJson({ action: "preview", code: "K7M4-QP9R" }), deps);
+  assertEquals(rDefault.headers.get("access-control-allow-origin"), null);
+
+  Deno.env.set("ALLOWED_ORIGIN", "*");
+  try {
+    const rWildcard = await handleInviteRequest(postJson({ action: "preview", code: "K7M4-QP9R" }), deps);
+    assertEquals(rWildcard.headers.get("access-control-allow-origin"), null);
+
+    Deno.env.set("ALLOWED_ORIGIN", "https://app.volleya.com");
+    const rExplicit = await handleInviteRequest(postJson({ action: "preview", code: "K7M4-QP9R" }), deps);
+    assertEquals(rExplicit.headers.get("access-control-allow-origin"), "https://app.volleya.com");
+  } finally {
+    Deno.env.delete("ALLOWED_ORIGIN");
+  }
 });

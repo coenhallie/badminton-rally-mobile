@@ -1,11 +1,19 @@
 package com.badmintontracker.shared.local
 
+import com.badmintontracker.analysis.player.CourtSide
 import com.badmintontracker.analysis.player.MetricKind
 import com.badmintontracker.shared.prefs.RacketArm
 import io.kotest.matchers.shouldBe
 import kotlin.test.Test
 
 class MetricsFormatTest {
+
+    @Test
+    fun unknown_end_keeps_stance_but_hides_service_line_distance() {
+        val visible = visibleKinds(true, null, side = null)
+        visible.contains(MetricKind.STANCE) shouldBe true
+        visible.contains(MetricKind.BEHIND_LINE) shouldBe false
+    }
 
     @Test
     fun metres_show_two_decimals_and_angles_whole_degrees() {
@@ -77,7 +85,7 @@ class MetricsFormatTest {
 
     @Test
     fun court_tiles_need_the_court_and_the_other_arm_hides_once_an_arm_is_chosen() {
-        visibleKinds(hasCourt = true, racketArm = null) shouldBe listOf(
+        visibleKinds(hasCourt = true, racketArm = null, side = CourtSide.NEAR) shouldBe listOf(
             MetricKind.STANCE, MetricKind.BEHIND_LINE,
             MetricKind.ELBOW_LEFT, MetricKind.ELBOW_RIGHT, MetricKind.ARM_LEFT, MetricKind.ARM_RIGHT,
             MetricKind.KNEE_LEFT, MetricKind.KNEE_RIGHT, MetricKind.LEAN, MetricKind.SHOULDERS, MetricKind.HIPS,
@@ -86,7 +94,7 @@ class MetricsFormatTest {
             MetricKind.ELBOW_RIGHT, MetricKind.ARM_RIGHT, MetricKind.KNEE_LEFT, MetricKind.KNEE_RIGHT,
             MetricKind.LEAN, MetricKind.SHOULDERS, MetricKind.HIPS,
         )
-        visibleKinds(hasCourt = true, racketArm = RacketArm.LEFT) shouldBe listOf(
+        visibleKinds(hasCourt = true, racketArm = RacketArm.LEFT, side = CourtSide.FAR) shouldBe listOf(
             MetricKind.STANCE, MetricKind.BEHIND_LINE, MetricKind.ELBOW_LEFT, MetricKind.ARM_LEFT,
             MetricKind.KNEE_LEFT, MetricKind.KNEE_RIGHT, MetricKind.LEAN, MetricKind.SHOULDERS, MetricKind.HIPS,
         )

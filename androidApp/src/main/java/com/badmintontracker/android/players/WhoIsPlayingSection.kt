@@ -34,11 +34,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.badmintontracker.analysis.player.CourtSide
 import com.badmintontracker.android.scoring.SectionLabel
-import com.badmintontracker.android.ui.components.ShuttlOutlinedTextField
-import com.badmintontracker.android.ui.components.ShuttlPillTabs
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.components.VolleyaOutlinedTextField
+import com.badmintontracker.android.ui.components.VolleyaPillTabs
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.players.EndField
 import com.badmintontracker.shared.players.EndsDraft
 import com.badmintontracker.shared.players.Player
@@ -85,7 +85,7 @@ fun WhoIsPlayingSection(
     val editable = !uploading
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionLabel(PlayersCopy.WHOS_PLAYING_TITLE)
-        ShuttlPillTabs(
+        VolleyaPillTabs(
             labels = listOf(PlayersCopy.ONE_PLAYER, PlayersCopy.BOTH_PLAYERS),
             selectedIndex = if (draft.tracked == Tracked.ONE) 0 else 1,
             onSelect = { onChange(draft.withTracked(if (it == 0) Tracked.ONE else Tracked.BOTH)) },
@@ -109,7 +109,7 @@ fun WhoIsPlayingSection(
                 enabled = editable,
                 modifier = Modifier.align(Alignment.End).offset(x = textInset),
             ) {
-                Icon(ShuttlIcons.Swap, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(VolleyaIcons.Swap, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(PlayersCopy.SWAP_ENDS)
             }
@@ -139,7 +139,7 @@ private fun End(
     val near = end == CourtSide.NEAR
     val name = if (near) draft.nearName else draft.farName
     when (val field = draft.field(end)) {
-        EndField.OPPONENT -> ShuttlOutlinedTextField(
+        EndField.OPPONENT -> VolleyaOutlinedTextField(
             value = name,
             onValueChange = { onChange(draft.withName(end, it)) },
             label = PlayersCopy.OPPONENT_FIELD,
@@ -163,7 +163,7 @@ private fun End(
                 modifier = Modifier.fillMaxWidth(),
             )
             if (field == EndField.SOMEONE_ELSE) {
-                ShuttlOutlinedTextField(
+                VolleyaOutlinedTextField(
                     value = name,
                     onValueChange = { onChange(draft.withName(end, it)) },
                     label = PlayersCopy.NAME_FIELD,
@@ -191,14 +191,15 @@ private fun Court(
     far: @Composable (Modifier) -> Unit,
     near: @Composable (Modifier) -> Unit,
 ) {
-    val shape = RoundedCornerShape(ShuttlRadius.small)
+    val shape = RoundedCornerShape(VolleyaRadius.small)
     // textTertiary, the text field's own stroke, rather than outline
     // (borderSecondary): on the dark dialog fill outline is about 1.1:1, and
     // the card and its net all but vanished. iOS draws the same token.
-    val strokeColor = ShuttlTheme.extended.textTertiary
+    val strokeColor = VolleyaTheme.extended.textTertiary
     val tagStyle = MaterialTheme.typography.labelMedium
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val stackTag = density.fontScale >= 1.4f
     val tagWidth = remember(tagStyle, density) {
         val widest = listOf(PlayersCopy.FAR, PlayersCopy.NEAR).maxOf {
             measurer.measure(it, tagStyle, softWrap = false, maxLines = 1).size.width
@@ -208,17 +209,33 @@ private fun Court(
 
     @Composable
     fun Half(tag: String, line: HorizontalAlignmentLine, control: @Composable (Modifier) -> Unit) {
-        Row(Modifier.fillMaxWidth().padding(12.dp)) {
-            Text(
-                text = tag,
-                style = tagStyle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.width(tagWidth).alignBy(line),
-            )
-            Spacer(Modifier.width(12.dp))
-            control(Modifier.weight(1f).alignBy(line))
+        if (stackTag) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = tag,
+                    style = tagStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                control(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(12.dp)) {
+                Text(
+                    text = tag,
+                    style = tagStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.width(tagWidth).alignBy(line),
+                )
+                Spacer(Modifier.width(12.dp))
+                control(Modifier.weight(1f).alignBy(line))
+            }
         }
     }
 

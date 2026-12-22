@@ -6,7 +6,7 @@ import SwiftUI
 struct LoadingView: View {
     var body: some View {
         ProgressView()
-            .tint(Shuttl.textSecondary)
+            .tint(Volleya.textSecondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

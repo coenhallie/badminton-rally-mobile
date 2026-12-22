@@ -12,8 +12,8 @@ import com.badmintontracker.analysis.camera.GreyImage
  */
 class RgbImage(val width: Int, val height: Int, val argb: IntArray) {
     init {
-        require(width >= 1 && height >= 1) { "empty image $width x $height" }
-        require(argb.size == width * height) { "${argb.size} pixels for $width x $height" }
+        require(width > 0 && height > 0) { "empty image $width x $height" }
+        require(width.toLong() * height.toLong() == argb.size.toLong()) { "${argb.size} pixels for $width x $height" }
     }
 }
 

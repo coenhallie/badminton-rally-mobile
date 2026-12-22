@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -17,10 +18,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -50,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -57,16 +60,21 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.badmintontracker.android.ui.components.ConfirmDialog
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlButtonVariant
-import com.badmintontracker.android.ui.components.ShuttlStatTile
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTheme
-import com.badmintontracker.android.ui.theme.ShuttlTypeExtras
+import com.badmintontracker.android.ui.components.CourtsideHeading
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaButtonVariant
+import com.badmintontracker.android.ui.components.VolleyaStatTile
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.components.courtsideWindowSize
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaTheme
+import com.badmintontracker.android.ui.theme.VolleyaTypeExtras
 import com.badmintontracker.shared.exercises.DrillCueEvent
 import com.badmintontracker.shared.exercises.DrillEffort
 import com.badmintontracker.shared.exercises.DrillPhase
@@ -121,6 +129,7 @@ fun DrillSessionDialog(
 
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
+    val windowSize = courtsideWindowSize()
     val toneGenerator = remember {
         runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 80) }.getOrNull()
     }
@@ -199,7 +208,7 @@ fun DrillSessionDialog(
                 // Top bar: Close, Drill title, Sound toggle.
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .courtsideContentWidth()
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -219,25 +228,33 @@ fun DrillSessionDialog(
                         modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                     )
                     if (state.phase != DrillPhase.SUMMARY) {
-                        val soundShape = RoundedCornerShape(ShuttlRadius.pill)
+                        val soundShape = RoundedCornerShape(VolleyaRadius.pill)
                         Box(
                             modifier = Modifier
-                                .clip(soundShape)
-                                .background(
-                                    if (soundEnabled) MaterialTheme.colorScheme.surfaceVariant
-                                    else MaterialTheme.colorScheme.background,
-                                    soundShape,
-                                )
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, soundShape)
-                                .clickable(role = Role.Button) { soundEnabled = !soundEnabled }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.Button) { soundEnabled = !soundEnabled },
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = if (soundEnabled) "Sound on" else "Muted",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (soundEnabled) ShuttlTheme.extended.accentDark
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(soundShape)
+                                    .background(
+                                        if (soundEnabled) MaterialTheme.colorScheme.surfaceVariant
+                                        else MaterialTheme.colorScheme.background,
+                                        soundShape,
+                                    )
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, soundShape)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = if (soundEnabled) "Sound on" else "Muted",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (soundEnabled) VolleyaTheme.extended.accentDark
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
                 }
@@ -263,6 +280,7 @@ fun DrillSessionDialog(
                         exercise = exercise,
                         racketArm = racketArm,
                         state = state,
+                        windowSize = windowSize,
                         onSkipReady = {
                             val next = skipGetReady(state)
                             state = next.state
@@ -347,6 +365,7 @@ private fun SetupStage(
         Column(
             modifier = Modifier
                 .weight(1f)
+                .courtsideContentWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = COURT_GUTTER),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -354,7 +373,7 @@ private fun SetupStage(
             ExerciseVisualView(exerciseId = exercise.id, racketArm = racketArm)
 
             // Customizable volume steppers.
-            val cardShape = RoundedCornerShape(ShuttlRadius.large)
+            val cardShape = RoundedCornerShape(VolleyaRadius.large)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -364,6 +383,11 @@ private fun SetupStage(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                CourtsideHeading(
+                    title = "Session plan",
+                    icon = VolleyaIcons.Timer,
+                    tint = VolleyaTheme.extended.violet,
+                )
                 Text(
                     formatPlanSummary(plan),
                     style = MaterialTheme.typography.titleMedium,
@@ -423,10 +447,10 @@ private fun SetupStage(
 
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .courtsideContentWidth()
                 .padding(horizontal = COURT_GUTTER, vertical = 16.dp),
         ) {
-            ShuttlButton(
+            VolleyaButton(
                 text = ExercisesCopy.START_SESSION,
                 onClick = onStart,
                 modifier = Modifier.fillMaxWidth(),
@@ -444,27 +468,55 @@ private fun StepperRow(
     minusEnabled: Boolean,
     plusEnabled: Boolean,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        StepperButton("-", enabled = minusEnabled, onClick = onMinus)
-        Text(
-            text = valueText,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.width(108.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        StepperButton("+", enabled = plusEnabled, onClick = onPlus)
+    val stacked = LocalDensity.current.fontScale >= 1.5f
+    val controls: @Composable () -> Unit = {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            StepperButton("-", enabled = minusEnabled, onClick = onMinus)
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .widthIn(min = 72.dp)
+                    .padding(horizontal = 4.dp),
+                maxLines = 1,
+                softWrap = false,
+            )
+            StepperButton("+", enabled = plusEnabled, onClick = onPlus)
+        }
+    }
+    if (stacked) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                controls()
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            controls()
+        }
     }
 }
 
@@ -474,21 +526,33 @@ private fun StepperButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val symbolSize = with(LocalDensity.current) { 18.dp.toSp() }
     Box(
         modifier = Modifier
-            .size(36.dp)
-            .alpha(if (enabled) 1f else 0.35f)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.background, CircleShape)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .size(48.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = symbol,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .alpha(if (enabled) 1f else 0.35f)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.background, CircleShape)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = symbol,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = symbolSize,
+                    lineHeight = symbolSize,
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
@@ -497,6 +561,7 @@ private fun ActiveStage(
     exercise: Exercise,
     racketArm: RacketArm?,
     state: DrillSessionState,
+    windowSize: DpSize,
     onSkipReady: () -> Unit,
     onCompleteSet: () -> Unit,
     onSkipRest: () -> Unit,
@@ -509,9 +574,13 @@ private fun ActiveStage(
     val isRest = state.phase == DrillPhase.REST
     val isReady = state.phase == DrillPhase.GET_READY
     val isTimedDisplay = isReady || isRest || plan.mode == DrillWorkMode.TIMED
+    val density = LocalDensity.current
+    val fontScale = density.fontScale
+    val compactHeight = windowSize.height > 0.dp && windowSize.height < 560.dp
+    val stackButtons = fontScale >= 1.3f || (windowSize.width > 0.dp && windowSize.width < 350.dp)
 
     Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = COURT_GUTTER),
+        modifier = modifier.courtsideContentWidth().padding(horizontal = COURT_GUTTER),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Segmented set progress bar.
@@ -530,7 +599,7 @@ private fun ActiveStage(
                     modifier = Modifier
                         .weight(1f)
                         .height(6.dp)
-                        .clip(RoundedCornerShape(ShuttlRadius.pill))
+                        .clip(RoundedCornerShape(VolleyaRadius.pill))
                         .background(color),
                 )
             }
@@ -548,98 +617,117 @@ private fun ActiveStage(
             Text(
                 text = formatClockSeconds(state.elapsedSeconds),
                 style = MaterialTheme.typography.labelSmall,
-                color = ShuttlTheme.extended.textTertiary,
+                color = VolleyaTheme.extended.textTertiary,
+                maxLines = 1,
+                softWrap = false,
             )
         }
 
-        Spacer(Modifier.height(12.dp))
-
-        // Live animation dims calmly during Rest so the eye rests between sets.
-        Box(modifier = Modifier.alpha(if (isRest) 0.42f else 1f)) {
-            ExerciseVisualView(exerciseId = exercise.id, racketArm = racketArm)
-        }
-
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "${ExercisesCopy.CUE_LABEL}: ${exercise.coachingCue}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        // Centered glanceable readout (timer ring or big rep target).
-        Column(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            val phaseTitle = when {
-                state.paused -> "PAUSED"
-                isReady -> ExercisesCopy.GET_READY_LABEL
-                isRest -> "${ExercisesCopy.REST_LABEL} · NEXT SET ${state.currentSet + 1}"
-                else -> "${ExercisesCopy.WORK_LABEL} · SET ${state.currentSet} OF ${plan.sets}"
-            }
-            val phaseColor = when {
-                state.paused -> MaterialTheme.colorScheme.onSurfaceVariant
-                isRest -> ShuttlTheme.extended.warning
-                else -> ShuttlTheme.extended.accentDark
-            }
-            Text(
-                text = phaseTitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = phaseColor,
-            )
-            Spacer(Modifier.height(12.dp))
-
-            if (isTimedDisplay) {
-                val progress = if (state.phaseTotalSeconds > 0) {
-                    state.remainingSeconds.toFloat() / state.phaseTotalSeconds.toFloat()
-                } else {
-                    0f
+        // Scrollable stage body so landscape phones and large font scales never clip
+        // the timer ring or push controls off-screen.
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            val minBodyHeight = maxHeight
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = minBodyHeight)
+                    .padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+            ) {
+                if (!compactHeight) {
+                    // Live animation dims calmly during Rest so the eye rests between sets.
+                    Box(modifier = Modifier.alpha(if (isRest) 0.42f else 1f)) {
+                        ExerciseVisualView(exerciseId = exercise.id, racketArm = racketArm)
+                    }
                 }
-                val ringColor = if (isRest) ShuttlTheme.extended.warning else MaterialTheme.colorScheme.primary
-                val trackColor = MaterialTheme.colorScheme.outlineVariant
-                Box(
-                    modifier = Modifier.size(144.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val strokeW = 8.dp.toPx()
-                        drawArc(
-                            color = trackColor,
-                            startAngle = -90f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            style = Stroke(width = strokeW, cap = StrokeCap.Round),
-                        )
-                        drawArc(
-                            color = ringColor,
-                            startAngle = -90f,
-                            sweepAngle = 360f * progress.coerceIn(0f, 1f),
-                            useCenter = false,
-                            style = Stroke(width = strokeW, cap = StrokeCap.Round),
+
+                Text(
+                    text = "${ExercisesCopy.CUE_LABEL}: ${exercise.coachingCue}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = if (fontScale >= 1.3f) 3 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                val phaseTitle = when {
+                    state.paused -> "PAUSED"
+                    isReady -> ExercisesCopy.GET_READY_LABEL
+                    isRest -> "${ExercisesCopy.REST_LABEL} · NEXT SET ${state.currentSet + 1}"
+                    else -> "${ExercisesCopy.WORK_LABEL} · SET ${state.currentSet} OF ${plan.sets}"
+                }
+                val phaseColor = when {
+                    state.paused -> MaterialTheme.colorScheme.onSurfaceVariant
+                    isRest -> VolleyaTheme.extended.warning
+                    else -> VolleyaTheme.extended.accentDark
+                }
+                Text(
+                    text = phaseTitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = phaseColor,
+                    textAlign = TextAlign.Center,
+                )
+
+                if (isTimedDisplay) {
+                    val progress = if (state.phaseTotalSeconds > 0) {
+                        state.remainingSeconds.toFloat() / state.phaseTotalSeconds.toFloat()
+                    } else {
+                        0f
+                    }
+                    val ringDiameter = if (compactHeight) 112.dp else 144.dp
+                    // Sized proportionally to the fixed ring diameter so the clock
+                    // stays centered inside the circle at 2.0x accessibility font scale.
+                    val ringTextSize = with(density) { (ringDiameter * 0.23f).toSp() }
+                    val ringColor = if (isRest) VolleyaTheme.extended.violet else MaterialTheme.colorScheme.primary
+                    val trackColor = MaterialTheme.colorScheme.outlineVariant
+                    Box(
+                        modifier = Modifier.size(ringDiameter),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokeW = 8.dp.toPx()
+                            drawArc(
+                                color = trackColor,
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                            )
+                            drawArc(
+                                color = ringColor,
+                                startAngle = -90f,
+                                sweepAngle = 360f * progress.coerceIn(0f, 1f),
+                                useCenter = false,
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                            )
+                        }
+                        Text(
+                            text = if (isReady) "${state.remainingSeconds}" else formatClockSeconds(state.remainingSeconds),
+                            style = VolleyaTypeExtras.display.copy(
+                                fontSize = ringTextSize,
+                                lineHeight = ringTextSize * 1.08f,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
+                } else {
                     Text(
-                        text = if (isReady) "${state.remainingSeconds}" else formatClockSeconds(state.remainingSeconds),
-                        style = ShuttlTypeExtras.display,
+                        text = "${plan.targetReps}",
+                        style = VolleyaTypeExtras.display,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
+                    Text(
+                        text = plan.repUnit,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-            } else {
-                Text(
-                    text = "${plan.targetReps}",
-                    style = ShuttlTypeExtras.display,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = plan.repUnit,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
 
@@ -650,74 +738,106 @@ private fun ActiveStage(
         ) {
             when {
                 isReady -> {
-                    ShuttlButton(
+                    VolleyaButton(
                         text = "Start now",
                         onClick = onSkipReady,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 isRest -> {
-                    ShuttlButton(
+                    VolleyaButton(
                         text = ExercisesCopy.SKIP_REST,
                         onClick = onSkipRest,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        ShuttlButton(
+                    if (stackButtons) {
+                        VolleyaButton(
                             text = ExercisesCopy.ADD_REST_15,
                             onClick = onExtendRest,
-                            variant = ShuttlButtonVariant.Secondary,
-                            modifier = Modifier.weight(1f),
+                            variant = VolleyaButtonVariant.Secondary,
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        ShuttlButton(
+                        VolleyaButton(
                             text = if (state.paused) "Resume" else "Pause",
                             onClick = onTogglePause,
-                            variant = ShuttlButtonVariant.Secondary,
-                            modifier = Modifier.weight(1f),
+                            variant = VolleyaButtonVariant.Secondary,
+                            modifier = Modifier.fillMaxWidth(),
                         )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            VolleyaButton(
+                                text = ExercisesCopy.ADD_REST_15,
+                                onClick = onExtendRest,
+                                variant = VolleyaButtonVariant.Secondary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            VolleyaButton(
+                                text = if (state.paused) "Resume" else "Pause",
+                                onClick = onTogglePause,
+                                variant = VolleyaButtonVariant.Secondary,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
                 plan.mode == DrillWorkMode.REPS -> {
-                    ShuttlButton(
+                    VolleyaButton(
                         text = ExercisesCopy.completeSetButton(state.currentSet, plan.sets),
                         onClick = onCompleteSet,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (state.completedSets > 0) {
-                        ShuttlButton(
+                        VolleyaButton(
                             text = ExercisesCopy.FINISH_EARLY,
                             onClick = onFinishEarly,
-                            variant = ShuttlButtonVariant.Secondary,
+                            variant = VolleyaButtonVariant.Secondary,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
                 else -> {
-                    ShuttlButton(
+                    VolleyaButton(
                         text = if (state.paused) "Resume" else "Pause",
                         onClick = onTogglePause,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        ShuttlButton(
+                    if (stackButtons) {
+                        VolleyaButton(
                             text = ExercisesCopy.COMPLETE_SET,
                             onClick = onCompleteSet,
-                            variant = ShuttlButtonVariant.Secondary,
-                            modifier = Modifier.weight(1f),
+                            variant = VolleyaButtonVariant.Secondary,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                         if (state.completedSets > 0) {
-                            ShuttlButton(
+                            VolleyaButton(
                                 text = ExercisesCopy.FINISH_EARLY,
                                 onClick = onFinishEarly,
-                                variant = ShuttlButtonVariant.Secondary,
+                                variant = VolleyaButtonVariant.Secondary,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            VolleyaButton(
+                                text = ExercisesCopy.COMPLETE_SET,
+                                onClick = onCompleteSet,
+                                variant = VolleyaButtonVariant.Secondary,
                                 modifier = Modifier.weight(1f),
                             )
+                            if (state.completedSets > 0) {
+                                VolleyaButton(
+                                    text = ExercisesCopy.FINISH_EARLY,
+                                    onClick = onFinishEarly,
+                                    variant = VolleyaButtonVariant.Secondary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }
@@ -738,10 +858,12 @@ private fun SummaryStage(
     onDiscard: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val stackStats = LocalDensity.current.fontScale >= 1.5f
     Column(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .weight(1f)
+                .courtsideContentWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = COURT_GUTTER, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -757,7 +879,7 @@ private fun SummaryStage(
                 Icon(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
-                    tint = ShuttlTheme.extended.onAccent,
+                    tint = VolleyaTheme.extended.onAccent,
                     modifier = Modifier.size(30.dp),
                 )
             }
@@ -773,22 +895,46 @@ private fun SummaryStage(
                 textAlign = TextAlign.Center,
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ShuttlStatTile(
-                    value = ExercisesCopy.setsCompletedStat(state.completedSets, state.plan.sets),
-                    unit = "",
-                    label = "Sets completed",
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-                ShuttlStatTile(
-                    value = formatClockSeconds(state.elapsedSeconds),
-                    unit = "",
-                    label = "Duration",
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
+            if (stackStats) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    VolleyaStatTile(
+                        value = ExercisesCopy.setsCompletedStat(state.completedSets, state.plan.sets),
+                        unit = "",
+                        label = "Sets completed",
+                        labelMaxLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    VolleyaStatTile(
+                        value = formatClockSeconds(state.elapsedSeconds),
+                        unit = "",
+                        label = "Duration",
+                        labelMaxLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    VolleyaStatTile(
+                        value = ExercisesCopy.setsCompletedStat(state.completedSets, state.plan.sets),
+                        unit = "",
+                        label = "Sets completed",
+                        labelMaxLines = 2,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                    VolleyaStatTile(
+                        value = formatClockSeconds(state.elapsedSeconds),
+                        unit = "",
+                        label = "Duration",
+                        labelMaxLines = 2,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
             }
 
             Column(
@@ -806,7 +952,7 @@ private fun SummaryStage(
                 ) {
                     allDrillEfforts.forEach { effort ->
                         val active = effort == selectedEffort
-                        val shape = RoundedCornerShape(ShuttlRadius.pill)
+                        val shape = RoundedCornerShape(VolleyaRadius.pill)
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -824,14 +970,17 @@ private fun SummaryStage(
                                 )
                                 .semantics { selected = active }
                                 .clickable(role = Role.RadioButton) { onSelectEffort(effort) }
-                                .padding(vertical = 10.dp),
+                                .padding(horizontal = 6.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = effort.label,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (active) ShuttlTheme.extended.onAccent
+                                color = if (active) VolleyaTheme.extended.onAccent
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -845,14 +994,14 @@ private fun SummaryStage(
                     Text(
                         ExercisesCopy.NOTE_PLACEHOLDER,
                         style = MaterialTheme.typography.bodySmall,
-                        color = ShuttlTheme.extended.textTertiary,
+                        color = VolleyaTheme.extended.textTertiary,
                     )
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(ShuttlRadius.small),
+                shape = RoundedCornerShape(VolleyaRadius.small),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ShuttlTheme.extended.bgInput,
-                    unfocusedContainerColor = ShuttlTheme.extended.bgInput,
+                    focusedContainerColor = VolleyaTheme.extended.bgInput,
+                    unfocusedContainerColor = VolleyaTheme.extended.bgInput,
                     focusedBorderColor = MaterialTheme.colorScheme.primary,
                     unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
                     focusedTextColor = MaterialTheme.colorScheme.onBackground,
@@ -864,19 +1013,19 @@ private fun SummaryStage(
 
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .courtsideContentWidth()
                 .padding(horizontal = COURT_GUTTER, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            ShuttlButton(
+            VolleyaButton(
                 text = ExercisesCopy.SAVE_SESSION,
                 onClick = onSave,
                 modifier = Modifier.fillMaxWidth(),
             )
-            ShuttlButton(
+            VolleyaButton(
                 text = ExercisesCopy.DISCARD_SESSION,
                 onClick = onDiscard,
-                variant = ShuttlButtonVariant.Secondary,
+                variant = VolleyaButtonVariant.Secondary,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

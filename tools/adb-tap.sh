@@ -52,9 +52,20 @@ if [ -n "$AT" ] && [ -z "$WITHIN" ]; then
   exit 6
 fi
 
-DUMP=$(mktemp); trap 'rm -f "$DUMP"' EXIT
+DUMP=$(mktemp)
+REMOTE_DUMP=0
+cleanup() {
+  rm -f "$DUMP"
+  if [ "$REMOTE_DUMP" -eq 1 ]; then
+    "$ADB" shell rm -f /sdcard/win.xml >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+REMOTE_DUMP=1
 "$ADB" shell uiautomator dump /sdcard/win.xml >/dev/null 2>&1
 "$ADB" shell cat /sdcard/win.xml > "$DUMP" 2>/dev/null
+"$ADB" shell rm -f /sdcard/win.xml >/dev/null 2>&1 || true
+REMOTE_DUMP=0
 
 python3 - "$DUMP" "$TARGET" "$MATCH" "$FORCE" "$WITHIN" "$AT" <<'PY'
 import sys, subprocess, os, re

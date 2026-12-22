@@ -14,10 +14,15 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.headersOf
+import io.ktor.http.HttpHeaders
 import io.ktor.client.engine.mock.respondError
 import io.ktor.content.TextContent
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
@@ -54,6 +59,31 @@ private suspend fun SupabaseClient.signIn() {
 }
 
 class VideosRepositoryTest {
+
+    @Test
+    fun metadata_includes_the_last_page_and_keeps_prior_data_if_that_page_fails() = runTest {
+        var broken = false
+        val client = TestSupabase.client { request ->
+            val offset = request.url.parameters["offset"]?.toInt() ?: 0
+            if (broken && offset > 0) return@client respondError(HttpStatusCode.InternalServerError)
+            val page = (offset until minOf(1001, offset + 1000)).joinToString(",", "[", "]") {
+                """{"video_id":"v$it","title":"$broken"}"""
+            }
+            respond(
+                page,
+                headers = headersOf(
+                    HttpHeaders.ContentType to listOf("application/json"),
+                    HttpHeaders.ContentRange to listOf("$offset-${minOf(1000,offset+999)}/1001"),
+                ),
+            )
+        }
+        val subject = VideosRepositoryImpl(client)
+        subject.listMatchMetadata().getOrThrow().size shouldBe 1001
+        broken = true
+        subject.listMatchMetadata().isFailure.shouldBeTrue()
+        subject.observeMatchMetadata().first().getValue("v1000").title shouldBe "false"
+        subject.observeMatchMetadata().first().getValue("v0").title shouldBe "false"
+    }
 
     @Test
     fun createVideo_writes_title_and_description_on_the_insert() = runTest {
@@ -198,6 +228,61 @@ class VideosRepositoryTest {
     }
 
     @Test
+    fun clearing_the_account_discards_an_in_flight_metadata_response() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val client = TestSupabase.client {
+            started.complete(Unit)
+            release.await()
+            jsonResponse("""[{"video_id":"before-sign-out"}]""")
+        }
+        val repo = VideosRepositoryImpl(client)
+        val refresh = async { repo.listMatchMetadata().getOrThrow() }
+        started.await()
+        repo.clear()
+        release.complete(Unit)
+        refresh.await() shouldBe emptyList()
+        repo.observeMatchMetadata().first() shouldBe emptyMap()
+    }
+
+    @Test
+    fun older_refresh_cannot_overwrite_newer_metadata() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val client = TestSupabase.client {
+            if (started.complete(Unit)) {
+                release.await()
+                jsonResponse("""[{"video_id":"v","title":"Old"}]""")
+            } else jsonResponse("""[{"video_id":"v","title":"New"}]""")
+        }
+        val repo = VideosRepositoryImpl(client)
+        val old = async { repo.listMatchMetadata().getOrThrow() }
+        started.await()
+        repo.listMatchMetadata().getOrThrow()
+        release.complete(Unit)
+        old.await()
+        repo.observeMatchMetadata().first().getValue("v").title shouldBe "New"
+    }
+
+    @Test
+    fun a_player_edit_finishing_after_clear_does_not_recreate_the_row() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val client = TestSupabase.client {
+            started.complete(Unit)
+            release.await()
+            jsonResponse("[]")
+        }
+        val repo = VideosRepositoryImpl(client)
+        val save = async { repo.updateMatchPlayers("old", MatchPlayers.NONE, null).getOrThrow() }
+        started.await()
+        repo.clear()
+        release.complete(Unit)
+        save.await()
+        repo.observeMatchMetadata().first() shouldBe emptyMap()
+    }
+
+    @Test
     fun listMatchMetadata_fills_the_cache_every_screen_reads() = runTest {
         val client = TestSupabase.client {
             jsonResponse("""[{"video_id":"vid-1","title":"Thu League","description":null,
@@ -314,27 +399,73 @@ class VideosRepositoryTest {
     }
 
     @Test
-    fun startProcessing_resets_row_status_before_invoking_edge_function() = runTest {
-        // A re-trigger after a failed run must clear the terminal failed_* status
-        // first — otherwise the client's poll loop instantly re-reads the stale
-        // failure before the pipeline overwrites it.
+    fun startProcessing_resets_row_status_via_rpc_before_invoking_edge_function() = runTest {
+        // Direct UPDATE on videos(status, error, progress) was revoked; re-trigger
+        // must call the guarded reset_video_for_reanalysis RPC first — otherwise
+        // the client's poll loop instantly re-reads the stale failure.
         val requests = mutableListOf<Pair<HttpMethod, String>>()
-        var patchBody = ""
+        var rpcBody = ""
         val client = TestSupabase.client { request ->
             requests += request.method to request.url.encodedPath
-            if (request.method == HttpMethod.Patch) {
-                patchBody = (request.body as TextContent).text
+            if (request.url.encodedPath.endsWith("/rpc/reset_video_for_reanalysis")) {
+                rpcBody = (request.body as TextContent).text
             }
             jsonResponse("""{"ok":true}""")
         }
         val repo = VideosRepositoryImpl(client)
         repo.startProcessing("vid-1").isSuccess.shouldBeTrue()
-        val patchIndex = requests.indexOfFirst { it.first == HttpMethod.Patch && it.second.contains("/videos") }
+        val rpcIndex = requests.indexOfFirst {
+            it.first == HttpMethod.Post && it.second.endsWith("/rpc/reset_video_for_reanalysis")
+        }
         val invokeIndex = requests.indexOfFirst { it.second.contains("/functions/v1/process-video") }
-        (patchIndex >= 0).shouldBeTrue()
-        (patchIndex < invokeIndex).shouldBeTrue()
-        patchBody shouldContain "\"status\":\"uploaded\""
-        patchBody shouldContain "\"error\":null"
+        (rpcIndex >= 0).shouldBeTrue()
+        (rpcIndex < invokeIndex).shouldBeTrue()
+        rpcBody shouldContain "\"p_video_id\":\"vid-1\""
+    }
+
+    @Test
+    fun startProcessing_sanitizes_raw_edge_function_error_body() = runTest {
+        val client = TestSupabase.client { request ->
+            if (request.url.encodedPath.endsWith("/rpc/reset_video_for_reanalysis")) {
+                jsonResponse("null")
+            } else {
+                respondError(HttpStatusCode.InternalServerError, "<html>SQL error on relation \"videos\"</html>")
+            }
+        }
+        val repo = VideosRepositoryImpl(client)
+        val err = repo.startProcessing("vid-1").exceptionOrNull()
+        (err?.message ?: "") shouldContain "HTTP 500"
+        (err?.message ?: "") shouldNotContain "SQL error"
+        (err?.message ?: "") shouldNotContain "<html>"
+    }
+
+    @Test
+    fun storagePath_rejects_traversal_and_invalid_ids() {
+        VideosRepositoryImpl.storagePath("user-1", "vid_123") shouldBe "user-1/vid_123.mp4"
+        for (bad in listOf("", " ", "../evil", "a/b", "a\\b", "vid\u0000id", "a".repeat(129))) {
+            kotlin.test.assertFailsWith<IllegalArgumentException> {
+                VideosRepositoryImpl.storagePath("user-1", bad)
+            }
+        }
+    }
+
+    @Test
+    fun paged_select_stops_at_max_pages_instead_of_looping_forever() = runTest {
+        var calls = 0
+        val client = TestSupabase.client {
+            calls++
+            // Server lies about a huge count and returns 1 row per page forever.
+            respond(
+                """[{"video_id":"v$calls"}]""",
+                headers = headersOf(
+                    HttpHeaders.ContentType to listOf("application/json"),
+                    HttpHeaders.ContentRange to listOf("0-0/999999"),
+                ),
+            )
+        }
+        val repo = VideosRepositoryImpl(client)
+        repo.listMatchMetadata().isFailure.shouldBeTrue()
+        calls shouldBe 100
     }
 
     @Test

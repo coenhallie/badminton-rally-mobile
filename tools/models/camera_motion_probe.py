@@ -5,7 +5,7 @@ Task 5 of docs/plans/2026-09-27-camera-motion-design.md's implementation plan
 (.superpowers/sdd/2026-09-27-camera-motion-plan/). The Kotlin tracker
 (analysis/src/commonMain/kotlin/com/badmintontracker/analysis/camera/) has
 only ever run against synthetic textures; this script feeds it a real 72.7 s
-handheld clip (~/shuttl-corpus/IMG_5892/source.mov) by producing, once,
+handheld clip (~/volleya-corpus/IMG_5892/source.mov) by producing, once,
 everything CameraMotionCorpusTest.kt needs so the JVM test itself does no
 video decoding:
 
@@ -77,7 +77,7 @@ LONG_SERVICE_LINE_FROM_BASELINE_M = 0.76
 
 
 def default_corpus_dir() -> Path:
-    return Path.home() / "shuttl-corpus" / "IMG_5892"
+    return Path.home() / "volleya-corpus" / "IMG_5892"
 
 
 def default_tracker_repo() -> Path:

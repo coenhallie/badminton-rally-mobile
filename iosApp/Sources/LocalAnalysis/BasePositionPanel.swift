@@ -26,6 +26,8 @@ struct BasePositionPanel: View {
     let windows: [RallyWindow]
     /// Who stands at each end, for the toggle's names. See `SideToggle`.
     let sideNames: CourtSideNames?
+    var onSwitch: (Int32) -> Void = { _ in }
+    var onReview: (Double) -> Void = { _ in }
 
     /// The medians, held rather than computed in the body.
     ///
@@ -39,7 +41,14 @@ struct BasePositionPanel: View {
     /// still being computed do not read the same.
     @State private var resolved = false
     /// Which player is measured. See `shown`.
-    @State private var side: CourtSide = .near
+    @Environment(\.focusedAnalysisPlayer) private var focusedPlayerId
+    @Environment(\.matchReview) private var review
+    @State private var sideOverride: CourtSide?
+    private var side: CourtSide {
+        if let review { return review.startingSide(sideNames) ?? .near }
+        return sideOverride ?? AnalysisFocus.side(for: focusedPlayerId, names: sideNames) ?? .near
+    }
+    @State private var focus: Int32?
 
     var body: some View {
         Group {
@@ -51,11 +60,33 @@ struct BasePositionPanel: View {
                     SideToggle(
                         sides: source.tracks.map(\.side),
                         selected: shown.side,
-                        onSelect: { side = $0 },
+                        onSelect: { next in
+                            if let review { review.select(next, names: sideNames) }
+                            else { sideOverride = next }
+                        },
                         names: sideNames
                     )
-                    .padding(.horizontal, ShuttlGutter.page)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, VolleyaGutter.page)
+                    .padding(.vertical, Courtside.enabled ? 0 : VolleyaSpacing.rowGap)
+                    if let study = source.study, !study.switchWindows.isEmpty {
+                        Menu {
+                            ForEach(study.switchWindows, id: \.index) { window in
+                                let action = study.switchedBefore(index: window.index) ? "Undo switch" : "Switch"
+                                Button("\(action) before rally \(window.index) · \(Int(window.startSeconds)) s") {
+                                    onSwitch(window.index)
+                                }
+                            }
+                        } label: {
+                            let count = windows.filter { study.switchedBefore(index: $0.index) }.count
+                            Label("Change ends · \(count) marked", systemImage: "arrow.up.arrow.down")
+                        }
+                        .tint(Volleya.accent)
+                        Text("Players follow their starting end. Mark the first rally after each change.")
+                            .volleyaType(VolleyaType.bodySmall)
+                            .foregroundStyle(Volleya.textSecondary)
+                            .padding(.horizontal, VolleyaGutter.page)
+                            .padding(.top, 6)
+                    }
                     inner
                 }
             } else {
@@ -69,12 +100,21 @@ struct BasePositionPanel: View {
         // unreachable rather than one frame long. `SkeletonPanelModel.loadSkeleton`
         // reads its track the same way.
         .task(id: inputs) {
+            focus = nil
+            if let player = source?.study?.player(side: shownSide) {
+                bases = player.bases
+                resolved = true
+                return
+            }
+            resolved = false
+            bases = nil
             let chosen = shown?.track
             let rate = source?.fps ?? 0
             let rallies = windows
             let measured = await Task.detached(priority: .userInitiated) {
                 BasePositionPanel.measure(track: chosen, fps: rate, windows: rallies)
             }.value
+            guard !Task.isCancelled else { return }
             bases = measured
             resolved = true
         }
@@ -100,30 +140,87 @@ struct BasePositionPanel: View {
     @ViewBuilder
     private func content(_ bases: BasePositions) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            CourtBaseView(bases: bases, side: shownSide)
-            if let overall = bases.overall {
-                Text("Whole match: \(BasePositionFormatKt.describeBase(p: overall, side: shownSide))")
-                    .shuttlType(ShuttlType.bodyMedium)
-                    .foregroundStyle(Shuttl.text)
-                    .padding(.horizontal, ShuttlGutter.page)
+            let focused = bases.rallies.first { $0.index == focus }
+            if Courtside.enabled {
+                CourtsideHeading(title: "Base position",
+                                 detail: BasePositionFormatKt.describeTypicalBase(bases: bases, side: shownSide),
+                                 icon: "scope", tint: Courtside.violet)
+                    .courtsidePanel()
+                    .padding(.horizontal, VolleyaGutter.page)
+                    .padding(.top, VolleyaSpacing.rowGap)
+                    .padding(.bottom, VolleyaSpacing.contentGap)
+            }
+            if bases.rallies.count > 1 {
+                Menu {
+                    Button("All rally positions") { focus = nil }
+                    ForEach(bases.rallies, id: \.index) { rally in
+                        Button("Rally \(rally.index)") { focus = rally.index }
+                    }
+                } label: {
+                    Label(focused.map { "Show rally \($0.index)" } ?? "Show all rally positions",
+                          systemImage: "chevron.down")
+                }
+                .tint(Volleya.accent)
+                .padding(.horizontal, VolleyaGutter.page)
+                .padding(.vertical, 10)
+            }
+            if let focused {
+                CourtBaseView(bases: BasePositions(rallies: [focused], overall: nil), side: shownSide)
+                Text(BasePositionFormatKt.describeRally(base: focused, side: shownSide))
+                    .volleyaType(VolleyaType.bodyMedium)
+                    .padding(.horizontal, VolleyaGutter.page)
+                    .padding(.top, 8)
+            } else {
+                CourtBaseView(bases: bases, side: shownSide)
+            }
+            if !Courtside.enabled {
+                Text(BasePositionFormatKt.describeTypicalBase(bases: bases, side: shownSide))
+                    .volleyaType(VolleyaType.bodyMedium)
+                    .foregroundStyle(Volleya.text)
+                    .padding(.horizontal, VolleyaGutter.page)
                     .padding(.top, 18)
             }
             Text(
-                "The median position in each rally, from the ankles and the court marks. "
+                "Hollow dots indicate low confidence. "
                     + "Left and right are the player's own, facing the net."
             )
-            .shuttlType(ShuttlType.bodySmall)
-            .foregroundStyle(Shuttl.textTertiary)
-            .padding(.horizontal, ShuttlGutter.page)
+            .volleyaType(VolleyaType.bodySmall)
+            .foregroundStyle(Volleya.textTertiary)
+            .padding(.horizontal, VolleyaGutter.page)
             .padding(.vertical, 8)
+            if let player = source?.study?.player(side: shownSide) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(CourtSummaryKt.baseSummary(player: player))
+                        .volleyaType(VolleyaType.bodyMedium)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !player.receiving.isEmpty || !player.recoveries.isEmpty {
+                        DisclosureGroup("Review receiving and recovery") {
+                            ForEach(player.receiving, id: \.time) { sample in
+                                Button(CourtSummaryKt.receivingLabel(sample: sample, side: shownSide)) {
+                                    onReview(sample.time)
+                                }.padding(.vertical, 5)
+                            }
+                            ForEach(player.recoveries, id: \.time) { hit in
+                                Button(CourtSummaryKt.recoveryLabel(sample: hit)) {
+                                    onReview(hit.time)
+                                }.padding(.vertical, 5)
+                            }
+                        }
+                    }
+                }
+                .courtsidePanel()
+                .padding(.horizontal, VolleyaGutter.page)
+                .tint(Volleya.accent)
+                .padding(.bottom, 10)
+            }
             ForEach(bases.rallies, id: \.index) { rally in
                 Text(BasePositionFormatKt.describeRally(base: rally, side: shownSide))
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textSecondary)
-                    .padding(.horizontal, ShuttlGutter.page)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textSecondary)
+                    .padding(.horizontal, VolleyaGutter.page)
                     .padding(.vertical, 4)
             }
-            Spacer(minLength: ShuttlGutter.page)
+            Spacer(minLength: VolleyaGutter.page)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -142,6 +239,7 @@ struct BasePositionPanel: View {
     /// keying a `.task` on its identity would tie a redraw to which side of the
     /// bridge the object came from.
     private struct Inputs: Equatable {
+        let study: ObjectIdentifier?
         let samples: Int
         /// In the key so switching sides re-measures. Two sides with the same
         /// sample count would otherwise reuse the first one's medians.
@@ -161,6 +259,7 @@ struct BasePositionPanel: View {
 
     private var inputs: Inputs {
         Inputs(
+            study: source?.study.map { ObjectIdentifier($0) },
             samples: shown?.track.samples.count ?? 0,
             side: side,
             fps: source?.fps ?? 0,
@@ -243,16 +342,19 @@ private struct CourtBaseView: View {
         CourtCard {
             Canvas { context, size in
                 CourtHeatmapView.drawCourt(context: &context, size: size, marginM: CourtLayout.marginM)
-                let dot = GraphicsContext.Shading.color(Shuttl.accent.opacity(0.8))
+                let marker = Courtside.enabled ? Color(rgb: CourtsideInk.lime.dark) : Volleya.accent
+                let dot = GraphicsContext.Shading.color(marker.opacity(0.8))
                 for rally in bases.rallies {
                     let centre = CourtLayout.point(rally.position, in: size)
-                    context.fill(Self.circle(at: centre, radius: Self.dotRadius), with: dot)
+                    let mark = Self.circle(at: centre, radius: Self.dotRadius)
+                    if rally.reliable { context.fill(mark, with: dot) }
+                    else { context.stroke(mark, with: dot, lineWidth: 1.5) }
                 }
                 if let overall = bases.overall {
                     let centre = CourtLayout.point(overall, in: size)
                     context.stroke(
                         Self.circle(at: centre, radius: Self.ringRadius),
-                        with: GraphicsContext.Shading.color(Shuttl.accent),
+                        with: GraphicsContext.Shading.color(marker),
                         lineWidth: Self.ringLineWidth
                     )
                 }
@@ -266,8 +368,8 @@ private struct CourtBaseView: View {
                 let labels = bases.rallies.map { rally in
                     context.resolve(
                         Text("\(rally.index)")
-                            .shuttlCanvasType(ShuttlType.labelSmall)
-                            .foregroundStyle(Shuttl.text)
+                            .volleyaCanvasType(VolleyaType.labelSmall)
+                            .foregroundStyle(Courtside.enabled ? .white : Volleya.text)
                     )
                 }
                 let marks = zip(bases.rallies, labels).map { rally, label in
@@ -302,14 +404,17 @@ private struct CourtBaseView: View {
             }
             .accessibilityLabel(Self.spoken(bases, side: side))
         }
+        .frame(maxWidth: Courtside.enabled && bases.rallies.count <= 5 ? 240 : .infinity)
+        .frame(maxWidth: .infinity)
     }
 
     /// The picture in words, because a canvas of dots says nothing to a screen
     /// reader and the sentence under it only covers the whole match.
     private static func spoken(_ bases: BasePositions, side: CourtSide) -> String {
-        guard let overall = bases.overall else { return "Base positions" }
-        return "Base position over \(bases.rallies.count) rallies. "
-            + "Whole match: \(BasePositionFormatKt.describeBase(p: overall, side: side))"
+        if bases.overall == nil, bases.rallies.count == 1, let rally = bases.rallies.first {
+            return BasePositionFormatKt.describeRally(base: rally, side: side)
+        }
+        return BasePositionFormatKt.describeTypicalBase(bases: bases, side: side)
     }
 
     private static func circle(at centre: CGPoint, radius: CGFloat) -> Path {

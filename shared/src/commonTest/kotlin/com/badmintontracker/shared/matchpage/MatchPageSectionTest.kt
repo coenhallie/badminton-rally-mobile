@@ -202,21 +202,28 @@ class MatchPageSectionTest {
 
     // --- which section opens ---
 
-    @Test fun points_open_first_then_rallies_then_analysis_then_the_match() {
-        assertEquals(POINTS, defaultSection(listOf(POINTS, MATCH, RALLIES, ANALYSIS)))
-        assertEquals(RALLIES, defaultSection(listOf(MATCH, RALLIES, ANALYSIS)))
-        assertEquals(ANALYSIS, defaultSection(listOf(MATCH, ANALYSIS)))
+    @Test fun analysed_matches_open_analysis_even_with_points_or_rallies() {
+        assertEquals(ANALYSIS, shownSection(null, matchPageSections(only(EVERY_KIND[8]))))
+        assertEquals(ANALYSIS, shownSection(null, matchPageSections(only(EVERY_KIND[1]))))
+        assertEquals(ANALYSIS, shownSection(null, matchPageSections(only(EVERY_KIND[10]))))
+        assertEquals(ANALYSIS, shownSection(null, listOf(MATCH, ANALYSIS)))
+    }
+
+    @Test fun without_analysis_points_open_first_then_rallies_then_the_match() {
+        assertEquals(POINTS, defaultSection(listOf(POINTS, MATCH, RALLIES)))
+        assertEquals(RALLIES, defaultSection(listOf(MATCH, RALLIES)))
         assertEquals(MATCH, defaultSection(listOf(MATCH)))
         assertNull(defaultSection(emptyList()))
     }
 
     @Test fun the_coachs_choice_holds_while_the_section_exists() {
-        assertEquals(ANALYSIS, shownSection(ANALYSIS, listOf(MATCH, RALLIES, ANALYSIS)))
+        val sections = matchPageSections(only(EVERY_KIND[8]))
+        for (choice in sections) assertEquals(choice, shownSection(choice, sections))
     }
 
     // Review focus 1: the file removed while Match is showing.
     @Test fun a_chosen_section_that_goes_away_falls_back_to_the_default() {
-        assertEquals(RALLIES, shownSection(MATCH, listOf(RALLIES, ANALYSIS)))
+        assertEquals(ANALYSIS, shownSection(MATCH, listOf(RALLIES, ANALYSIS)))
     }
 
     @Test fun no_choice_yet_opens_the_default() {

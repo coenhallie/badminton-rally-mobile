@@ -36,7 +36,7 @@ fun buildFilteredTrack(
     videoHeight: Int,
     courtCorners: List<Point>?,
 ): Map<Int, ShuttleSample> {
-    val fpsScale = if (fps > 0) 30.0 / fps else 1.0
+    val fpsScale = if (fps.isFinite() && fps > 0.0) 30.0 / fps else 1.0
     val longEdge = max(videoWidth, videoHeight).toDouble()
     // Integer thresholds, not the raw products. The worker truncates both
     // with int(), and the gap is not cosmetic: at 1920x1080 and 60fps the
@@ -47,7 +47,9 @@ fun buildFilteredTrack(
     val staticDist = max(4, (0.013 * longEdge * fpsScale).toInt())
     val minMove = max(2, (0.007 * longEdge * fpsScale).toInt())
 
-    val roi = courtCorners?.let { courtRoi(it) }
+    val roi = courtCorners
+        ?.takeIf { it.size >= 3 && it.all { p -> p.x.isFinite() && p.y.isFinite() } }
+        ?.let { courtRoi(it) }
 
     val clusters = ArrayList<Cluster>()
     var prev: Point? = null
@@ -55,7 +57,7 @@ fun buildFilteredTrack(
 
     for (frame in raw.keys.sorted()) {
         val s = raw.getValue(frame)
-        if (!s.visible) {
+        if (!s.visible || !s.x.isFinite() || !s.y.isFinite()) {
             out[frame] = ShuttleSample.INVISIBLE
             continue
         }
@@ -105,7 +107,8 @@ fun buildFilteredTrack(
  * inclusion for any position sitting on the ROI edge.
  */
 private fun courtRoi(corners: List<Point>): List<Point> =
-    corners.expandedAbout(1.02).truncated().expandedAbout(1.15).truncated()
+    if (corners.isEmpty()) emptyList()
+    else corners.expandedAbout(1.02).truncated().expandedAbout(1.15).truncated()
 
 private fun List<Point>.truncated(): List<Point> =
     map { Point(it.x.toInt().toDouble(), it.y.toInt().toDouble()) }

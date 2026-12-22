@@ -1,10 +1,10 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "@supabase/supabase-js";
 import {
   type ActiveInviteRecord,
   type CompleteRedemptionResult,
   type CreateUserResult,
   type InviteDeps,
-  CORS_HEADERS,
+  buildCorsHeaders,
   handleInviteRequest,
 } from "./handler.ts";
 
@@ -73,7 +73,7 @@ function getDeps(): InviteDeps {
         email,
         password,
         email_confirm: true,
-        app_metadata: { account_role: "player" },
+        app_metadata: { account_role: "player", email_verified_by_owner: false },
       });
       if (error || !data.user) {
         const msg = (error?.message ?? "").toLowerCase();
@@ -144,7 +144,8 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: "internal_error" }), {
       status: 500,
       headers: {
-        ...CORS_HEADERS,
+        ...buildCorsHeaders(),
+        "cache-control": "no-store",
         "content-type": "application/json; charset=utf-8",
       },
     });

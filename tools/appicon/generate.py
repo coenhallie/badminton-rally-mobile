@@ -1,15 +1,14 @@
-"""Write the SHUTTL. app icon into androidApp/ and iosApp/.
+"""Write the Volleya app icon into androidApp/ and iosApp/.
 
-The mark is "S." - the wordmark's first letter plus its trailing period, set in
-Archivo Bold, the app's own typeface. The full "SHUTTL." does not survive
-Android's adaptive mask: only the inner 66/108 circle is guaranteed visible, so
-at a 48dp launcher size seven glyphs get about 4dp each and turn to mush.
+The mark uses the wordmark's initial and trailing period in Archivo Bold.
+The full wordmark is hard to read at launcher sizes inside Android's
+66dp safe circle.
 """
 import pathlib
 
 from render import REPO, INK, PAPER, draw_wordmark, circle_mask, ink_aspect
 
-MARK = "S."
+MARK = "V."
 FG, BG = PAPER, INK          # white mark on a near-black tile
 FULL_RATIO = 0.46            # ink width, as a fraction of a full-bleed square
 

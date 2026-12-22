@@ -53,7 +53,7 @@ struct ClipDetailView: View {
         // The page's own colour, as the Match section draws it. The notes list
         // is clear, so without this the page showed the system background,
         // which in dark is pure black against the palette's near-black.
-        .background(Shuttl.bg)
+        .background(Volleya.bg)
         .sheet(isPresented: $showAddSheet) {
             AddAnnotationSheet(
                 labels: model.labels,
@@ -61,7 +61,6 @@ struct ClipDetailView: View {
                     Task { await model.add(label: label, body: body) }
                 }
             )
-            .presentationDetents([.medium, .large])
         }
         .alert("Delete note?", isPresented: Binding(
             get: { deleteTarget != nil },
@@ -88,7 +87,7 @@ struct ClipDetailView: View {
         // The card takes the video's own ratio rather than a share of the
         // screen: the mock sizes it that way, and the 60% slab this replaced
         // letterboxed a 16:9 clip with black above and below it.
-        ShuttlPlayer(
+        VolleyaPlayer(
             player: model.player,
             prefs: rally.playbackPrefs,
             step: { model.stepFrames($0) },
@@ -116,16 +115,20 @@ struct ClipDetailView: View {
         }
 
         HStack {
+            if Courtside.enabled { CourtsideGlyph(symbol: "play.rectangle") }
             Text(model.displayTitle ?? "")
-                .shuttlType(ShuttlType.headlineMedium)
-                .foregroundStyle(Shuttl.textHeading)
+                .volleyaType(VolleyaType.headlineMedium)
+                .foregroundStyle(Volleya.textHeading)
             Spacer()
             if model.isOwner {
                 Button {
                     showAddSheet = true
                 } label: {
                     Image(systemName: "plus")
-                        .frame(minWidth: ShuttlTarget.minimum, minHeight: ShuttlTarget.minimum)
+                        .foregroundStyle(Courtside.enabled ? Volleya.onAccent : Color.accentColor)
+                        .frame(width: 38, height: 38)
+                        .background(Courtside.enabled ? Courtside.accent : .clear, in: Circle())
+                        .frame(minWidth: VolleyaTarget.minimum, minHeight: VolleyaTarget.minimum)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Add note")
@@ -143,29 +146,37 @@ struct ClipDetailView: View {
     private func annotationRow(_ annotation: RallyAnnotation, model: ClipDetailModel) -> some View {
         HStack(spacing: 12) {
             Text(formatTimestamp(annotation.timestampSeconds))
-                .shuttlType(ShuttlType.bodySmall, monospacedDigit: true)
-                .foregroundStyle(Shuttl.textSecondary)
-            if let name = annotation.labelName {
-                LabelBadge(name: name, colorKey: annotation.labelColor)
+                .volleyaType(VolleyaType.bodySmall, monospacedDigit: true)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(Courtside.enabled ? Courtside.accent : Volleya.textSecondary)
+                .padding(Courtside.enabled ? 8 : 0)
+                .background(Courtside.enabled ? Courtside.accent.opacity(0.10) : .clear, in: Capsule())
+            VStack(alignment: .leading, spacing: 4) {
+                if let name = annotation.labelName {
+                    LabelBadge(name: name, colorKey: annotation.labelColor)
+                }
+                if !annotation.body.isEmpty {
+                    Text(annotation.body)
+                        .volleyaType(VolleyaType.titleMedium)
+                        .foregroundStyle(Volleya.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            if !annotation.body.isEmpty {
-                Text(annotation.body)
-                    .shuttlType(ShuttlType.titleMedium)
-                    .foregroundStyle(Shuttl.text)
-            }
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
             if model.isOwner {
                 Button {
                     deleteTarget = annotation
                 } label: {
                     Image(systemName: "trash")
-                        .frame(minWidth: ShuttlTarget.minimum, minHeight: ShuttlTarget.minimum)
+                        .frame(minWidth: VolleyaTarget.minimum, minHeight: VolleyaTarget.minimum)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Delete note")
             }
         }
+        .courtsidePanel(inset: 10)
         .contentShape(Rectangle())
         .onTapGesture { model.seek(to: annotation.timestampSeconds) }
     }

@@ -15,7 +15,7 @@ object SignInCopy {
      * The splash's and the sign-in screen's title, in the title bar's slot.
      * The list's own title ("Matches") takes the same slot once signed in.
      */
-    const val WORDMARK = "SHUTTL."
+    const val WORDMARK = "Volleya."
 
     /** The page heading under the title bar: what this screen is for. */
     const val TITLE = "Sign in"

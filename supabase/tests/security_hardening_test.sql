@@ -359,4 +359,64 @@ select pg_temp.expect_sqlstate(
     '23503'
 );
 
+------------------------------------------------------------------
+-- 5. Audit hardening: RPC privileges, trigger revokes, search_path
+------------------------------------------------------------------
+
+do $$
+declare
+    v_fn text;
+begin
+    foreach v_fn in array array[
+        'public.share_match(uuid, text)',
+        'public.unshare_match(uuid, uuid)',
+        'public.list_match_shares(uuid)',
+        'public.list_received_match_shares()',
+        'public.leave_shared_match(uuid)',
+        'public.reset_video_for_reanalysis(uuid)'
+    ] loop
+        if has_function_privilege('anon', v_fn, 'EXECUTE') then
+            raise exception 'anon must not have EXECUTE on %', v_fn;
+        end if;
+    end loop;
+
+    foreach v_fn in array array[
+        'public.unshare_match(uuid, uuid)',
+        'public.list_match_shares(uuid)',
+        'public.list_received_match_shares()',
+        'public.leave_shared_match(uuid)',
+        'public.check_match_players_owner()',
+        'public.forget_player_on_delete()'
+    ] loop
+        if not exists (
+            select 1 from pg_catalog.pg_proc p
+             where p.oid = v_fn::regprocedure
+               and exists (
+                   select 1 from unnest(p.proconfig) cfg
+                    where cfg ~ '^search_path=.*pg_catalog'
+               )
+        ) then
+            raise exception 'function % missing pinned pg_catalog search_path', v_fn;
+        end if;
+    end loop;
+
+    if exists (
+        select 1
+          from pg_catalog.pg_proc p
+          join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+         where n.nspname = 'public'
+           and p.prorettype = 'pg_catalog.trigger'::regtype
+           and not exists (
+               select 1 from pg_catalog.pg_depend d
+                where d.objid = p.oid and d.deptype = 'e'
+           )
+           and (
+               has_function_privilege('anon', p.oid, 'EXECUTE')
+               or has_function_privilege('authenticated', p.oid, 'EXECUTE')
+           )
+    ) then
+        raise exception 'public trigger function still executable by anon or authenticated';
+    end if;
+end $$;
+
 rollback;

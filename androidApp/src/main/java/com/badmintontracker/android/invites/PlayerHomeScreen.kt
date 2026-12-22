@@ -5,13 +5,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -69,23 +68,23 @@ import com.badmintontracker.android.localanalysis.PlayerDrillsTab
 import com.badmintontracker.android.match.MatchPageGutter
 import com.badmintontracker.android.match.MatchSectionGap
 import com.badmintontracker.android.players.PlayerAvatar
-import com.badmintontracker.android.players.PlayerAvatarProfileSize
 import com.badmintontracker.android.players.PlayerAvatarRowSize
 import com.badmintontracker.android.players.PlayerCreation
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlEmptyState
-import com.badmintontracker.android.ui.components.ShuttlPillTabs
-import com.badmintontracker.android.ui.components.ShuttlStatTile
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTypeExtras
+import com.badmintontracker.android.players.PlayerMatchTiles
+import com.badmintontracker.android.players.PlayerProfileHeader
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaEmptyState
+import com.badmintontracker.android.ui.components.VolleyaPillTabs
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaTypeExtras
 import com.badmintontracker.shared.exercises.DrillProgressRepository
 import com.badmintontracker.shared.invites.LinkedPlayerProfile
 import com.badmintontracker.shared.invites.PlayerInviteCopy
 import com.badmintontracker.shared.matchlist.MatchListItem
 import com.badmintontracker.shared.players.PlayerSummary
 import com.badmintontracker.shared.players.PlayersCopy
-import com.badmintontracker.shared.players.lastMatchTile
 import com.badmintontracker.shared.players.playerSummary
 import com.badmintontracker.shared.repo.MediaRepository
 import com.badmintontracker.shared.repo.SharesRepository
@@ -141,7 +140,7 @@ fun PlayerHomeScreen(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
         snackbarHost = {
             SnackbarHost(snackbarHostState, Modifier.windowInsetsPadding(HorizontalSafeDrawing)) { data ->
-                Snackbar(data, shape = RoundedCornerShape(ShuttlRadius.medium))
+                Snackbar(data, shape = RoundedCornerShape(VolleyaRadius.medium))
             }
         },
     ) { padding ->
@@ -150,10 +149,10 @@ fun PlayerHomeScreen(
                 .fillMaxSize()
                 .windowInsetsPadding(HorizontalSafeDrawing),
         ) {
-            HomeTopBar(SignInCopy.WORDMARK, titleStyle = ShuttlTypeExtras.wordmark) {
+            HomeTopBar(SignInCopy.WORDMARK, titleStyle = VolleyaTypeExtras.wordmark) {
                 IconButton(onClick = onSettings) {
                     Icon(
-                        ShuttlIcons.Settings,
+                        VolleyaIcons.Settings,
                         contentDescription = MatchPageCopySettings,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
@@ -185,17 +184,18 @@ fun PlayerHomeScreen(
                                     .padding(top = 48.dp, bottom = padding.calculateBottomPadding() + 24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                ShuttlEmptyState(
-                                    icon = ShuttlIcons.PersonStanding,
+                                VolleyaEmptyState(
+                                    icon = VolleyaIcons.PersonStanding,
                                     title = PlayerInviteCopy.UNLINKED_TITLE,
                                     body = PlayerInviteCopy.UNLINKED_BODY,
                                     action = {
-                                        ShuttlButton(
+                                        VolleyaButton(
                                             text = PlayerInviteCopy.UNLINKED_CTA,
                                             onClick = { redeemSheetOpen = true },
                                             compact = true,
                                         )
                                     },
+                                    modifier = Modifier.courtsideContentWidth(),
                                 )
                             }
                         }
@@ -339,16 +339,17 @@ private fun LinkedProfileBody(
     var switcherOpen by remember { mutableStateOf(false) }
     val matchesListState = rememberLazyListState()
     val tabStates = rememberSaveableStateHolder()
+    val largeFont = LocalDensity.current.fontScale >= 1.4f
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Header with player avatar, name, coach subtitle, and optional multi-coach switcher.
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .courtsideContentWidth()
                 .padding(horizontal = MatchPageGutter, vertical = 8.dp),
         ) {
             val canSwitch = allProfiles.size > 1
-            val headerShape = RoundedCornerShape(ShuttlRadius.medium)
+            val headerShape = RoundedCornerShape(VolleyaRadius.medium)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -367,28 +368,30 @@ private fun LinkedProfileBody(
                     ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PlayerAvatar(profile.name, PlayerAvatarRowSize)
-                Spacer(Modifier.width(12.dp))
+                if (!largeFont) {
+                    PlayerAvatar(profile.name, PlayerAvatarRowSize)
+                    Spacer(Modifier.width(12.dp))
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = profile.name,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
+                        maxLines = if (largeFont) 3 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = PlayerInviteCopy.coachedBy(profile.coachEmail),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = if (largeFont) 3 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (canSwitch) {
                     Spacer(Modifier.width(8.dp))
                     Icon(
-                        ShuttlIcons.ChevronDown,
+                        VolleyaIcons.ChevronDown,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
@@ -432,12 +435,15 @@ private fun LinkedProfileBody(
             }
         }
 
-        ShuttlPillTabs(
+        VolleyaPillTabs(
             labels = listOf(PlayersCopy.TAB_PROFILE, PlayersCopy.TAB_MATCHES, PlayersCopy.TAB_DRILLS),
             selectedIndex = tab,
             onSelect = { tab = it },
-            modifier = Modifier.padding(start = MatchPageGutter, end = MatchPageGutter, top = 4.dp),
+            modifier = Modifier
+                .courtsideContentWidth()
+                .padding(start = MatchPageGutter, end = MatchPageGutter, top = 4.dp),
             groupLabel = PlayersCopy.PAGE_SECTIONS,
+            menuWhenNarrow = true,
         )
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -495,81 +501,40 @@ private fun LinkedProfileTab(
         onRefresh = onRefresh,
         modifier = Modifier.fillMaxSize(),
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = MatchPageGutter, end = MatchPageGutter, top = MatchSectionGap, bottom = bottom),
+                .verticalScroll(rememberScrollState()),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PlayerAvatar(profile.name, PlayerAvatarProfileSize)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = profile.name,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    PlayersCopy.handLine(profile.racketArm)?.let { hand ->
-                        Text(
-                            text = hand,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(20.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val tile = Modifier.weight(1f).fillMaxHeight()
-                ShuttlStatTile(
-                    value = summary.matchCount.toString(),
-                    unit = "",
-                    label = PlayersCopy.TILE_MATCHES,
-                    modifier = tile,
-                    compact = true,
-                )
-                ShuttlStatTile(
-                    value = summary.rallyCount.toString(),
-                    unit = "",
-                    label = PlayersCopy.TILE_RALLIES,
-                    modifier = tile,
-                    compact = true,
-                )
-                ShuttlStatTile(
-                    value = lastMatchTile(summary),
-                    unit = "",
-                    label = PlayersCopy.TILE_LAST_MATCH,
-                    modifier = tile,
-                    compact = true,
-                )
-            }
-
-            Spacer(Modifier.height(20.dp))
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(ShuttlRadius.large))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                    .courtsideContentWidth()
+                    .padding(start = MatchPageGutter, end = MatchPageGutter, top = MatchSectionGap, bottom = bottom),
             ) {
-                Text(
-                    text = PlayerInviteCopy.coachedBy(profile.coachEmail),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = PlayerInviteCopy.linkedDateLabel(profile.linkedAt),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                PlayerProfileHeader(profile.name, PlayersCopy.handLine(profile.racketArm))
+                Spacer(Modifier.height(20.dp))
+                PlayerMatchTiles(summary)
+
+                Spacer(Modifier.height(20.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(VolleyaRadius.large))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = PlayerInviteCopy.coachedBy(profile.coachEmail),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = PlayerInviteCopy.linkedDateLabel(profile.linkedAt),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

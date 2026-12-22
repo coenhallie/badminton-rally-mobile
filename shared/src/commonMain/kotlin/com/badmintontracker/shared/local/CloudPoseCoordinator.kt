@@ -4,7 +4,11 @@ import com.badmintontracker.analysis.player.PlayerTrack
 import com.badmintontracker.analysis.player.RejectionReason
 import com.badmintontracker.analysis.raw.RawInference
 import com.badmintontracker.analysis.raw.RawInferenceCodec
+import com.badmintontracker.analysis.replay.hasReplayShuttleObservations
 import com.badmintontracker.shared.repo.CloudPoseRepository
+import com.badmintontracker.shared.invites.PlayerInviteCopy
+import com.badmintontracker.shared.util.runSuspendCatching
+import kotlinx.coroutines.CancellationException
 
 /**
  * Fetches one video's cloud pose artifact and turns it into a stored analysis.
@@ -37,7 +41,7 @@ class CloudPoseCoordinator(
         videoId: String,
         onProgress: (Float) -> Unit = {},
         save: (CloudPoseOutcome) -> Unit,
-    ): Result<Boolean> = runCatching {
+    ): Result<Boolean> = runSuspendCatching {
         // The marks ride on the artifact, from the same videos row. Not taken
         // as a parameter: a match uploaded from another of this coach's
         // phones has no LocalVideoEntry here and so no local copy of them,
@@ -52,7 +56,7 @@ class CloudPoseCoordinator(
                 // only way to tell "the worker published nothing" from "the app
                 // never asked" is a logcat pull and a reading of this file.
                 log("video $videoId: no pose artifact in results_meta, nothing to install")
-                return@runCatching false
+                return@runSuspendCatching false
             }
         log("cloud pose: ${artifact.frameCount} frames at ${artifact.storagePath}")
 
@@ -65,7 +69,14 @@ class CloudPoseCoordinator(
         // throw becomes a failed Result here rather than a video that quietly
         // has no heatmap. See RawInferenceCodec's Reader.take.
         val raw = RawInferenceCodec.decode(bytes)
-        val outcome = poseOnlyAnalysis(raw, artifact.keypoints)
+        // A missing clip list must never cost a player their tracks or heatmap.
+        val clips = if (raw.hasReplayShuttleObservations()) {
+            repository.clipTimings(videoId).getOrElse {
+                log("cloud pose: clip timing unavailable, using unsegmented replay")
+                emptyList()
+            }
+        } else emptyList()
+        val outcome = poseOnlyAnalysis(raw, artifact.keypoints, clips)
         outcome.selections.forEach { selection ->
             log(
                 "cloud pose ${selection.side}: ${selection.track.samples.size} samples over " +
@@ -78,6 +89,22 @@ class CloudPoseCoordinator(
         onProgress(1f)
         true
     }
+    /** A native store must positively acknowledge the write before progress reaches 100%. */
+    suspend fun installChecked(
+        videoId: String, onProgress: (Float) -> Unit, save: (CloudPoseOutcome) -> Boolean,
+    ): Result<Boolean> = install(videoId, onProgress) { outcome ->
+        if (!save(outcome)) throw CloudPoseStorageFailure()
+    }
+}
+
+class CloudPoseStorageFailure : IllegalStateException(PlayerInviteCopy.ANALYSIS_STORAGE_FAILED)
+class CloudPoseUnavailable : IllegalStateException(PlayerInviteCopy.ANALYSIS_UNAVAILABLE)
+
+fun cloudPoseError(error: Throwable): String = when (error) {
+    is CancellationException -> throw error
+    is CloudPoseStorageFailure -> PlayerInviteCopy.ANALYSIS_STORAGE_FAILED
+    is CloudPoseUnavailable -> PlayerInviteCopy.ANALYSIS_UNAVAILABLE
+    else -> PlayerInviteCopy.ANALYSIS_DOWNLOAD_FAILED
 }
 
 /**

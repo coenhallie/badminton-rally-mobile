@@ -54,8 +54,8 @@ struct ScoreEditSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text(match.scoreEditTitle())
-                    .shuttlType(ShuttlType.headlineMedium)
-                    .foregroundStyle(Shuttl.textHeading)
+                    .volleyaType(VolleyaType.headlineMedium)
+                    .foregroundStyle(Volleya.textHeading)
 
                 HStack(spacing: 12) {
                     tile(left, plan)
@@ -66,8 +66,8 @@ struct ScoreEditSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
 
                 Text(problem ?? plan?.summary ?? "")
-                    .shuttlType(ShuttlType.bodyMedium)
-                    .foregroundStyle(problem != nil ? Shuttl.error : Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.bodyMedium)
+                    .foregroundStyle(problem != nil ? Volleya.error : Volleya.textSecondary)
                     .multilineTextAlignment(.center)
                     // Two lines held whatever it says, so the buttons below stay put
                     // while the numbers change under the coach's thumb.
@@ -111,7 +111,7 @@ struct ScoreEditSheet: View {
         .presentationDetents([.height(contentHeight)])
         .presentationDragIndicator(.visible)
         // Android's sheet colour, surfaceVariant, is this token.
-        .presentationBackground(Shuttl.bgSecondary)
+        .presentationBackground(Volleya.bgSecondary)
     }
 
     @ViewBuilder
@@ -126,7 +126,7 @@ struct ScoreEditSheet: View {
 
         VStack(spacing: 12) {
             Text(name)
-                .shuttlType(ShuttlType.titleLarge)
+                .volleyaType(VolleyaType.titleLarge)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
@@ -143,7 +143,7 @@ struct ScoreEditSheet: View {
             .multilineTextAlignment(.center)
             // The type scale's display role, bold like the board's numerals.
             // Android draws the same role, so the two sheets match.
-            .shuttlType(ShuttlType.display)
+            .volleyaType(VolleyaType.display)
             .fontWeight(.bold)
             .foregroundStyle(.white)
             .tint(.white)
@@ -152,7 +152,7 @@ struct ScoreEditSheet: View {
             .frame(maxWidth: .infinity)
             // The field is drawn as a field: a well in the tile, so it reads as
             // something to tap and type into, not just a number.
-            .background(Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: ShuttlRadius.small))
+            .background(Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: VolleyaRadius.small))
             .accessibilityLabel("\(name) score")
 
             HStack {
@@ -170,7 +170,7 @@ struct ScoreEditSheet: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(side == .home ? Shuttl.sideHome : Shuttl.sideAway, in: RoundedRectangle(cornerRadius: ShuttlRadius.medium))
+        .background(side == .home ? Volleya.sideHome : Volleya.sideAway, in: RoundedRectangle(cornerRadius: VolleyaRadius.medium))
     }
 
     /// Where a side stands on the serve after the edit, as its tile shows it.
@@ -188,15 +188,15 @@ struct ScoreEditSheet: View {
             // The board's own word, so the pill reads the same in both places.
             // "Serves next" did not fit a tile on one line at the largest size.
             Text("SERVE")
-                .shuttlType(ShuttlType.labelMedium)
+                .volleyaType(VolleyaType.labelMedium)
                 .lineLimit(1)
                 .foregroundStyle(serving ? Color.black : Color.white.opacity(0.85))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(serving ? Color.white : Color.clear, in: RoundedRectangle(cornerRadius: ShuttlRadius.extraSmall))
+                .background(serving ? Color.white : Color.clear, in: RoundedRectangle(cornerRadius: VolleyaRadius.extraSmall))
                 .overlay {
                     if !serving {
-                        RoundedRectangle(cornerRadius: ShuttlRadius.extraSmall)
+                        RoundedRectangle(cornerRadius: VolleyaRadius.extraSmall)
                             .strokeBorder(Color.white.opacity(0.6), lineWidth: 1)
                     }
                 }
@@ -207,7 +207,7 @@ struct ScoreEditSheet: View {
                 onServe()
             } label: {
                 pill
-                    .frame(minWidth: ShuttlTarget.minimum, minHeight: ShuttlTarget.minimum)
+                    .frame(minWidth: VolleyaTarget.minimum, minHeight: VolleyaTarget.minimum)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -215,7 +215,7 @@ struct ScoreEditSheet: View {
             .accessibilityHint("Serve next")
         } else {
             pill
-                .frame(minWidth: ShuttlTarget.minimum, minHeight: ShuttlTarget.minimum)
+                .frame(minWidth: VolleyaTarget.minimum, minHeight: VolleyaTarget.minimum)
                 .opacity(mark == .none ? 0 : 1)
                 .accessibilityHidden(mark == .none)
                 .accessibilityLabel("Serves next")
@@ -230,7 +230,7 @@ struct ScoreEditSheet: View {
             action()
         } label: {
             Image(systemName: symbol)
-                .shuttlType(ShuttlType.headlineMedium)
+                .volleyaType(VolleyaType.headlineMedium)
                 .foregroundStyle(.white)
                 .frame(width: 48, height: 48)
                 .background(Color.white.opacity(0.16), in: Circle())

@@ -94,14 +94,16 @@ final class ExercisesPanelTests: XCTestCase {
             fps: fps,
             windows: windows,
             side: .near,
-            racketArm: CourtSideNamesKt.profileArm(side: .near, names: names)
+            racketArm: CourtSideNamesKt.profileArm(side: .near, names: names),
+            isDoubles: false
         )
         let farReport = ExerciseAdvisorKt.adviseExercisesForTrack(
             track: PlayerTrack(samples: farSamples, framesWithPose: Int32(farSamples.count), rejections: [:]),
             fps: fps,
             windows: windows,
             side: .far,
-            racketArm: CourtSideNamesKt.profileArm(side: .far, names: names)
+            racketArm: CourtSideNamesKt.profileArm(side: .far, names: names),
+            isDoubles: false
         )
 
         XCTAssertEqual(nearReport.status, .suggestions)
@@ -167,8 +169,14 @@ final class ExercisesPanelTests: XCTestCase {
         XCTAssertFalse(rightCourt.smoothRoute.isEmpty)
 
         let smash = ExerciseVisualsKt.visualFor(exerciseId: "jump-smash-and-follow")
-        let impactPose = ExerciseVisualsKt.samplePose(sequence: smash.pose, phase01: 0.38, mirrorX: false)
-        XCTAssertNotNil(impactPose.shuttle)
+        let hit = try XCTUnwrap(smash.pose.keyframes.firstIndex { $0.shot == .smash })
+        let phase = smash.pose.phaseAt(index: Int32(hit))
+        let impactPose = ExerciseVisualsKt.samplePose(sequence: smash.pose, phase01: phase, mirrorX: false)
+        XCTAssertGreaterThan(try XCTUnwrap(impactPose.shuttle).impactFlash, 0.99)
+        XCTAssertEqual(Int(impactPose.keyframeIndex), hit)
+        let smashPath = try XCTUnwrap(smash.courtPath)
+        XCTAssertEqual(smashPath.destinationLabel(index: Int32(hit), mirrorX: false), "Rear right")
+        XCTAssertEqual(smashPath.destinationLabel(index: Int32(hit), mirrorX: true), "Rear left")
         XCTAssertGreaterThan(impactPose.keyframeCount, 1)
 
         let offCourt = ExerciseVisualsKt.visualFor(exerciseId: "split-squat-endurance")

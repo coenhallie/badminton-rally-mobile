@@ -13,10 +13,14 @@ import java.nio.FloatBuffer
  * a native LiteRT runtime as a designed-for escape hatch, and every
  * `OrtSession` that reaches a caller closes that hatch a little further.
  */
-class OnnxSession(modelPath: String, provider: Provider = Provider.CPU) : Closeable {
+class OnnxSession(
+    modelPath: String,
+    provider: Provider = Provider.CPU,
+    useCpuArena: Boolean = true,
+) : Closeable {
 
     private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
-    private val session: OrtSession = options(provider).use { opts ->
+    private val session: OrtSession = options(provider, useCpuArena).use { opts ->
         env.createSession(modelPath, opts)
     }
 
@@ -39,12 +43,16 @@ class OnnxSession(modelPath: String, provider: Provider = Provider.CPU) : Closea
          * so each is tried independently and the outcome is recorded rather
          * than assumed.
          */
-        fun options(provider: Provider): OrtSession.SessionOptions {
+        fun options(provider: Provider, useCpuArena: Boolean): OrtSession.SessionOptions {
             val o = OrtSession.SessionOptions()
             o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
             val threads = minOf(4, maxOf(1, Runtime.getRuntime().availableProcessors() / 2))
             o.setIntraOpNumThreads(threads)
             o.setInterOpNumThreads(1)
+            if (!useCpuArena) {
+                o.setCPUArenaAllocator(false)
+                o.setMemoryPatternOptimization(false)
+            }
             // Adding a provider must never fail the session: a slow analysis
             // beats none, and both of these can legitimately decline.
             when (provider) {

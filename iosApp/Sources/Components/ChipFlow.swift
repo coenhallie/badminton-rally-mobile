@@ -36,7 +36,7 @@ struct ChipFlow: Layout {
         for row in rows(of: subviews, within: bounds.width) {
             var x = bounds.minX + (centered ? max(0, (bounds.width - row.width) / 2) : 0)
             for index in row.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
+                let size = chipSize(subviews[index], within: bounds.width)
                 subviews[index].place(
                     at: CGPoint(x: x, y: y),
                     anchor: .topLeading,
@@ -56,11 +56,19 @@ struct ChipFlow: Layout {
         var height: CGFloat = 0
     }
 
+    // A single long label may exceed the entire row at larger text sizes.
+    // Use its wrapped height for both measurement and placement.
+    private func chipSize(_ chip: LayoutSubview, within width: CGFloat) -> CGSize {
+        let ideal = chip.sizeThatFits(.unspecified)
+        guard ideal.width > width else { return ideal }
+        return chip.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
     private func rows(of subviews: Subviews, within available: CGFloat) -> [Row] {
         var rows: [Row] = []
         var row = Row()
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+            let size = chipSize(subviews[index], within: available)
             let extended = row.indices.isEmpty ? size.width : row.width + spacing + size.width
             if !row.indices.isEmpty && extended > available {
                 rows.append(row)

@@ -15,6 +15,36 @@ class BasePositionTest {
         (0 until (seconds * 30).toInt()).map { PlayerSample(fromFrame + it, at) }
 
     @Test
+    fun sparse_rally_stays_on_the_chart_but_cannot_move_the_recovery_target() {
+        val windows = List(4) { RallyWindow(it + 1, it * 2.0, it * 2.0 + 1.9) } +
+            RallyWindow(5, 8.0, 37.9)
+        val regular = List(80) { PlayerSample(it, Point(3.05, 10.0)) }
+        val sparse = List(100) { PlayerSample(80 + 3 * it, Point(3.05, 12.5)) }
+        val track = PlayerTrack(regular + sparse, 380, emptyMap())
+        val player = CourtAnalysis(track, null, 10.0, null, windows, false, "").player(CourtSide.NEAR)!!
+        assertEquals(5, player.bases.rallies.size)
+        assertEquals(false, player.bases.rallies.last().reliable)
+        assertEquals(4, player.profile.countedRallies)
+        assertEquals(1.32, player.profile.overallBehindServiceLineM!!, 1e-9)
+        assertEquals(Point(3.05, 10.0), player.bases.overall)
+        assertEquals(player.bases, basePositions(track, 10.0, windows))
+        val standalone = movementProfile(track, 10.0, windows, CourtSide.NEAR)
+        assertEquals(4, standalone.countedRallies)
+        assertEquals(1.32, standalone.overallBehindServiceLineM!!, 1e-9)
+    }
+
+    @Test
+    fun no_reliable_rally_means_no_typical_marker_or_recovery_target() {
+        val samples = List(10) { PlayerSample(it, Point(3.05, 12.5)) }
+        val player = CourtAnalysis(PlayerTrack(samples, 30, emptyMap()), null, 10.0, null,
+            listOf(RallyWindow(1, 0.0, 2.9)), false, "").player(CourtSide.NEAR)!!
+        assertEquals(false, player.bases.rallies.single().reliable)
+        assertNull(player.bases.overall)
+        assertNull(player.profile.overallBehindServiceLineM)
+        assertTrue(player.recoveries.isEmpty())
+    }
+
+    @Test
     fun a_lunge_does_not_move_the_base() {
         // Two seconds at the base, then a fast excursion to the net and back.
         // The median stays at the base; a mean would have crept toward the net.

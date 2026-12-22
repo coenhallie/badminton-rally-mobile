@@ -87,7 +87,7 @@ Not followed, and why:
   including the case where a second pose option costs nothing because the pose
   pass is already running.
 - **The mock's hex values.** Dark-only; `#3EE27C` is 1.6:1 on white. Everything
-  resolves through the colour scheme and `ShuttlTheme.extended`, so both themes
+  resolves through the colour scheme and `VolleyaTheme.extended`, so both themes
   ship.
 - **One list of options over two buttons, with no caveat.** The estimate and the
   choice price the on-device run; a cloud run decides its own stages. Step two

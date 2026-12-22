@@ -3,12 +3,15 @@ package com.badmintontracker.analysis.replay
 import com.badmintontracker.analysis.geometry.Point
 import kotlin.math.*
 
+internal data class ObservedWrist(val pixel: Point, val foot: ReplayPoint)
+
 internal data class Observation(
     val time: Double,
     val pixel: Point,
+    /** Zero for a hidden launch or a held-out check. No contribution to the fit. */
     val weight: Double,
     val players: List<ReplayPoint>,
-    val wrists: List<Point>,
+    val wrists: List<ObservedWrist>,
     /** Shared constraint when the incoming and outgoing fits agree. */
     var contact: ReplayPoint? = null,
 )
@@ -16,6 +19,7 @@ internal data class Observation(
 private const val DRAG = .19
 private const val GRAVITY = 9.81
 private const val N = 7
+private const val MIN_SIDE_DEPTH = .4
 
 /** Midpoint integration with quadratic air resistance. Source PTS can be irregular. */
 private fun integrate(p: DoubleArray, samples: List<Observation>): List<ReplayPoint> {
@@ -38,6 +42,8 @@ private fun integrate(p: DoubleArray, samples: List<Observation>): List<ReplayPo
     }
 }
 
+internal fun netHeight(x: Double) = 1.524 + .026 * (x / 3.05).pow(2)
+
 private fun clearance(path: List<ReplayPoint>): Double? {
     for (i in 1 until path.size) {
         val a = path[i-1]
@@ -46,7 +52,7 @@ private fun clearance(path: List<ReplayPoint>): Double? {
             val t = a.z/(a.z-b.z)
             val x = a.x + (b.x-a.x)*t
             if (abs(x)>3.05) return null
-            return a.y+(b.y-a.y)*t - (1.524+.026*(x/3.05).pow(2))
+            return a.y+(b.y-a.y)*t - netHeight(x)
         }
     }
     return null
@@ -103,16 +109,40 @@ private fun refine(seed: DoubleArray, residuals: (DoubleArray) -> DoubleArray): 
     return p to loss
 }
 
+/** A contact away from the net can be constrained even when the hitter is
+ * hidden. Never use the opponent as the sole reach constraint. Keep both
+ * direction seeds when the hitter is visible. */
+private fun Observation.withoutOpponentFallback(): Observation {
+    val hit = contact ?: return this
+    if (abs(hit.z) < MIN_SIDE_DEPTH) return this
+    if (players.none { it.z * hit.z > 0 }) return copy(players = emptyList(), wrists = emptyList())
+    if (wrists.isNotEmpty() && wrists.none { it.foot.z * hit.z > 0 }) return copy(wrists = emptyList())
+    return this
+}
+
 internal fun ReplayCamera.fit(samples: List<Observation>): Flight? {
     if (samples.size < 8) return null
-    val first = samples.first()
-    val last = samples.last()
+    val first = samples.first().withoutOpponentFallback()
+    val last = samples.last().withoutOpponentFallback()
     val dt = last.time-first.time
     if (dt !in .22..3.2 || hypot(last.pixel.x-first.pixel.x,last.pixel.y-first.pixel.y) < 24*scale) return null
-    if (samples.count { it.players.isNotEmpty() } < samples.size/3) return null
+    // Count the same endpoint evidence that the solver can actually use.
+    val supported = samples.indices.count { i ->
+        val sample = when (i) {
+            0 -> first
+            samples.lastIndex -> last
+            else -> samples[i]
+        }
+        sample.weight > 0 && sample.players.isNotEmpty()
+    }
+    if (supported < samples.size/3) return null
     fun seed(side: Int): DoubleArray? {
         fun endpoint(o: Observation, sign: Int): ReplayPoint? {
-            val depth = o.players.firstOrNull { it.z*sign > 0 }?.z ?: sign*3.5
+            // A receiver hidden at contact can still have a depth supported
+            // by the surrounding frames. Only seed the matching court side.
+            val depth = o.players.firstOrNull { it.z * sign > 0 }?.z
+                ?: o.contact?.z?.takeIf { it * sign >= MIN_SIDE_DEPTH }
+                ?: sign * 3.5
             return atDepth(o.pixel,depth)
         }
         val a = endpoint(first,side) ?: return null
@@ -127,7 +157,7 @@ internal fun ReplayCamera.fit(samples: List<Observation>): Flight? {
         val result = DoubleArray(2*samples.size+20)
         var i = 0
         for ((j,obs) in samples.withIndex()) {
-            val q = project(path[j])
+            val q = project(path[j]) ?: return DoubleArray(result.size) { Double.NaN }
             val x = (q.x-obs.pixel.x)/scale
             val y = (q.y-obs.pixel.y)/scale
             // Cauchy loss bounds the influence of an isolated wrong detection.
@@ -143,7 +173,7 @@ internal fun ReplayCamera.fit(samples: List<Observation>): Flight? {
             val reach = obs.players.minOfOrNull { hypot(q.x-it.x,q.z-it.z) }
             result[i++] = 12*max(0.0,(reach ?: 0.0)-.9)
             // A wrist is a soft reach bound, never the shuttle's actual position.
-            val wrist = obs.wrists.mapNotNull { atDepth(it,q.z) }.minOfOrNull { it.distance(q) }
+            val wrist = obs.wrists.mapNotNull { atDepth(it.pixel,q.z) }.minOfOrNull { it.distance(q) }
             result[i++] = 8*max(0.0,(wrist ?: 0.0)-.85)
             obs.contact?.let {
                 result[i++] = 75*(q.x-it.x); result[i++] = 75*(q.y-it.y); result[i++] = 75*(q.z-it.z)
@@ -164,8 +194,9 @@ internal fun ReplayCamera.fit(samples: List<Observation>): Flight? {
     if (path.any { it.y !in 0.0..12.0 || abs(it.x)>4.5 || abs(it.z)>8.5 }) return null
     val gap = clearance(path) ?: return null
     if (gap < 0) return null
-    val errors = path.mapIndexed { j,q ->
-        val projected = project(q)
+    val errors = path.mapIndexedNotNull { j,q ->
+        if (samples[j].weight == 0.0) return@mapIndexedNotNull null
+        val projected = project(q) ?: return null
         hypot(projected.x-samples[j].pixel.x,projected.y-samples[j].pixel.y)
     }.sorted()
     val median = errors[errors.size/2]

@@ -38,4 +38,14 @@ class SessionStorageTest {
         // The whole point of S2: tokens must never land in the general-purpose store.
         prefs.getStringOrNull(SESSION_KEY).shouldBeNull()
     }
+
+    @Test
+    fun production_supabase_client_rejects_non_https_urls() {
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            buildSupabaseClient(
+                config = SupabaseConfig(url = "http://insecure.supabase.co", anonKey = "key"),
+                settings = MapSettings(),
+            )
+        }
+    }
 }

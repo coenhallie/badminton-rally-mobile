@@ -15,7 +15,7 @@ enum LocalVideoStatus {
     /// (`MatchStatusLine`, via `MatchListItem.statusText`), so this is the one
     /// place that wording lives rather than a second copy at a call site that
     /// used to format its own row directly.
-    static let pausedText = "Paused - keep Shuttl open"
+    static let pausedText = "Paused - keep Volleya open"
 
     /// A device run as the shared match list sees it, or nil when there is no
     /// run to speak of: idle, or done, in which case the files it left say

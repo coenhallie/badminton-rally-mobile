@@ -45,14 +45,40 @@ object RawInferenceCodec {
     const val TOTAL_FRAMES_OFFSET: Int = 16
 
     fun encode(inference: RawInference): ByteArray {
-        val out = Writer()
+        val modelVersionBytes = inference.header.modelVersion.encodeToByteArray()
+        var totalBytes = 4L + 4L + 8L + 4L + 4L + 4L + 4L + modelVersionBytes.size.toLong() + 4L
+        for (f in inference.frames) {
+            totalBytes += FRAME_MIN_BYTES.toLong()
+            if (f.shuttle != null) totalBytes += SHUTTLE_BYTES.toLong()
+            totalBytes += f.boxes.size.toLong() * BOX_BYTES.toLong()
+            for (p in f.persons) {
+                totalBytes += PERSON_MIN_BYTES.toLong() + p.keypoints.size.toLong() * KEYPOINT_BYTES.toLong()
+            }
+        }
+        totalBytes += 1L
+        val camera = inference.camera
+        if (camera != null) {
+            for (s in camera.samples) {
+                val m = s.referenceToFrame
+                require(m.size == 3 && m.all { it.size == 3 }) {
+                    "CameraSample referenceToFrame must be 3x3"
+                }
+            }
+            totalBytes += 8L + 4L + camera.samples.size.toLong() * CAMERA_SAMPLE_BYTES.toLong()
+        }
+        require(totalBytes <= Int.MAX_VALUE.toLong()) {
+            "RawInference stream exceeds maximum array size ($totalBytes bytes)"
+        }
+
+        val out = Writer(totalBytes.toInt())
         out.bytes(MAGIC)
         out.int(VERSION)
         out.double(inference.header.fps)
         out.int(inference.header.totalFrames)
         out.int(inference.header.videoWidth)
         out.int(inference.header.videoHeight)
-        out.string(inference.header.modelVersion)
+        out.int(modelVersionBytes.size)
+        out.bytes(modelVersionBytes)
         out.int(inference.frames.size)
         for (f in inference.frames) {
             out.int(f.frame)
@@ -72,7 +98,6 @@ object RawInferenceCodec {
                 for (k in p.keypoints) { out.float(k.x); out.float(k.y); out.float(k.confidence) }
             }
         }
-        val camera = inference.camera
         out.byte(if (camera == null) 0 else 1)
         if (camera != null) {
             out.double(camera.referenceTimestamp)
@@ -120,14 +145,32 @@ object RawInferenceCodec {
         repeat(frameCount) {
             val frame = r.int()
             val timestamp = r.double()
-            val shuttle = if (r.byte().toInt() == 0) null else RawShuttle(
-                x = r.float(), y = r.float(), confidence = r.float(),
-                visible = r.byte().toInt() != 0,
-            )
+            require(timestamp.isFinite()) { "non-finite RawFrame timestamp: $timestamp" }
+            val shuttle = if (r.byte().toInt() == 0) null else run {
+                val sx = r.float()
+                val sy = r.float()
+                val sc = r.float()
+                val visible = r.byte().toInt() != 0
+                require(sx.isFinite() && sy.isFinite() && sc.isFinite()) {
+                    "non-finite RawShuttle value at frame $frame"
+                }
+                RawShuttle(x = sx, y = sy, confidence = sc, visible = visible)
+            }
             val boxes = List(r.count(BOX_BYTES)) { r.box() }
             val persons = List(r.count(PERSON_MIN_BYTES)) {
                 val box = r.box()
-                RawPerson(box, List(r.count(KEYPOINT_BYTES)) { RawKeypoint(r.float(), r.float(), r.float()) })
+                RawPerson(
+                    box,
+                    List(r.count(KEYPOINT_BYTES)) {
+                        val kx = r.float()
+                        val ky = r.float()
+                        val kc = r.float()
+                        require(kx.isFinite() && ky.isFinite() && kc.isFinite()) {
+                            "non-finite RawKeypoint value at frame $frame"
+                        }
+                        RawKeypoint(kx, ky, kc)
+                    },
+                )
             }
             frames.add(RawFrame(frame, timestamp, shuttle, boxes, persons))
         }
@@ -136,12 +179,19 @@ object RawInferenceCodec {
             val hasCamera = r.byte().toInt() != 0
             if (hasCamera) {
                 val referenceTimestamp = r.double()
+                require(referenceTimestamp.isFinite()) { "non-finite camera referenceTimestamp: $referenceTimestamp" }
                 val sampleCount = r.count(CAMERA_SAMPLE_BYTES)
                 val samples = List(sampleCount) {
                     val timestamp = r.double()
                     val h00 = r.double(); val h01 = r.double(); val h02 = r.double()
                     val h10 = r.double(); val h11 = r.double(); val h12 = r.double()
                     val h20 = r.double(); val h21 = r.double()
+                    require(
+                        timestamp.isFinite() &&
+                            h00.isFinite() && h01.isFinite() && h02.isFinite() &&
+                            h10.isFinite() && h11.isFinite() && h12.isFinite() &&
+                            h20.isFinite() && h21.isFinite(),
+                    ) { "non-finite CameraSample value" }
                     CameraSample(
                         timestamp,
                         listOf(
@@ -159,7 +209,8 @@ object RawInferenceCodec {
     }
 
 
-    // The least each record can occupy, for [Reader.count].
+    // The least each record can occupy, for [Reader.count] and [encode] presizing.
+    private const val SHUTTLE_BYTES = 3 * 4 + 1
     private const val BOX_BYTES = 4 + 5 * 4
     private const val KEYPOINT_BYTES = 3 * 4
     /** A box and a keypoint count. */
@@ -168,54 +219,36 @@ object RawInferenceCodec {
     private const val FRAME_MIN_BYTES = 4 + 8 + 1 + 4 + 4
     /** A camera sample: timestamp plus the eight written homography entries, all float64. */
     private const val CAMERA_SAMPLE_BYTES = 8 + 8 * 8
-    private class Writer {
-        private var buf = ByteArray(1024)
+    private class Writer(exactSize: Int) {
+        private val buf = ByteArray(exactSize)
         private var size = 0
 
-        private fun ensure(extra: Int) {
-            require(extra >= 0) { "negative write size: $extra" }
-            val needed = size.toLong() + extra.toLong()
-            require(needed <= Int.MAX_VALUE.toLong()) {
-                "RawInference stream exceeds maximum array size ($needed bytes)"
-            }
-            val required = needed.toInt()
-            if (required <= buf.size) return
-            var cap = buf.size.toLong()
-            while (cap < needed) cap *= 2L
-            buf = buf.copyOf(minOf(cap, Int.MAX_VALUE.toLong()).toInt())
-        }
-
-        fun byte(v: Int) { ensure(1); buf[size++] = v.toByte() }
+        fun byte(v: Int) { buf[size++] = v.toByte() }
 
         fun bytes(v: ByteArray) {
-            ensure(v.size); v.copyInto(buf, size); size += v.size
+            v.copyInto(buf, size); size += v.size
         }
 
         fun int(v: Int) {
-            ensure(4)
             for (i in 0 until 4) buf[size++] = ((v ushr (8 * i)) and 0xFF).toByte()
         }
 
         fun long(v: Long) {
-            ensure(8)
             for (i in 0 until 8) buf[size++] = ((v ushr (8 * i)) and 0xFF).toByte()
         }
 
         fun float(v: Float) = int(v.toRawBits())
         fun double(v: Double) = long(v.toRawBits())
 
-        fun string(v: String) {
-            val encoded = v.encodeToByteArray()
-            int(encoded.size)
-            bytes(encoded)
-        }
-
         fun box(b: RawBox) {
             int(b.classId); float(b.confidence)
             float(b.x1); float(b.y1); float(b.x2); float(b.y2)
         }
 
-        fun toByteArray(): ByteArray = buf.copyOf(size)
+        fun toByteArray(): ByteArray {
+            check(size == buf.size) { "RawInference encode size mismatch: wrote $size of ${buf.size} bytes" }
+            return buf
+        }
     }
 
     private class Reader(private val buf: ByteArray) {
@@ -278,7 +311,18 @@ object RawInferenceCodec {
 
         fun string(): String = bytes(int()).decodeToString()
 
-        fun box(): RawBox = RawBox(int(), float(), float(), float(), float(), float())
+        fun box(): RawBox {
+            val classId = int()
+            val confidence = float()
+            val x1 = float()
+            val y1 = float()
+            val x2 = float()
+            val y2 = float()
+            require(confidence.isFinite() && x1.isFinite() && y1.isFinite() && x2.isFinite() && y2.isFinite()) {
+                "non-finite RawBox value"
+            }
+            return RawBox(classId, confidence, x1, y1, x2, y2)
+        }
 
         /** Bytes not yet consumed, for the trailing-bytes check at the end of [decode]. */
         fun remaining(): Int = buf.size - pos

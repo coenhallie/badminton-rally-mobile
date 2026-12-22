@@ -35,13 +35,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.badmintontracker.android.BuildConfig
 import com.badmintontracker.android.home.HomeTopBar
 import com.badmintontracker.android.ui.components.ErrorBanner
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlButtonVariant
-import com.badmintontracker.android.ui.components.ShuttlFieldType
-import com.badmintontracker.android.ui.components.ShuttlOutlinedTextField
 import com.badmintontracker.android.ui.components.ThemeToggleButton
-import com.badmintontracker.android.ui.theme.ShuttlTheme
-import com.badmintontracker.android.ui.theme.ShuttlTypeExtras
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaButtonVariant
+import com.badmintontracker.android.ui.components.VolleyaFieldType
+import com.badmintontracker.android.ui.components.VolleyaOutlinedTextField
+import com.badmintontracker.android.ui.components.courtsidePanel
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
+import com.badmintontracker.android.ui.theme.VolleyaTheme
+import com.badmintontracker.android.ui.theme.VolleyaTypeExtras
 import com.badmintontracker.shared.home.HomeCopy
 import com.badmintontracker.shared.invites.PlayerInviteCopy
 import com.badmintontracker.shared.prefs.ThemePreferenceRepository
@@ -86,7 +88,7 @@ fun SignInScreen(
             // way PlayersScreen takes them; the bar takes the status bar itself.
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
     ) {
-        HomeTopBar(SignInCopy.WORDMARK, titleStyle = ShuttlTypeExtras.wordmark) {
+        HomeTopBar(SignInCopy.WORDMARK, titleStyle = VolleyaTypeExtras.wordmark) {
             ThemeToggleButton(
                 mode               = themeMode,
                 contentDescription = SignInCopy.themeToggle(themeMode),
@@ -107,13 +109,13 @@ fun SignInScreen(
             Column(
                 modifier = Modifier
                     // The gutter first and the cap inside it, so on a phone
-                    // the heading lines up with the wordmark at exactly 24;
+                    // the card lines up with the wordmark at exactly 24;
                     // capping first left a 400dp column centred on a 411dp
                     // screen, 29.5dp in.
                     .padding(horizontal = SignInGutter)
                     .widthIn(max = 400.dp)
-                    .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 24.dp),
+                    .padding(top = 8.dp, bottom = 24.dp)
+                    .courtsidePanel(inset = 18.dp, radius = 24.dp),
             ) {
                 Text(
                     SignInCopy.TITLE,
@@ -121,21 +123,21 @@ fun SignInScreen(
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Spacer(Modifier.height(24.dp))
-                ShuttlOutlinedTextField(
+                VolleyaOutlinedTextField(
                     value         = state.email,
                     onValueChange = vm::onEmailChange,
                     label         = SignInCopy.EMAIL,
-                    type          = ShuttlFieldType.Email,
+                    type          = VolleyaFieldType.Email,
                     enabled       = !state.isSubmitting,
                     imeNext       = true,
                     modifier      = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(16.dp))
-                ShuttlOutlinedTextField(
+                VolleyaOutlinedTextField(
                     value         = state.password,
                     onValueChange = vm::onPasswordChange,
                     label         = SignInCopy.PASSWORD,
-                    type          = ShuttlFieldType.Password,
+                    type          = VolleyaFieldType.Password,
                     enabled       = !state.isSubmitting,
                     onDone        = submit,
                     modifier      = Modifier.fillMaxWidth(),
@@ -163,7 +165,7 @@ fun SignInScreen(
                     }
                     Spacer(Modifier.height(24.dp))
                 }
-                ShuttlButton(
+                VolleyaButton(
                     text     = if (state.isSubmitting) SignInCopy.SUBMITTING else SignInCopy.SUBMIT,
                     onClick  = submit,
                     enabled  = !state.isSubmitting,
@@ -183,7 +185,7 @@ fun SignInScreen(
                     Text(
                         text = PlayerInviteCopy.SIGN_IN_INVITE_DIVIDER,
                         style = MaterialTheme.typography.bodySmall,
-                        color = ShuttlTheme.extended.textTertiary,
+                        color = VolleyaTheme.extended.textTertiary,
                     )
                     HorizontalDivider(
                         modifier = Modifier.weight(1f),
@@ -191,17 +193,17 @@ fun SignInScreen(
                     )
                 }
                 Spacer(Modifier.height(16.dp))
-                ShuttlButton(
+                VolleyaButton(
                     text     = PlayerInviteCopy.SIGN_IN_HAVE_CODE,
                     onClick  = onJoinInvite,
-                    variant  = ShuttlButtonVariant.Secondary,
+                    variant  = VolleyaButtonVariant.Secondary,
                     enabled  = !state.isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(24.dp))
                 Text(
                     text      = PlayerInviteCopy.SIGN_IN_FOOTNOTE_INVITE_ONLY,
-                    color     = ShuttlTheme.extended.textTertiary,
+                    color     = VolleyaTheme.extended.textTertiary,
                     style     = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,
                     modifier  = Modifier.fillMaxWidth(),
@@ -209,7 +211,7 @@ fun SignInScreen(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text      = HomeCopy.version(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toString()),
-                    color     = ShuttlTheme.extended.textTertiary,
+                    color     = VolleyaTheme.extended.textTertiary,
                     style     = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,
                     modifier  = Modifier.fillMaxWidth(),
@@ -220,4 +222,4 @@ fun SignInScreen(
 }
 
 /** The page gutter: HomeTopBar's start padding, MatchScreen's and Settings'. */
-private val SignInGutter = 24.dp
+private val SignInGutter = VolleyaSpacing.page

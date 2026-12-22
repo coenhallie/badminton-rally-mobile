@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,8 +26,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.unit.dp
 import com.badmintontracker.analysis.player.MetricKind
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.local.MetricSample
 import com.badmintontracker.shared.local.graphSegments
 import com.badmintontracker.shared.local.metricRangeLabel
@@ -99,16 +102,20 @@ fun MetricGraph(
     val currentOnSeek by rememberUpdatedState(onSeek)
     val currentDurationSeconds by rememberUpdatedState(durationSeconds)
 
-    val shape = RoundedCornerShape(ShuttlRadius.large)
+    val shape = RoundedCornerShape(VolleyaRadius.large)
     Column(
         modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp)
+            .courtsideContentWidth()
+            .padding(horizontal = VolleyaSpacing.page)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant, shape)
             .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
             Text(
                 "$label around this frame",
                 style = MaterialTheme.typography.labelMedium,
@@ -118,7 +125,9 @@ fun MetricGraph(
             Text(
                 metricRangeLabel(kind),
                 style = MaterialTheme.typography.bodySmall,
-                color = ShuttlTheme.extended.textTertiary,
+                color = VolleyaTheme.extended.textTertiary,
+                maxLines = 1,
+                softWrap = false,
             )
         }
         Canvas(

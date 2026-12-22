@@ -105,6 +105,19 @@ class LinkedPlayerMatchesTest {
     }
 
     @Test
+    fun cloudReplayFetchesOnlyClipTimesForTheRequestedVideo() = runTest {
+        val client = TestSupabase.client { req ->
+            req.url.encodedPath.shouldContain("/rest/v1/rally_clips")
+            req.url.parameters["video_id"] shouldBe "eq.v1"
+            req.url.parameters["select"] shouldBe "start_timestamp,end_timestamp"
+            jsonResponse("""[{"start_timestamp":1.5,"end_timestamp":4.2}]""")
+        }
+        val clip = CloudPoseRepositoryImpl(client).clipTimings("v1").getOrThrow().single()
+        clip.start shouldBe 1.5
+        clip.end shouldBe 4.2
+    }
+
+    @Test
     fun scoreLogsRepository_refreshes_linked_logs_separately_and_never_pushes_them() = runTest {
         val postedUrls = mutableListOf<String>()
         val settings = MapSettings()
@@ -235,7 +248,8 @@ class LinkedPlayerMatchesTest {
 
         val boundItem = list.matchPageItem(scoreLogId = "sl-bound", videoId = "v-bound", entryId = null)!!
         boundItem.playersLine shouldBe "Marco vs Lin"
-        boundItem.rallyCount shouldBe 1
+        boundItem.clipCount shouldBe 1
+        boundItem.scoredPointCount shouldBe 1
         boundItem.hasCloudPose shouldBe true
         boundItem.heatmapId shouldBe "v-bound"
         boundItem.analyses shouldContain MatchAnalysis.HEATMAP
@@ -255,7 +269,8 @@ class LinkedPlayerMatchesTest {
 
         val summary = playerSummary(list, marcoProfileId)
         summary.matchCount shouldBe 3
-        summary.rallyCount shouldBe 3
+        summary.clipCount shouldBe 3
+        summary.scoredPointCount shouldBe 2
     }
 
     @Test

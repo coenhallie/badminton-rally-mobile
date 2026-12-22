@@ -7,8 +7,10 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.view.Surface
 import com.badmintontracker.analysis.rally.ClipWindow
+import kotlinx.coroutines.CancellationException
 import java.io.File
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
  * Cuts rally clips out of a source video, re-encoding.
@@ -37,21 +39,37 @@ class ClipCutter {
 
     data class Clip(val index: Int, val file: File, val startSeconds: Double, val endSeconds: Double)
 
-    fun cut(source: File, windows: List<ClipWindow>, into: File): List<Clip> {
+    fun cut(
+        source: File,
+        windows: List<ClipWindow>,
+        into: File,
+        isCancelled: () -> Boolean = { false },
+    ): List<Clip> {
         require(source.isFile) { "no such video: ${source.path}" }
         into.mkdirs()
         return windows.mapIndexed { i, w ->
+            if (isCancelled() || Thread.currentThread().isInterrupted) {
+                throw CancellationException("clip cut cancelled")
+            }
             // rally_index is 1-based throughout this project, and the clip
             // filenames follow it so a file can be matched to a row by eye.
             val out = File(into, "rally-${i + 1}.mp4")
-            cutOne(source, w.clipStart, w.clipEnd, out)
+            cutOne(source, w.clipStart, w.clipEnd, out, isCancelled)
             Clip(i + 1, out, w.clipStart, w.clipEnd)
         }
     }
 
-    private fun cutOne(source: File, startSeconds: Double, endSeconds: Double, out: File) {
-        val startUs = (startSeconds * 1_000_000).toLong()
-        val endUs = (endSeconds * 1_000_000).toLong()
+    private fun cutOne(
+        source: File,
+        startSeconds: Double,
+        endSeconds: Double,
+        out: File,
+        isCancelled: () -> Boolean,
+    ) {
+        // The source clock originated as integer microseconds. A floating-point
+        // round trip can land just below an exact inclusive endpoint.
+        val startUs = (startSeconds * 1_000_000).roundToLong()
+        val endUs = (endSeconds * 1_000_000).roundToLong()
 
         var extractor: MediaExtractor? = null
         var encoder: MediaCodec? = null
@@ -74,8 +92,16 @@ class ClipCutter {
             val inFormat = ex.getTrackFormat(track)
             val width = inFormat.getInteger(MediaFormat.KEY_WIDTH)
             val height = inFormat.getInteger(MediaFormat.KEY_HEIGHT)
-            val fps = if (inFormat.containsKey(MediaFormat.KEY_FRAME_RATE))
-                inFormat.getInteger(MediaFormat.KEY_FRAME_RATE) else 30
+            val fps = readFrameRate(inFormat)
+            val rotation = if (inFormat.containsKey(MediaFormat.KEY_ROTATION)) {
+                inFormat.getInteger(MediaFormat.KEY_ROTATION)
+            } else {
+                null
+            }
+            // Keep decoded buffers in coded orientation so they match the
+            // encoder's width x height; the muxer carries display rotation via
+            // setOrientationHint below rather than rotating twice.
+            inFormat.setInteger(MediaFormat.KEY_ROTATION, 0)
 
             val outFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
                 setInteger(
@@ -106,6 +132,9 @@ class ClipCutter {
             decoderStarted = true
 
             val mux = MediaMuxer(out.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).also { muxer = it }
+            if (rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270) {
+                mux.setOrientationHint(rotation)
+            }
             var muxTrack = -1
 
             // Seek to the sync sample at or before the start, then decode forward
@@ -117,11 +146,18 @@ class ClipCutter {
             var sawInputEos = false
             var sawDecodeEos = false
             var sawEncodeEos = false
+            val watchdog = ClipCutWatchdog(clockMs = { System.nanoTime() / 1_000_000L })
 
             while (!sawEncodeEos) {
+                if (isCancelled() || Thread.currentThread().isInterrupted) {
+                    throw CancellationException("clip cut cancelled")
+                }
+                var progressed = false
+
                 if (!sawInputEos) {
                     val inIndex = dec.dequeueInputBuffer(10_000)
                     if (inIndex >= 0) {
+                        progressed = true
                         val buf = dec.getInputBuffer(inIndex)!!
                         val size = ex.readSampleData(buf, 0)
                         if (size < 0) {
@@ -137,6 +173,7 @@ class ClipCutter {
                 if (!sawDecodeEos) {
                     val outIndex = dec.dequeueOutputBuffer(info, 10_000)
                     if (outIndex >= 0) {
+                        progressed = true
                         val pts = info.presentationTimeUs
                         val inWindow = pts in startUs..endUs
                         if (inWindow && info.size > 0) {
@@ -156,6 +193,7 @@ class ClipCutter {
 
                 var encIndex = enc.dequeueOutputBuffer(info, 10_000)
                 while (encIndex >= 0 || encIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    progressed = true
                     if (encIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         muxTrack = mux.addTrack(enc.outputFormat)
                         mux.start()
@@ -177,6 +215,12 @@ class ClipCutter {
                         }
                     }
                     encIndex = enc.dequeueOutputBuffer(info, 0)
+                }
+
+                if (progressed) {
+                    watchdog.recordProgress()
+                } else if (watchdog.stalled()) {
+                    throw IllegalStateException("clip cut stalled")
                 }
             }
             succeeded = rendered > 0
@@ -203,3 +247,51 @@ class ClipCutter {
 /** Why a cut produced nothing. Shown to the coach verbatim, so it names the file. */
 internal fun emptyWindowMessage(startSeconds: Double, endSeconds: Double, fileName: String): String =
     "no frames fell inside %.2f..%.2fs of %s".format(java.util.Locale.ROOT, startSeconds, endSeconds, fileName)
+
+private const val DEFAULT_FRAME_RATE = 30
+
+/**
+ * Reads `KEY_FRAME_RATE` safely across both `Int` and `Float` track formats
+ * (29.97 / 59.94 fps MP4s store a `Float` and throw `ClassCastException` on
+ * `getInteger`), falling back to 30 fps and clamping to at least 1.
+ */
+private fun readFrameRate(format: MediaFormat): Int = readFrameRate(
+    containsKey = { format.containsKey(MediaFormat.KEY_FRAME_RATE) },
+    readInt = { format.getInteger(MediaFormat.KEY_FRAME_RATE) },
+    readFloat = { format.getFloat(MediaFormat.KEY_FRAME_RATE) },
+)
+
+internal fun readFrameRate(
+    containsKey: () -> Boolean,
+    readInt: () -> Int,
+    readFloat: () -> Float,
+): Int {
+    if (!containsKey()) return DEFAULT_FRAME_RATE
+    val parsed = runCatching { readInt() }.getOrNull()
+        ?: runCatching { readFloat() }.getOrNull()
+            ?.takeIf { it.isFinite() }
+            ?.roundToInt()
+        ?: DEFAULT_FRAME_RATE
+    return parsed.coerceAtLeast(1)
+}
+
+/**
+ * Guards [ClipCutter]'s transcode loop against a wedged hardware decoder or
+ * encoder that never surfaces output or EOS.
+ */
+internal class ClipCutWatchdog(
+    private val clockMs: () -> Long,
+    private val limitMs: Long = STALL_TIMEOUT_MS,
+) {
+    private var lastProgressMs: Long = clockMs()
+
+    fun recordProgress() {
+        lastProgressMs = clockMs()
+    }
+
+    fun stalled(): Boolean = clockMs() - lastProgressMs >= limitMs
+
+    companion object {
+        const val STALL_TIMEOUT_MS = 30_000L
+    }
+}

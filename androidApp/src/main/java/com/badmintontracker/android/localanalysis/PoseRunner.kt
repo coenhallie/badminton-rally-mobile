@@ -1,6 +1,7 @@
 package com.badmintontracker.android.localanalysis
 
 import android.media.Image
+import com.badmintontracker.analysis.player.PoseCrop
 import com.badmintontracker.analysis.geometry.Point
 import com.badmintontracker.analysis.player.Coco
 import com.badmintontracker.analysis.player.PoseFrame
@@ -11,11 +12,8 @@ import kotlin.math.min
 /**
  * Pose keypoints for the people in one frame.
  *
- * `yolo26n-pose` at 960, chosen by measurement rather than by model card. On an
- * S23 the medium model the cloud uses costs about 1570ms a frame cold and 2200
- * settled, which is eight hours for an eight-minute video; nano is 230ms. Nano's
- * one real weakness is far-player coverage, 44% of frames against 93% near, and
- * this pipeline tracks only the near player, so that weakness does not apply.
+ * `yolo26n-pose` at 960, chosen by measurement rather than by model card. The same session can inspect a smaller
+ * region when the far player is missing in a full frame.
  *
  * 960 rather than 640 even though 640 is twice as fast and the difference is
  * immaterial for a heatmap. At 640 the worst joint is the wrist, which is the
@@ -27,15 +25,15 @@ import kotlin.math.min
  * The layout was confirmed against Ultralytics' own output on a real frame
  * rather than assumed, and agrees to about a pixel.
  */
-class PoseRunner(modelPath: String) : Closeable {
+class PoseRunner(modelPath: String, useCpuArena: Boolean = true) : Closeable {
 
-    private val session = OnnxSession(modelPath)
+    private val session = OnnxSession(modelPath, useCpuArena = useCpuArena)
     private val input = FloatArray(3 * SIZE * SIZE)
     private val letterboxed = ByteArray(SIZE * SIZE * 3)
 
-    fun detect(frame: Int, image: Image): PoseFrame {
-        val srcW = image.width
-        val srcH = image.height
+    fun detect(frame: Int, image: Image, region: PoseCrop? = null): PoseFrame {
+        val srcW = region?.width ?: image.cropRect?.width()?.takeIf { it > 0 } ?: image.width
+        val srcH = region?.height ?: image.cropRect?.height()?.takeIf { it > 0 } ?: image.height
         // Ultralytics letterboxes: scale to fit, pad the short axis, centred.
         val scale = min(SIZE.toDouble() / srcW, SIZE.toDouble() / srcH)
         val fitW = (srcW * scale).toInt()
@@ -44,7 +42,7 @@ class PoseRunner(modelPath: String) : Closeable {
         val padY = (SIZE - fitH) / 2
 
         java.util.Arrays.fill(letterboxed, PAD)
-        FramePreprocessor.toRgbResizedInto(image, letterboxed, SIZE, padX, padY, fitW, fitH)
+        FramePreprocessor.toRgbResizedInto(image, letterboxed, SIZE, padX, padY, fitW, fitH, region = region)
         FramePreprocessor.toChwTensor(letterboxed, SIZE, SIZE, input)
 
         val out = session.run(input, longArrayOf(1, 3, SIZE.toLong(), SIZE.toLong()))

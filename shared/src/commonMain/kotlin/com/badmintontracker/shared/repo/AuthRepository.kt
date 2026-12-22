@@ -1,12 +1,13 @@
 package com.badmintontracker.shared.repo
 
+import com.badmintontracker.shared.util.runSuspendCatching
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 interface AuthRepository {
     val sessionFlow: Flow<SessionStatus>
@@ -28,23 +29,23 @@ class AuthRepositoryImpl(private val client: SupabaseClient) : AuthRepository {
     override fun currentUserEmail(): String? = client.auth.currentUserOrNull()?.email
 
     override fun accountRole(): AccountRole {
-        val role = client.auth.currentUserOrNull()
+        val role = (client.auth.currentUserOrNull()
             ?.appMetadata
-            ?.get("account_role")
-            ?.jsonPrimitive
+            ?.get("account_role") as? JsonPrimitive)
             ?.contentOrNull
+            ?.lowercase()
         return if (role == "player") AccountRole.PLAYER else AccountRole.COACH
     }
 
     override suspend fun signInEmail(email: String, password: String): Result<Unit> =
-        runCatching {
+        runSuspendCatching {
             client.auth.signInWith(Email) {
                 this.email = email
                 this.password = password
             }
         }
 
-    override suspend fun signOut(): Result<Unit> = runCatching {
+    override suspend fun signOut(): Result<Unit> = runSuspendCatching {
         client.auth.signOut()
     }
 }

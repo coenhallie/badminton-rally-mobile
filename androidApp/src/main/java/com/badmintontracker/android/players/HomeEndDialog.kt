@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -15,12 +17,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlButtonVariant
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaButtonVariant
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.players.PlayersCopy
 
 /**
@@ -42,14 +45,19 @@ fun HomeEndDialog(
     onFar: () -> Unit,
     onSkip: () -> Unit,
 ) {
+    val stackEnds = LocalDensity.current.fontScale >= 1.4f
     BasicAlertDialog(onDismissRequest = onSkip) {
         Surface(
             shape = AlertDialogDefaults.shape,
-            color = ShuttlTheme.extended.bgDialog,
+            color = VolleyaTheme.extended.bgDialog,
             tonalElevation = AlertDialogDefaults.TonalElevation,
         ) {
             // AlertDialog's own 24dp inset, and its title-to-text gap.
-            Column(Modifier.padding(24.dp)) {
+            Column(
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+            ) {
                 Text(
                     title,
                     style = MaterialTheme.typography.headlineSmall,
@@ -63,15 +71,22 @@ fun HomeEndDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(24.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ShuttlButton(text = PlayersCopy.NEAR, onClick = onNear, modifier = Modifier.weight(1f))
-                    ShuttlButton(text = PlayersCopy.FAR, onClick = onFar, modifier = Modifier.weight(1f))
+                if (stackEnds) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VolleyaButton(text = PlayersCopy.NEAR, onClick = onNear, modifier = Modifier.fillMaxWidth())
+                        VolleyaButton(text = PlayersCopy.FAR, onClick = onFar, modifier = Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        VolleyaButton(text = PlayersCopy.NEAR, onClick = onNear, modifier = Modifier.weight(1f))
+                        VolleyaButton(text = PlayersCopy.FAR, onClick = onFar, modifier = Modifier.weight(1f))
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
-                ShuttlButton(
+                VolleyaButton(
                     text = PlayersCopy.ATTACH_SKIP,
                     onClick = onSkip,
-                    variant = ShuttlButtonVariant.Secondary,
+                    variant = VolleyaButtonVariant.Secondary,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

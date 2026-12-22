@@ -2,6 +2,9 @@ package com.badmintontracker.shared.players
 
 import com.badmintontracker.shared.prefs.RacketArm
 import com.badmintontracker.shared.repo.selectAllPages
+import com.badmintontracker.shared.util.SyncLock
+import com.badmintontracker.shared.util.runSuspendCatching
+import com.badmintontracker.shared.util.withLock
 import com.russhwolf.settings.Settings
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
@@ -35,80 +38,100 @@ interface PlayersRepository {
 
 /**
  * The coach's players, read and written through Postgrest and cached in
- * [Settings] under the signed-in owner. Shaped like [com.badmintontracker.shared.repo.AnnotationLabelsRepositoryImpl],
- * which carries the long form of the reasoning behind the cache scoping and the
- * cold-start reconciliation.
+ * [Settings] under the signed-in owner.
  */
 class PlayersRepositoryImpl internal constructor(
     private val client: SupabaseClient,
     private val settings: Settings,
-    private val awaitAuthReady: suspend () -> Unit,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    observeSession: Boolean = true,
+    private val awaitAuthReady: suspend () -> Unit = { client.auth.awaitInitialization() },
 ) : PlayersRepository {
 
     /**
      * The only constructor visible outside this module, and the one the exported
-     * Swift/ObjC surface sees. It resolves [awaitAuthReady] to the real
-     * client.auth.awaitInitialization(); the internal constructor is the seam a
-     * test uses to control that wait.
+     * Swift/ObjC surface sees.
      */
     constructor(client: SupabaseClient, settings: Settings) :
-        this(client, settings, { client.auth.awaitInitialization() })
+        this(client, settings, awaitAuthReady = { client.auth.awaitInitialization() })
+
+    private class Session(val owner: String?)
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val lock = SyncLock()
 
-    /** Runs [cacheReconciliation] once. This object lives as long as the process, so it is never cancelled. */
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var loadedOwner: String? = currentOwnerId()
+    private var session = Session(loadedOwner)
 
-    private val state = MutableStateFlow(loadCache(currentOwnerId()))
+    private val state = MutableStateFlow(loadCache(loadedOwner))
     override val players: StateFlow<List<Player>> = state.asStateFlow()
 
     /**
-     * supabase-kt restores a persisted session asynchronously, so the synchronous
-     * [loadCache] in the constructor sees no owner on a real cold start and
-     * (fail-safe) publishes nothing. This waits for the owner to be known, then
-     * re-reads the cache through the same owner check. compareAndSet only
-     * overwrites a still-empty state, so a refresh() that already landed real data
-     * is never clobbered by a stale cache read.
+     * Active only for standalone instances (e.g. unit tests). When constructed by
+     * [com.badmintontracker.shared.RallyApp], [observeSession] is false and
+     * `sessionCacheCleaner` drives [reloadForCurrentOwner] / [clear].
      */
-    internal val cacheReconciliation: Job = scope.launch {
-        runCatching {
-            awaitAuthReady()
-            val reconciled = loadCache(currentOwnerId())
-            if (reconciled.isNotEmpty()) state.compareAndSet(emptyList(), reconciled)
-        }
-    }
-
-    /**
-     * Takes one coach's players off the list as soon as the session stops being
-     * theirs: on a sign-out, and on a sign-in as someone else, offline or before
-     * the new coach's first refresh lands. Otherwise the next coach would see them
-     * in the Players list and pick them, and the database refuses another coach's
-     * player on a match. A restore still in progress, or a token refresh that
-     * failed offline, is the same coach and changes nothing.
-     */
-    internal val ownerFollower: Job = scope.launch {
-        client.auth.sessionStatus.collect { status ->
-            when (status) {
-                is SessionStatus.Authenticated -> keepOnlyOwnedBy(status.session.user?.id)
-                is SessionStatus.NotAuthenticated -> keepOnlyOwnedBy(null)
-                is SessionStatus.Initializing, is SessionStatus.RefreshFailure -> Unit
+    internal val cacheReconciliation: Job = if (observeSession) {
+        scope.launch {
+            runSuspendCatching {
+                awaitAuthReady()
+                lock.withLock {
+                    val owner = currentOwnerId()
+                    if (owner != null && owner != loadedOwner) {
+                        adoptLocked(owner)
+                    } else if (owner != null && state.value.isEmpty()) {
+                        val reconciled = loadCache(owner)
+                        if (reconciled.isNotEmpty()) state.value = reconciled
+                    }
+                }
             }
         }
+    } else {
+        Job().apply { complete() }
     }
 
-    /**
-     * Swaps a list holding anyone else's players for [owner]'s own cache (empty
-     * when there is no owner or the cache is not theirs). Compare-and-set, so a
-     * refresh publishing at the same moment is not overwritten with a stale read;
-     * that publish is owner-checked itself.
-     */
-    private fun keepOnlyOwnedBy(owner: String?) {
-        while (true) {
-            val shown = state.value
-            if (shown.all { it.ownerId == owner }) return
-            if (state.compareAndSet(shown, loadCache(owner))) return
+    internal val ownerFollower: Job = if (observeSession) {
+        scope.launch {
+            client.auth.sessionStatus.collect { status ->
+                when (status) {
+                    is SessionStatus.Authenticated -> reloadForCurrentOwner()
+                    is SessionStatus.RefreshFailure -> {
+                        val nextOwner = currentOwnerId()
+                        if (nextOwner != null) {
+                            reloadForCurrentOwner()
+                        } else if (lock.withLock { loadedOwner != null }) {
+                            clear(clearDisk = false)
+                        }
+                    }
+                    is SessionStatus.NotAuthenticated -> {
+                        if (lock.withLock { loadedOwner != null }) {
+                            clear(clearDisk = false)
+                        }
+                    }
+                    is SessionStatus.Initializing -> Unit
+                }
+            }
+        }
+    } else {
+        Job().apply { complete() }
+    }
+
+    internal fun reloadForCurrentOwner() = lock.withLock {
+        val owner = currentOwnerId()
+        if (owner == loadedOwner) return@withLock
+        adoptLocked(owner)
+    }
+
+    internal fun clear(clearDisk: Boolean = false) = lock.withLock {
+        loadedOwner = null
+        session = Session(null)
+        state.value = emptyList()
+        if (clearDisk) {
+            settings.remove(KEY_CACHE)
         }
     }
+
+    internal fun currentSessionToken(): Any = lock.withLock { session }
 
     @Serializable private data class NewPlayerRow(
         val name: String,
@@ -130,26 +153,24 @@ class PlayersRepositoryImpl internal constructor(
         val players: List<Player>,
     )
 
-    /**
-     * Every page, not PostgREST's first max_rows: a player missing from this list
-     * is taken as deleted and forgotten in the matches that name them (see
-     * refreshPlayersAndForgetVanishedOrMessage).
-     */
-    override suspend fun refresh(): Result<Unit> = runCatching {
+    override suspend fun refresh(): Result<Unit> = runSuspendCatching {
+        val request = beginRequest()
         val rows = client.postgrest.from(TABLE).selectAllPages<Player> {
             order("created_at", Order.ASCENDING)
             order("id", Order.ASCENDING)
         }
-        publish(rows)
+        publish(request) { rows }
+        Unit
     }
 
     override suspend fun create(name: String, racketArm: RacketArm?): Result<Player> {
         playerNameProblem(name)?.let { return Result.failure(IllegalArgumentException(it)) }
-        return runCatching {
+        return runSuspendCatching {
+            val request = beginRequest()
             val row = client.postgrest.from(TABLE)
                 .insert(NewPlayerRow(name.trim(), racketArm)) { select() }
                 .decodeSingle<Player>()
-            publish(state.value + row)
+            publish(request) { current -> current + row }
             row
         }
     }
@@ -157,42 +178,67 @@ class PlayersRepositoryImpl internal constructor(
     override suspend fun rename(id: String, name: String): Result<Unit> {
         playerNameProblem(name)?.let { return Result.failure(IllegalArgumentException(it)) }
         val trimmed = name.trim()
-        return runCatching {
+        return runSuspendCatching {
+            val request = beginRequest()
             client.postgrest.from(TABLE).update(NamePatch(trimmed)) { filter { eq("id", id) } }
-            publish(state.value.map { if (it.id == id) it.copy(name = trimmed) else it })
+            publish(request) { current -> current.map { if (it.id == id) it.copy(name = trimmed) else it } }
+            Unit
         }
     }
 
-    override suspend fun setRacketArm(id: String, racketArm: RacketArm?): Result<Unit> = runCatching {
+    override suspend fun setRacketArm(id: String, racketArm: RacketArm?): Result<Unit> = runSuspendCatching {
+        val request = beginRequest()
         client.postgrest.from(TABLE).update(HandPatch(racketArm)) { filter { eq("id", id) } }
-        publish(state.value.map { if (it.id == id) it.copy(racketArm = racketArm) else it })
+        publish(request) { current -> current.map { if (it.id == id) it.copy(racketArm = racketArm) else it } }
+        Unit
     }
 
-    override suspend fun delete(id: String): Result<Unit> = runCatching {
+    override suspend fun delete(id: String): Result<Unit> = runSuspendCatching {
+        val request = beginRequest()
         client.postgrest.from(TABLE).delete { filter { eq("id", id) } }
-        publish(state.value.filterNot { it.id == id })
+        publish(request) { current -> current.filterNot { it.id == id } }
+        Unit
     }
 
-    /**
-     * Shows and caches [next], keeping only the signed-in coach's players: a
-     * response that raced a sign-out or a change of account publishes nothing of
-     * the coach it was for. With nobody signed in nothing is cached, so the last
-     * coach's cache is never replaced by an empty, ownerless one.
-     */
-    private fun publish(next: List<Player>) {
+    /** Caller must hold [lock]. */
+    private fun adoptLocked(owner: String?) {
+        loadedOwner = owner
+        session = Session(owner)
+        state.value = loadCache(owner)
+    }
+
+    private fun beginRequest(): Session = lock.withLock {
         val owner = currentOwnerId()
-        val sorted = sortedPlayers(next.filter { it.ownerId == owner })
-        state.value = sorted
-        if (owner == null) return
-        val envelope = CachedPlayers(owner, sorted)
-        settings.putString(KEY_CACHE, json.encodeToString(CachedPlayers.serializer(), envelope))
+        if (owner != loadedOwner) {
+            adoptLocked(owner)
+        }
+        session
     }
 
+    /** Caller must hold [lock]. */
+    private fun activeLocked(request: Session): Boolean =
+        session === request && currentOwnerId() == request.owner
+
     /**
-     * Hands back a cached list only when it was written by [owner]. A missing
-     * owner on either side is treated as a mismatch: better an empty picker than
-     * one coach's players in another coach's app.
+     * Shows and caches [transform] only when [request] is still the active session.
+     * A delayed response from a previous user is dropped outright rather than
+     * filtering to empty and wiping the next user's players or cache.
      */
+    private fun publish(
+        request: Session,
+        transform: (List<Player>) -> List<Player>,
+    ): Boolean = lock.withLock {
+        if (!activeLocked(request)) return@withLock false
+        val owner = request.owner
+        val sorted = sortedPlayers(transform(state.value).filter { it.ownerId == owner })
+        state.value = sorted
+        if (owner != null) {
+            val envelope = CachedPlayers(owner, sorted)
+            settings.putString(KEY_CACHE, json.encodeToString(CachedPlayers.serializer(), envelope))
+        }
+        true
+    }
+
     private fun loadCache(owner: String?): List<Player> {
         val cached = settings.getStringOrNull(KEY_CACHE)
             ?.let { runCatching { json.decodeFromString(CachedPlayers.serializer(), it) }.getOrNull() }

@@ -90,7 +90,7 @@ iosApp/
     ClipList/
     ClipDetail/
     Share/
-    Theme/                     (Shuttl design tokens in SwiftUI)
+    Theme/                     (Volleya design tokens in SwiftUI)
     Components/                (error banner, badges, buttons)
 Config/
   Version.xcconfig             (repo root — shared with Android)
@@ -118,7 +118,7 @@ view-state over the shared repositories:
 - **Share sheet** — modal sheet for email-based match sharing over `SharesRepository`
   (share, unshare, list), mirroring `ShareSheet.kt`; errors map through the shared
   `ShareError` hierarchy.
-- **Theme** — Shuttl design tokens (colors incl. dark mode, typography, shapes) ported
+- **Theme** — Volleya design tokens (colors incl. dark mode, typography, shapes) ported
   from `ui/theme/*` as SwiftUI constants; reusable components: error banner, annotation
   kind badge, primary/secondary buttons, text fields.
 

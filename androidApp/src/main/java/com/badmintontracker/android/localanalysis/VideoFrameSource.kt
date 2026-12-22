@@ -3,10 +3,15 @@ package com.badmintontracker.android.localanalysis
 import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import android.os.Build
+import android.util.Log
 import com.badmintontracker.analysis.shuttle.backgroundSampleIndices
+import com.badmintontracker.android.BuildConfig
+import kotlinx.coroutines.CancellationException
 import java.io.File
 
 /**
@@ -25,6 +30,27 @@ import java.io.File
  * objects to; tens of thousands is.
  */
 class VideoFrameSource(private val file: File) {
+    // The same source is read again for the far court. Don't pay for a second
+    // hardware timeout on a file we already decoded successfully in software.
+    private var workingDecoder: String? = null
+
+    private fun softwareDecoder(format: MediaFormat, stalled: String): String? {
+        val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
+        val width = format.getInteger(MediaFormat.KEY_WIDTH)
+        val height = format.getInteger(MediaFormat.KEY_HEIGHT)
+        return MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { info ->
+            if (info.isEncoder || info.name == stalled || mime !in info.supportedTypes) return@firstOrNull false
+            val software = if (Build.VERSION.SDK_INT >= 29) {
+                !info.isAlias && info.isSoftwareOnly && info.canonicalName != stalled
+            } else {
+                info.name.startsWith("OMX.google.") || info.name.startsWith("c2.android.")
+            }
+            if (!software) return@firstOrNull false
+            val caps = info.getCapabilitiesForType(mime)
+            MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible in caps.colorFormats &&
+                caps.videoCapabilities?.isSizeSupported(width, height) == true
+        }?.name
+    }
 
     /** What the container says about the track, read once. */
     data class Metadata(val frameCount: Int, val width: Int, val height: Int, val fps: Double)
@@ -152,30 +178,83 @@ class VideoFrameSource(private val file: File) {
      * `METADATA_KEY_VIDEO_FRAME_COUNT` is exactly the field [metadata] no
      * longer trusts.
      */
-    fun <T> sampleFramesForBackground(maxSamples: Int = 300, transform: (Bitmap) -> T): List<T> {
-        // An `if` and not a `check`, so lint can see the guard too.
-        if (android.os.Build.VERSION.SDK_INT < 28) {
-            error("frame-indexed sampling needs API 28; API 26-27 has no implementation yet")
-        }
-        val total = metadata().frameCount
+    /**
+     * Streams each sampled background frame to [onSample] and recycles its
+     * bitmap immediately afterwards. Uses exact frame-indexed sampling on API
+     * 28+ (`getFrameAtIndex`) and falls back to evenly spaced sync-frame
+     * timestamps (`getFrameAtTime` with `OPTION_CLOSEST_SYNC`) on API 26-27.
+     */
+    fun forEachBackgroundSample(
+        maxSamples: Int = 300,
+        isCancelled: () -> Boolean = { false },
+        onSample: (Bitmap) -> Unit,
+    ): Int {
+        val meta = metadata()
+        val total = meta.frameCount
         // release() in a finally rather than `use`: MediaMetadataRetriever only
         // became AutoCloseable in API 29, so on API 28 `use` compiles to a cast
         // that fails at run time.
         val r = MediaMetadataRetriever()
+        var sampled = 0
         try {
             r.setDataSource(file.path)
-            return backgroundSampleIndices(total, maxSamples).mapNotNull { index ->
-                r.getFrameAtIndex(index)?.let { bitmap ->
-                    try {
-                        transform(bitmap)
-                    } finally {
-                        bitmap.recycle()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                for (index in backgroundSampleIndices(total, maxSamples)) {
+                    if (isCancelled() || Thread.currentThread().isInterrupted) {
+                        throw CancellationException("Background sampling cancelled")
+                    }
+                    r.getFrameAtIndex(index)?.let { bitmap ->
+                        try {
+                            onSample(bitmap)
+                            sampled++
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    }
+                }
+            } else {
+                val timesUs = backgroundSampleTimesUs(durationUs(meta, r), total, maxSamples)
+                for (timeUs in timesUs) {
+                    if (isCancelled() || Thread.currentThread().isInterrupted) {
+                        throw CancellationException("Background sampling cancelled")
+                    }
+                    r.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { bitmap ->
+                        try {
+                            onSample(bitmap)
+                            sampled++
+                        } finally {
+                            bitmap.recycle()
+                        }
                     }
                 }
             }
+            return sampled
         } finally {
             r.release()
         }
+    }
+
+    fun <T> sampleFramesForBackground(
+        maxSamples: Int = 300,
+        isCancelled: () -> Boolean = { false },
+        transform: (Bitmap) -> T,
+    ): List<T> {
+        val results = ArrayList<T>()
+        forEachBackgroundSample(maxSamples = maxSamples, isCancelled = isCancelled) { bitmap ->
+            results.add(transform(bitmap))
+        }
+        return results
+    }
+
+    private fun durationUs(meta: Metadata, retriever: MediaMetadataRetriever): Long {
+        val fromRetrieverMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            ?.toLongOrNull()
+            ?.takeIf { it > 0L }
+        if (fromRetrieverMs != null) return fromRetrieverMs * 1_000L
+        if (meta.frameCount > 0 && meta.fps > 0.0) {
+            return ((meta.frameCount / meta.fps) * 1_000_000.0).toLong().coerceAtLeast(0L)
+        }
+        return 0L
     }
 
     /**
@@ -193,10 +272,28 @@ class VideoFrameSource(private val file: File) {
      * device, not for production use: a partial track would silently produce
      * rallies for part of a match.
      *
-     * Throws [IllegalStateException] when the decoder holds input and returns
-     * no frame for 15 s ([DecodeStallWatch]), rather than polling forever.
+     * A stall before the first frame may retry once with a compatible software
+     * decoder. Once the consumer has seen any image, a retry would duplicate
+     * its input, so a stall always fails that pass.
      */
-    fun forEachFrame(maxFrames: Int = Int.MAX_VALUE, body: (Int, Double, android.media.Image) -> Unit) {
+    fun forEachFrame(
+        maxFrames: Int = Int.MAX_VALUE,
+        isCancelled: () -> Boolean = { false },
+        body: (Int, Double, android.media.Image) -> Unit,
+    ) {
+        val retry = decode(workingDecoder, maxFrames, isCancelled, body) ?: return
+        decode(retry, maxFrames, isCancelled, body)
+        workingDecoder = retry
+    }
+
+    /** Returns a fallback name only on a first-frame stall. Release both the
+     * codec and the extractor before restarting on the original timestamps. */
+    private fun decode(
+        decoder: String?,
+        maxFrames: Int,
+        isCancelled: () -> Boolean,
+        body: (Int, Double, android.media.Image) -> Unit,
+    ): String? {
         var extractor: MediaExtractor? = null
         var codec: MediaCodec? = null
         var codecStarted = false
@@ -206,7 +303,9 @@ class VideoFrameSource(private val file: File) {
             val track = videoTrack(ex)
             ex.selectTrack(track)
             val format = ex.getTrackFormat(track)
-            val dec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!).also { codec = it }
+            val dec = if (decoder == null) MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+                else MediaCodec.createByCodecName(decoder)
+            codec = dec
             // Flexible YUV rather than a Surface: this pass feeds tensors, not a
             // display, and a ByteBuffer output keeps the pixels reachable without
             // a GPU round trip.
@@ -224,6 +323,9 @@ class VideoFrameSource(private val file: File) {
             val info = MediaCodec.BufferInfo()
             val stall = DecodeStallWatch(clockMs = { System.nanoTime() / 1_000_000 })
             while (!sawOutputEos) {
+                if (isCancelled() || Thread.currentThread().isInterrupted) {
+                    throw CancellationException("Video decode cancelled")
+                }
                 if (!sawInputEos) {
                     val inIndex = dec.dequeueInputBuffer(10_000)
                     if (inIndex >= 0) {
@@ -258,16 +360,43 @@ class VideoFrameSource(private val file: File) {
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) sawOutputEos = true
                     if (frameIndex >= maxFrames) sawOutputEos = true
                 } else if (stall.stalled()) {
+                    if (frameIndex == 0 && decoder == null) {
+                        val name = if (Build.VERSION.SDK_INT >= 29) dec.canonicalName else dec.name
+                        val fallback = softwareDecoder(format, name)
+                        if (fallback != null) {
+                            if (BuildConfig.DEBUG) {
+                                Log.w("VideoFrameSource", "$name stalled before first frame, retrying with $fallback")
+                            }
+                            return fallback
+                        }
+                    }
                     // A decoder holding input and returning nothing would
                     // otherwise keep this loop polling forever. See
                     // DecodeStallWatch.
                     throw IllegalStateException(DecodeStallWatch.message(frameIndex))
                 }
             }
+            return null
         } finally {
             if (codecStarted) runCatching { codec?.stop() }
             runCatching { codec?.release() }
             runCatching { extractor?.release() }
         }
     }
+}
+
+/**
+ * Evenly spaced microsecond timestamps for API 26-27 background sampling where
+ * `MediaMetadataRetriever.getFrameAtIndex` is unavailable.
+ */
+internal fun backgroundSampleTimesUs(
+    durationUs: Long,
+    totalFrames: Int,
+    maxSamples: Int = 300,
+): List<Long> {
+    val count = minOf(totalFrames, maxSamples)
+    if (count <= 0) return emptyList()
+    if (count == 1 || durationUs <= 0L) return listOf(0L)
+    val step = durationUs.toDouble() / (count - 1).toDouble()
+    return (0 until count).map { (it * step).toLong().coerceIn(0L, durationUs) }.distinct()
 }

@@ -17,7 +17,8 @@ struct RootView: View {
     @State private var backgroundWork: BackgroundWorkModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var authState: AuthState? = nil
-    @State private var isLinkingInvite = false
+    @State private var linkingInviteOwner: UUID? = nil
+    private var isLinkingInvite: Bool { linkingInviteOwner != nil }
     @State private var themeMode: ThemeMode
     @State private var uploading = false
     /// Where the scoring board says it is on screen. See `KeepAwake`.
@@ -57,22 +58,19 @@ struct RootView: View {
                     }
                 }
             case .unauthenticated, .authenticated:
-                SignInView(rally: rally, isLinkingInvite: $isLinkingInvite)
+                SignInView(rally: rally, linkingInviteOwner: $linkingInviteOwner)
             case .some:
                 SplashView()
             }
         }
+        .tint(Courtside.enabled ? Courtside.accent : nil)
         .preferredColorScheme(themeMode == .dark ? .dark : .light)
         .task {
             let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             for await state in rally.authState {
-                if !isRunningTests {
-                    if state == .authenticated {
-                        AnalysisFiles.setActiveOwner(rally.auth.currentUserId())
-                    } else if state == .unauthenticated {
-                        AnalysisFiles.setActiveOwner(nil)
-                        localAnalysis.clearSettled()
-                    }
+                if !isRunningTests && state == .unauthenticated {
+                    backgroundWork.clearCloudFailures()
+                    URLCache.shared.removeAllCachedResponses()
                 }
                 authState = state
             }

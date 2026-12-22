@@ -91,6 +91,7 @@ class LocalAnnotationsRepositoryTest {
     fun corrupt_json_yields_empty() {
         val settings = MapSettings().apply { putString("local_annotations", "not-json") }
         LocalAnnotationsRepository(settings).annotationsFor("v1") shouldBe emptyList()
+        settings.getStringOrNull("local_annotations:corrupt") shouldBe "not-json"
     }
 
     @Test

@@ -83,6 +83,9 @@ data class MovementSummary(
     val frontPercent: Int,
     val midPercent: Int,
     val rearPercent: Int,
+    val leftPercent: Int,
+    val centrePercent: Int,
+    val rightPercent: Int,
 )
 
 /** Full result rendered by the Drills panel for one player side. */

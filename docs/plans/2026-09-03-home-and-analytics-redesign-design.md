@@ -3,7 +3,7 @@
 **Date:** 2026-09-03
 **Status:** draft
 **Superseded in part:** phase 2 (Home and drawer) by 2026-09-25-bottom-navigation-design.md.
-**Builds on:** the Android client (`AuthGate`, `ClipListScreen`, `ui/theme/*`) and the iOS client (`RootView`, `ClipListView`, `Theme/ShuttlTheme.swift`).
+**Builds on:** the Android client (`AuthGate`, `ClipListScreen`, `ui/theme/*`) and the iOS client (`RootView`, `ClipListView`, `Theme/VolleyaTheme.swift`).
 **Reference mock:** `~/Desktop/badminton-design/Rally Home.dc.html` (Home, drawer, Analytics). No other screen has a mock.
 
 ## Goal
@@ -85,7 +85,7 @@ screen build.
 | Token depth | Values only: palette, type, shape scale swapped at the token layer. Existing screen layouts inherit the new look and are otherwise untouched |
 | Per-screen redesign | Out of scope. Match, ClipDetail, Scoring, Labels, SignIn and CourtMarking have no mocks; redesigning them would be invention |
 | Light mode | Kept. A derived, accessible light palette, reviewed separately from the dark one |
-| Wordmark | Stays "SHUTTL.". The mock's "Rally" is treated as placeholder |
+| Wordmark | Stays "Volleya.". The mock's "Rally" is treated as placeholder |
 | Add button | Opens a sheet offering New match / Record video / Import video. No capability lost |
 | Drawer contents | On this phone, My matches, Shared with me, plus an account footer (Labels, Sign out, version) |
 | Home overflow | An ellipsis menu on Home holds Labels, Sign out, the theme toggle and the version string. Deliberately the same set as the drawer footer, so neither route is a dead end |
@@ -115,17 +115,17 @@ Stage 2 and belongs to that design.
 
 ```
 androidApp/src/main/java/com/badmintontracker/android/ui/theme/
-  ShuttlColors.kt   new light and dark values; extended palette unchanged in shape
-  ShuttlShapes.kt   rounded scale replaces the all-0dp scale
-  ShuttlType.kt     Archivo family, new display sizes and tracking
-  ShuttlRadius.kt   NEW: the pill constant, which M3 Shapes has no slot for
+  VolleyaColors.kt   new light and dark values; extended palette unchanged in shape
+  VolleyaShapes.kt   rounded scale replaces the all-0dp scale
+  VolleyaType.kt     Archivo family, new display sizes and tracking
+  VolleyaRadius.kt   NEW: the pill constant, which M3 Shapes has no slot for
 androidApp/src/main/res/font/
   archivo_regular.ttf, archivo_medium.ttf, archivo_semibold.ttf, archivo_bold.ttf
 
 iosApp/Sources/Theme/
-  ShuttlTheme.swift   new colour values
-  ShuttlType.swift    NEW: Archivo font styles mirroring ShuttlType.kt
-  ShuttlRadius.swift  NEW: the shape scale
+  VolleyaTheme.swift   new colour values
+  VolleyaType.swift    NEW: Archivo font styles mirroring VolleyaType.kt
+  VolleyaRadius.swift  NEW: the shape scale
 iosApp/Resources/Fonts/
   Archivo-Regular.ttf, Archivo-Medium.ttf, Archivo-SemiBold.ttf, Archivo-Bold.ttf
 iosApp/Sources/Info.plist   UIAppFonts entries
@@ -174,7 +174,7 @@ Every other token pair clears 4.5:1 against `bg`, `bgSecondary` and
 
 ### Shape
 
-`ShuttlShapes` stops being all-zero:
+`VolleyaShapes` stops being all-zero:
 
 | Slot | Radius | Used by |
 | --- | --- | --- |
@@ -186,9 +186,9 @@ Every other token pair clears 4.5:1 against `bg`, `bgSecondary` and
 | `extraSmall` | 8 | thumbnails |
 
 `pill` is a separate constant because M3's `Shapes` has no slot for it and
-`ShuttlRadius` on iOS mirrors the same names.
+`VolleyaRadius` on iOS mirrors the same names.
 
-Both `ShuttlShapes.kt` and `ShuttlTheme.swift` carry doc comments asserting
+Both `VolleyaShapes.kt` and `VolleyaTheme.swift` carry doc comments asserting
 "sharp corners everywhere". Those are rewritten, not left to contradict the code.
 
 ### Type
@@ -222,7 +222,7 @@ the token layer, since those are what the swap will miss.
 ### Home layout
 
 Top bar, in reading order: hamburger on the left, where the drawer comes from
-and where the swipe starts; the "SHUTTL." wordmark; an ellipsis menu on the
+and where the swipe starts; the "Volleya." wordmark; an ellipsis menu on the
 right holding Labels, Sign out, the theme toggle and the version string. This
 deviates from the mock, which puts the hamburger on the right, because a
 hamburger opposite the edge it opens from reads as an unrelated control. The

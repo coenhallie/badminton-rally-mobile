@@ -5,15 +5,16 @@ import com.badmintontracker.shared.model.MatchMetadata
 import com.badmintontracker.shared.players.MatchPlayers
 import com.badmintontracker.shared.scoring.MatchFormat
 import com.badmintontracker.shared.scoring.Side
+import com.badmintontracker.shared.util.runSuspendCatching
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.functions.functions
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
+import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.rpc
 import io.github.jan.supabase.storage.storage
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.BadContentTypeFormatException
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
@@ -23,20 +24,14 @@ import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /**
  * The statuses the videos row holds, as the pipeline writes them.
@@ -126,9 +121,10 @@ internal fun <T> Result<T>.annotateHttpStatus(): Result<T> = fold(
     onSuccess = { this },
     onFailure = { e ->
         Result.failure(
-            // e.error, not e.message: the message is a multi-line
-            // Code/Hint/URL/Headers dump that ends up in user-facing dialogs.
-            if (e is RestException) IllegalStateException("HTTP ${e.statusCode} — ${e.error}", e) else e,
+            // Keep only the HTTP status code: raw RestException bodies can carry
+            // PostgREST/Postgres internals or HTML error pages that must not leak
+            // into user-facing dialogs.
+            if (e is RestException) IllegalStateException("HTTP ${e.statusCode} — request failed", e) else e,
         )
     },
 )
@@ -244,13 +240,7 @@ interface VideosRepository {
         nearSide: Side?,
     ): Result<Unit>
 
-    /**
-     * Permanently delete an owned match: best-effort storage cleanup (clips,
-     * thumbnails, original video) FIRST — the storage delete policies check the
-     * DB rows — then the delete_match RPC removes all rows transactionally.
-     * A storage failure never blocks the delete; orphaned files beat a match
-     * the user can't remove.
-     */
+    /** Removes the owned match and schedules its media cleanup in one server transaction. */
     suspend fun deleteMatch(videoId: String): Result<Unit>
 }
 
@@ -284,6 +274,9 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
     private data class ProcessVideoBody(@SerialName("video_id") val videoId: String)
 
     @Serializable
+    private data class ResetVideoArg(@SerialName("p_video_id") val videoId: String)
+
+    @Serializable
     private data class StatusRow(
         val status: String,
         val progress: Float? = null,
@@ -291,16 +284,11 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
     )
 
     @Serializable
-    private data class ClipPathsRow(
-        @SerialName("clip_storage_path")      val clipPath: String,
-        @SerialName("thumbnail_storage_path") val thumbnailPath: String? = null,
+    private data class DeleteMatchArgs(
+        @SerialName("p_video_id") val videoId: String,
+        // Required argument so a pre-queue server rejects the request safely.
+        @SerialName("p_queue_media") val queueMedia: Boolean,
     )
-
-    @Serializable
-    private data class VideoPathRow(@SerialName("storage_path") val storagePath: String)
-
-    @Serializable
-    private data class DeleteMatchArgs(@SerialName("p_video_id") val videoId: String)
 
     /**
      * Every column the details editor can change, in one write. Nulls are sent
@@ -331,13 +319,13 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
         @SerialName("near_side") val nearSide: Side?,
     )
 
-    private val metadata = MutableStateFlow<Map<String, MatchMetadata>>(emptyMap())
+    private val metadata = SessionCache<Map<String, MatchMetadata>>(emptyMap())
 
-    override fun observeMatchMetadata(): Flow<Map<String, MatchMetadata>> = metadata.asStateFlow()
+    override fun observeMatchMetadata(): Flow<Map<String, MatchMetadata>> = metadata.values
 
     /** Drops all cached match metadata from memory (e.g. on sign-out or account switch). */
     fun clear() {
-        metadata.value = emptyMap()
+        metadata.clear()
     }
 
     override suspend fun createVideo(
@@ -349,7 +337,7 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
         players: MatchPlayers,
         nearSide: Side?,
     ): Result<Unit> =
-        runCatching {
+        runSuspendCatching {
             val uid = client.auth.currentUserOrNull()?.id ?: error("Not signed in")
             client.postgrest.from("videos").insert(
                 NewVideoRow(
@@ -371,9 +359,13 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
             Unit
         }.annotateHttpStatus()
 
-    override suspend fun listMatchMetadata(): Result<List<MatchMetadata>> = runCatching {
-        client.postgrest.rpc("list_match_metadata").decodeList<MatchMetadata>()
-            .also { rows -> metadata.value = rows.associateBy { it.videoId } }
+    override suspend fun listMatchMetadata(): Result<List<MatchMetadata>> = runSuspendCatching {
+        metadata.refresh {
+            client.postgrest.rpcAllPages<MatchMetadata>("list_match_metadata") {
+                order("video_id", Order.ASCENDING)
+            }
+                .associateBy { it.videoId }
+        }.values.toList()
     }.annotateHttpStatus()
 
     override suspend fun updateMatchDetails(
@@ -383,7 +375,8 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
         format: MatchFormat?,
         players: MatchPlayers,
         nearSide: Side?,
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = runSuspendCatching {
+        val session = metadata.session
         client.postgrest.from("videos")
             .update(
                 MatchDetailsPatch(
@@ -397,7 +390,7 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
         // Written into the cache rather than re-fetched: the write is the truth
         // now, and a round trip would only add a window in which the page shows
         // the old name after Save.
-        metadata.update { cache ->
+        metadata.update(session) { cache ->
             cache + (videoId to cachedRow(cache[videoId], videoId, players, nearSide).copy(
                 title = title, description = description, format = format,
             ))
@@ -408,7 +401,8 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
         videoId: String,
         players: MatchPlayers,
         nearSide: Side?,
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = runSuspendCatching {
+        val session = metadata.session
         client.postgrest.from("videos")
             .update(
                 MatchPlayersPatch(
@@ -418,7 +412,7 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
             ) {
                 filter { eq("id", videoId) }
             }
-        metadata.update { cache -> cache + (videoId to cachedRow(cache[videoId], videoId, players, nearSide)) }
+        metadata.update(session) { cache -> cache + (videoId to cachedRow(cache[videoId], videoId, players, nearSide)) }
     }.annotateHttpStatus()
 
     /**
@@ -456,7 +450,7 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
     }
 
     override suspend fun setCourtKeypoints(videoId: String, keypoints: CourtKeypoints): Result<Unit> =
-        runCatching {
+        runSuspendCatching {
             client.postgrest.from("videos")
                 .update(KeypointsPatch(keypoints)) {
                     filter { eq("id", videoId) }
@@ -464,20 +458,12 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
             Unit
         }.annotateHttpStatus()
 
-    override suspend fun startProcessing(videoId: String): Result<Unit> = runCatching {
-        // Clear any previous run's terminal failed_* status BEFORE re-triggering;
-        // the processing poll loop would otherwise instantly re-read the stale
-        // failure. A no-op for fresh videos (inserted as "uploaded").
-        client.postgrest.from("videos")
-            .update(
-                buildJsonObject {
-                    put("status", "uploaded")
-                    put("error", JsonNull)
-                    put("progress", JsonNull)
-                }
-            ) {
-                filter { eq("id", videoId) }
-            }
+    override suspend fun startProcessing(videoId: String): Result<Unit> = runSuspendCatching {
+        // Clear any previous run's terminal failed_* status BEFORE re-triggering via
+        // the guarded RPC (direct authenticated UPDATE on status/error/progress is
+        // revoked); the processing poll loop would otherwise instantly re-read the
+        // stale failure. A no-op for fresh videos (inserted as "uploaded").
+        client.postgrest.rpc("reset_video_for_reanalysis", ResetVideoArg(videoId))
         val response = client.functions(
             function = "process-video",
             body = ProcessVideoBody(videoId),
@@ -485,7 +471,7 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
                 append(HttpHeaders.ContentType, ContentType.Application.Json.toString())
             },
         )
-        check(response.status.isSuccess()) { response.bodyAsText() }
+        check(response.status.isSuccess()) { "HTTP ${response.status.value} — couldn't start analysis" }
     }.annotateHttpStatus()
 
     /**
@@ -498,7 +484,7 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
      * so resetting the status first would reject every call. The edge function
      * flips the status itself, before it calls Modal.
      */
-    override suspend fun startAnalytics(videoId: String): Result<Unit> = runCatching {
+    override suspend fun startAnalytics(videoId: String): Result<Unit> = runSuspendCatching {
         val response = client.functions(
             function = "start-analytics",
             body = ProcessVideoBody(videoId),
@@ -506,7 +492,7 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
                 append(HttpHeaders.ContentType, ContentType.Application.Json.toString())
             },
         )
-        check(response.status.isSuccess()) { response.bodyAsText() }
+        check(response.status.isSuccess()) { "HTTP ${response.status.value} — couldn't start analytics" }
     }.annotateHttpStatus()
 
     override fun observeProcessing(
@@ -600,48 +586,20 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
             emit(UploadState.Failed(e.userFacingMessage("Upload failed — check your connection")))
         }
 
-    override suspend fun deleteMatch(videoId: String): Result<Unit> = runCatching {
-        val clipRows = runCatching {
-            client.postgrest.from("rally_clips")
-                .select(Columns.list("clip_storage_path", "thumbnail_storage_path")) {
-                    filter { eq("video_id", videoId) }
-                }
-                .decodeList<ClipPathsRow>()
-        }.getOrElse { emptyList() }
-        val videoPath = runCatching {
-            client.postgrest.from("videos")
-                .select(Columns.list("storage_path")) {
-                    filter { eq("id", videoId) }
-                }
-                .decodeList<VideoPathRow>()
-                .firstOrNull()?.storagePath
-        }.getOrNull()
-
-        val clipPaths = clipRows.map { it.clipPath }
-        if (clipPaths.isNotEmpty()) runCatching { client.storage.from("clips").delete(clipPaths) }
-        val thumbnailPaths = clipRows.mapNotNull { it.thumbnailPath }
-        if (thumbnailPaths.isNotEmpty()) runCatching { client.storage.from("thumbnails").delete(thumbnailPaths) }
-        if (videoPath != null) runCatching { client.storage.from("videos").delete(listOf(videoPath)) }
-        // What the analysis itself left behind, which this delete predates: the
-        // worker writes under results/{owner}/{video}/, and since Phase 2 that
-        // includes a pose artifact holding every frame of the players' bodies.
-        // Listed rather than named, so whatever the worker adds next is covered
-        // too. The owner comes off the video's own path, the one thing here that
-        // records it. Best effort like the rest: see the design note on why an
-        // orphaned file beats a match that cannot be removed.
-        if (videoPath != null) runCatching {
-            val folder = "${videoPath.substringBefore('/')}/$videoId"
-            val results = client.storage.from("results")
-            val left = results.list(folder).map { "$folder/${it.name}" }
-            if (left.isNotEmpty()) results.delete(left)
-        }
-
-        client.postgrest.rpc("delete_match", DeleteMatchArgs(videoId))
-        metadata.update { it - videoId }
+    override suspend fun deleteMatch(videoId: String): Result<Unit> = runSuspendCatching {
+        val session = metadata.session
+        client.postgrest.rpc("delete_match", DeleteMatchArgs(videoId, queueMedia = true))
+        metadata.update(session) { it - videoId }
     }.annotateHttpStatus()
 
     companion object {
-        fun storagePath(uid: String, videoId: String) = "$uid/$videoId.mp4"
+        private val SAFE_STORAGE_ID = Regex("^[A-Za-z0-9_-]{1,128}$")
+
+        fun storagePath(uid: String, videoId: String): String {
+            require(SAFE_STORAGE_ID.matches(uid)) { "Invalid user id" }
+            require(SAFE_STORAGE_ID.matches(videoId)) { "Invalid video id" }
+            return "$uid/$videoId.mp4"
+        }
         // Tolerate ~3 minutes of consecutive failures (at the 5s default poll
         // interval): processing runs server-side for minutes, and phones drop
         // the network far longer than 15s during WiFi<->cellular handoffs.

@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -28,8 +31,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlRadius
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
 import com.badmintontracker.shared.matchlist.MatchAnalysis
 import com.badmintontracker.shared.matchlist.MatchListCopy
@@ -51,8 +56,8 @@ internal sealed interface LegendGlyphKind {
     val isWhere: Boolean get() = this !is Analysis
 
     val icon: ImageVector get() = when (this) {
-        WherePhone -> ShuttlIcons.Smartphone
-        WhereCloud -> ShuttlIcons.Cloud
+        WherePhone -> VolleyaIcons.Smartphone
+        WhereCloud -> VolleyaIcons.Cloud
         is Analysis -> analysis.icon()
     }
 }
@@ -86,8 +91,10 @@ internal fun MatchLegendSheet(onDismiss: () -> Unit) {
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
+                .courtsideContentWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = VolleyaSpacing.page)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -148,8 +155,10 @@ internal fun DeleteChoiceSheet(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
+                .courtsideContentWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = VolleyaSpacing.page)
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -175,7 +184,7 @@ internal fun DeleteChoiceSheet(
 
 @Composable
 private fun ChoiceCard(label: String, detail: String, labelColor: Color, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(ShuttlRadius.medium)
+    val shape = RoundedCornerShape(VolleyaRadius.medium)
     Column(
         Modifier
             .fillMaxWidth()
@@ -201,6 +210,7 @@ internal fun AnalyzeResultDialog(
     val noRallies = message.contains("no rallies", ignoreCase = true)
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = { Text(if (noRallies) "No rallies found" else "Analysis failed") },
         text = { Text(message) },
         confirmButton = { TextButton(onClick = onRetry) { Text("Retry") } },

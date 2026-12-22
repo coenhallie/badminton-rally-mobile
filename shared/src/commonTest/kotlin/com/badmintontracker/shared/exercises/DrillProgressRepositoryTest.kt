@@ -13,6 +13,20 @@ import kotlin.test.Test
 class DrillProgressRepositoryTest {
 
     @Test
+    fun an_unlinked_side_never_inherits_a_profile_note_recent_drill_or_badge() {
+        val repo = DrillProgressRepository(MapSettings()) { 1000L }
+        val sam = repo.recordSession("base-mark-6-corner-shadow", "sam", null, 2, 2, 120, DrillEffort.EASY, "Sam only")
+        val logs = repo.logs.value
+        for (missing in listOf(null, "", "   ")) {
+            val unlinked = filterDrillLogs(logs, missing)
+            unlinked.size shouldBe 0
+            badgeMapByExercise(unlinked, 1000L).size shouldBe 0
+            ExerciseCatalog.recentExercises(unlinked).size shouldBe 0
+        }
+        filterDrillLogs(logs, "sam") shouldBe listOf(sam)
+    }
+
+    @Test
     fun records_persists_filters_and_deletes_sessions() {
         val settings = MapSettings()
         var clock = 1_750_000_000_000L

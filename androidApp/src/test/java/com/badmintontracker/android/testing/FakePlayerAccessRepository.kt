@@ -36,6 +36,7 @@ class FakePlayerAccessRepository(
     var nextRevokeResult: Result<Unit> = Result.success(Unit)
     var nextUnlinkResult: Result<Unit> = Result.success(Unit)
     var nextRefreshAccessResult: Result<Unit> = Result.success(Unit)
+    var onRefreshAccess: (() -> Unit)? = null
     var nextRefreshLinkedResult: Result<Unit> = Result.success(Unit)
 
     val previewCalls = mutableListOf<String>()
@@ -49,7 +50,7 @@ class FakePlayerAccessRepository(
 
     override suspend fun refreshAccessStates(): Result<Unit> {
         refreshAccessCount++
-        return nextRefreshAccessResult
+        return nextRefreshAccessResult.onSuccess { onRefreshAccess?.invoke() }
     }
 
     override suspend fun createInvite(playerId: String): Result<CreatedInvite> {

@@ -16,9 +16,12 @@ import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,17 +67,22 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.badmintontracker.android.R
 import com.badmintontracker.android.match.MatchPageGutter
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlVideoOverlay
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.CourtsideClock
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaTypeExtras
+import com.badmintontracker.android.ui.theme.VolleyaVideoOverlay
 import com.badmintontracker.shared.playback.playbackClock
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
@@ -90,22 +98,67 @@ data class PlaybackPosition(val positionMs: Long, val durationMs: Long) {
 }
 
 /**
- * The player's position, read once per display frame.
- *
- * Polled rather than waited on, because Media3 has no per-frame position
- * callback, and a coach stepping frame by frame needs the timecode, the
- * progress bar and any overlay to move with the frame, not a few hundred
- * milliseconds after it. This keeps the Recomposer non-idle for as long as
- * the caller is composed, so a Compose UI test of such a screen must not wait
- * for idle: it never will.
+ * The player's position, updated immediately on seeks/state changes via
+ * [Player.Listener] and polled via [withFrameNanos] only while [player.isPlaying]
+ * so a paused player never wakes the Compose frame clock at 60-120 Hz.
  */
 @Composable
 fun rememberPlaybackPosition(player: ExoPlayer): State<PlaybackPosition> {
-    val state = remember(player) { mutableStateOf(PlaybackPosition(0L, 0L)) }
-    LaunchedEffect(player) {
+    val state = remember(player) {
+        mutableStateOf(
+            PlaybackPosition(
+                positionMs = player.currentPosition,
+                durationMs = player.duration.takeIf { it > 0 } ?: 0L,
+            ),
+        )
+    }
+    var isPlaying by remember(player) { mutableStateOf(player.isPlaying) }
+
+    DisposableEffect(player) {
+        fun sync() {
+            val next = PlaybackPosition(
+                positionMs = player.currentPosition,
+                durationMs = player.duration.takeIf { it > 0 } ?: 0L,
+            )
+            if (state.value != next) state.value = next
+        }
+        sync()
+        isPlaying = player.isPlaying
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+                sync()
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                sync()
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                sync()
+            }
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                sync()
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+
+    LaunchedEffect(player, isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
         while (true) {
             withFrameNanos { }
-            state.value = PlaybackPosition(player.currentPosition, player.duration.takeIf { it > 0 } ?: 0L)
+            val next = PlaybackPosition(
+                positionMs = player.currentPosition,
+                durationMs = player.duration.takeIf { it > 0 } ?: 0L,
+            )
+            if (state.value != next) state.value = next
         }
     }
     return state
@@ -195,15 +248,15 @@ fun VideoCard(
     }
     val ratio = (aspectRatio ?: measured ?: (16f / 9f)).coerceAtLeast(1f)
 
-    val shape = RoundedCornerShape(ShuttlRadius.large)
+    val shape = RoundedCornerShape(VolleyaRadius.large)
     // The match page's gutter, which the rally page and the skeleton panel
     // share: the card lines up with the page's other rows on all three.
-    val frame = when {
+    val cardFrame = when {
         fullscreen -> modifier.fillMaxSize()
-        maxHeight == null -> modifier.padding(horizontal = MatchPageGutter).fillMaxWidth().aspectRatio(ratio).clip(shape)
+        maxHeight == null -> Modifier.padding(horizontal = MatchPageGutter).fillMaxWidth().aspectRatio(ratio).clip(shape)
         // wrapContentWidth lets aspectRatio pick the width the height allows
         // (it tries the full width first, then the height's), centred.
-        else -> modifier.padding(horizontal = MatchPageGutter).fillMaxWidth().wrapContentWidth()
+        else -> Modifier.padding(horizontal = MatchPageGutter).fillMaxWidth().wrapContentWidth()
             .heightIn(max = maxHeight).aspectRatio(ratio).clip(shape)
     }
 
@@ -236,91 +289,266 @@ fun VideoCard(
         offsetAnim.snapTo(Offset.Zero)
     }
 
-    Box(modifier = frame.background(Color.Black)) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clipToBounds()
-                .onSizeChanged { contentSize = it }
-                // A one-finger drag pans only once zoomed; at 1x it stays a
-                // scroll of the page the card sits in.
-                .transformable(transform, canPan = { scaleAnim.value > 1f }, lockRotationOnZoomPan = true)
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onDoubleTap = { tap ->
-                            val scaleSpec = spring<Float>(stiffness = Spring.StiffnessMediumLow)
-                            val offsetSpec = spring<Offset>(stiffness = Spring.StiffnessMediumLow)
-                            if (scaleAnim.value > 1f) {
-                                scope.launch { scaleAnim.animateTo(1f, scaleSpec) }
-                                scope.launch { offsetAnim.animateTo(Offset.Zero, offsetSpec) }
-                            } else {
-                                // The tapped spot stays under the finger:
-                                // a point t from the centre lands at
-                                // t * s + offset, so offset = t * (1 - s).
-                                val fromCentre = tap - Offset(size.width / 2f, size.height / 2f)
-                                val targetOffset = clamped(fromCentre * (1f - DOUBLE_TAP_ZOOM), DOUBLE_TAP_ZOOM)
-                                scope.launch { scaleAnim.animateTo(DOUBLE_TAP_ZOOM, scaleSpec) }
-                                scope.launch { offsetAnim.animateTo(targetOffset, offsetSpec) }
-                            }
-                        },
-                    )
-                },
-        ) {
+    val seekByFraction: (Float) -> Unit = { fraction ->
+        val duration = player.duration.takeIf { it > 0 }
+        if (duration != null) {
+            player.seekTo((fraction * duration).toLong().coerceIn(0L, duration))
+        }
+    }
+
+    val videoSurfaceBox: @Composable () -> Unit = {
+        Box(modifier = cardFrame.background(Color.Black)) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        val s = scaleAnim.value
-                        val o = offsetAnim.value
-                        scaleX = s
-                        scaleY = s
-                        translationX = o.x
-                        translationY = o.y
+                    .clipToBounds()
+                    .onSizeChanged { contentSize = it }
+                    // A one-finger drag pans only once zoomed; at 1x it stays a
+                    // scroll of the page the card sits in.
+                    .transformable(transform, canPan = { scaleAnim.value > 1f }, lockRotationOnZoomPan = true)
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onDoubleTap = { tap ->
+                                val scaleSpec = spring<Float>(stiffness = Spring.StiffnessMediumLow)
+                                val offsetSpec = spring<Offset>(stiffness = Spring.StiffnessMediumLow)
+                                if (scaleAnim.value > 1f) {
+                                    scope.launch { scaleAnim.animateTo(1f, scaleSpec) }
+                                    scope.launch { offsetAnim.animateTo(Offset.Zero, offsetSpec) }
+                                } else {
+                                    // The tapped spot stays under the finger:
+                                    // a point t from the centre lands at
+                                    // t * s + offset, so offset = t * (1 - s).
+                                    val fromCentre = tap - Offset(size.width / 2f, size.height / 2f)
+                                    val targetOffset = clamped(fromCentre * (1f - DOUBLE_TAP_ZOOM), DOUBLE_TAP_ZOOM)
+                                    scope.launch { scaleAnim.animateTo(DOUBLE_TAP_ZOOM, scaleSpec) }
+                                    scope.launch { offsetAnim.animateTo(targetOffset, offsetSpec) }
+                                }
+                            },
+                        )
                     },
             ) {
-                AndroidView(
-                    factory = { c ->
-                        // The layout, not PlayerView(c): it asks for a texture surface, and
-                        // only a texture surface lets Compose animate, scroll and scale
-                        // the video. A SurfaceView renders in its own window, so it survives
-                        // the exit animation for a frame on top of the next screen (715e22b).
-                        val view = LayoutInflater.from(c).inflate(R.layout.clip_player_view, null) as PlayerView
-                        view.apply {
-                            this.player = player
-                            useController = false
-                        }
-                    },
-                    onRelease = { it.player = null },
-                    modifier = Modifier.fillMaxSize(),
-                )
-                overlay()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val s = scaleAnim.value
+                            val o = offsetAnim.value
+                            scaleX = s
+                            scaleY = s
+                            translationX = o.x
+                            translationY = o.y
+                        },
+                ) {
+                    AndroidView(
+                        factory = { c ->
+                            // The layout, not PlayerView(c): it asks for a texture surface, and
+                            // only a texture surface lets Compose animate, scroll and scale
+                            // the video. A SurfaceView renders in its own window, so it survives
+                            // the exit animation for a frame on top of the next screen (715e22b).
+                            val view = LayoutInflater.from(c).inflate(R.layout.clip_player_view, null) as PlayerView
+                            view.apply {
+                                this.player = player
+                                useController = false
+                            }
+                        },
+                        onRelease = { it.player = null },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    overlay()
+                }
             }
-        }
-        TimecodeChip(
-            positionProvider = positionProvider,
-            modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
-        )
-        // Interactive overlay chips expand their touch target to 48dp while keeping
-        // the visual pill aligned 12dp from the top and end edges.
-        Row(modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp)) {
-            OverlayChip(
-                icon = ShuttlIcons.Settings,
-                contentDescription = "Playback settings",
-                onClick = onSettingsTap,
-            )
-            if (onFullscreenToggle != null) {
+            if (fullscreen) {
+                TimecodeChip(
+                    positionProvider = positionProvider,
+                    modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+                )
+            }
+            // Interactive overlay chips expand their touch target to 48dp while keeping
+            // the visual pill aligned 12dp from the top and end edges.
+            Row(modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp)) {
                 OverlayChip(
-                    icon = if (fullscreen) ShuttlIcons.Minimize else ShuttlIcons.Maximize,
-                    contentDescription = if (fullscreen) "Exit fullscreen" else "Fullscreen",
-                    onClick = onFullscreenToggle,
+                    icon = VolleyaIcons.Settings,
+                    contentDescription = "Playback settings",
+                    onClick = onSettingsTap,
+                )
+                if (onFullscreenToggle != null) {
+                    OverlayChip(
+                        icon = if (fullscreen) VolleyaIcons.Minimize else VolleyaIcons.Maximize,
+                        contentDescription = if (fullscreen) "Exit fullscreen" else "Fullscreen",
+                        onClick = onFullscreenToggle,
+                    )
+                }
+            }
+            if (fullscreen) {
+                ScrubBar(
+                    positionProvider = positionProvider,
+                    onSeek = seekByFraction,
+                    modifier = Modifier.align(Alignment.BottomStart),
                 )
             }
+            error?.invoke(this)
         }
-        ScrubBar(positionProvider = positionProvider, onSeek = { fraction ->
-            val duration = player.duration.takeIf { it > 0 } ?: return@ScrubBar
-            player.seekTo((fraction * duration).toLong().coerceIn(0L, duration))
-        }, modifier = Modifier.align(Alignment.BottomStart))
-        error?.invoke(this)
+    }
+
+    if (fullscreen) {
+        videoSurfaceBox()
+    } else {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            videoSurfaceBox()
+            CourtsideTimeline(
+                positionProvider = positionProvider,
+                onSeek = seekByFraction,
+                modifier = Modifier.padding(horizontal = MatchPageGutter + 6.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Inline Courtside timeline directly beneath non-fullscreen video cards: a 3dp
+ * track with a lime fill and 14dp lime thumb dot, plus monospaced m:ss.cc
+ * elapsed/duration readouts underneath. Mirrors iOS `CourtsideTimeline`.
+ */
+@Composable
+internal fun CourtsideTimeline(
+    positionProvider: () -> PlaybackPosition,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier.fillMaxWidth()) {
+        InlineScrubBar(
+            positionProvider = positionProvider,
+            onSeek = onSeek,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        CourtsideTimes(
+            positionProvider = positionProvider,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 42.dp),
+        )
+    }
+}
+
+/** Leaf elapsed / duration row so per-frame ticks recompose only these two labels. */
+@Composable
+internal fun CourtsideTimes(
+    positionProvider: () -> PlaybackPosition,
+    modifier: Modifier = Modifier,
+) {
+    val pos = positionProvider()
+    val timeStyle = VolleyaTypeExtras.clock
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = CourtsideClock.label(pos.positionMs / 1000.0),
+            style = timeStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = if (pos.durationMs > 0L) CourtsideClock.label(pos.durationMs / 1000.0) else "–",
+            style = timeStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+@Composable
+private fun InlineScrubBar(
+    positionProvider: () -> PlaybackPosition,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    val seek by rememberUpdatedState(onSeek)
+    val readPosition by rememberUpdatedState(positionProvider)
+    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f)
+    val accentColor = MaterialTheme.colorScheme.primary
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .semantics {
+                val pos = readPosition()
+                val fraction = if (dragging) dragFraction else pos.fraction
+                contentDescription = "Playback position"
+                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                setProgress { target ->
+                    if (readPosition().durationMs <= 0L) {
+                        false
+                    } else {
+                        seek(target.coerceIn(0f, 1f))
+                        true
+                    }
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures { tap ->
+                    if (size.width > 0) seek((tap.x / size.width).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { start ->
+                        if (size.width <= 0) return@detectHorizontalDragGestures
+                        val target = (start.x / size.width).coerceIn(0f, 1f)
+                        dragging = true
+                        dragFraction = target
+                        seek(target)
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        seek(dragFraction)
+                    },
+                    onDragCancel = { dragging = false },
+                    onHorizontalDrag = { change, _ ->
+                        if (size.width <= 0) return@detectHorizontalDragGestures
+                        val target = (change.position.x / size.width).coerceIn(0f, 1f)
+                        val shouldSeek = abs(target - dragFraction) >= 0.001f
+                        dragFraction = target
+                        if (shouldSeek) seek(target)
+                    },
+                )
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Canvas(Modifier.fillMaxWidth().height(48.dp)) {
+            val fraction = (if (dragging) dragFraction else readPosition().fraction).coerceIn(0f, 1f)
+            val trackH = 3.dp.toPx()
+            val topY = (size.height - trackH) / 2f
+            val centerY = size.height / 2f
+            val progressW = size.width * fraction
+            drawRect(
+                color = trackColor,
+                topLeft = Offset(0f, topY),
+                size = Size(size.width, trackH),
+            )
+            if (progressW > 0f) {
+                drawRect(
+                    color = accentColor,
+                    topLeft = Offset(0f, topY),
+                    size = Size(progressW, trackH),
+                )
+            }
+            drawCircle(
+                color = accentColor,
+                radius = 7.dp.toPx(),
+                center = Offset(progressW, centerY),
+            )
+        }
     }
 }
 
@@ -333,7 +561,7 @@ private fun TimecodeChip(
     val pos = positionProvider()
     OverlayChip(
         text = playbackClock(pos.positionMs, pos.durationMs),
-        color = ShuttlVideoOverlay.text,
+        color = VolleyaVideoOverlay.text,
         modifier = modifier,
     )
 }
@@ -395,10 +623,10 @@ private fun ScrubBar(
     ) {
         Canvas(Modifier.fillMaxWidth().height(3.dp)) {
             val fraction = (if (dragging) dragFraction else readPosition().fraction).coerceIn(0f, 1f)
-            drawRect(color = ShuttlVideoOverlay.track)
+            drawRect(color = VolleyaVideoOverlay.track)
             if (fraction > 0f) {
                 drawRect(
-                    color = ShuttlVideoOverlay.progress,
+                    color = VolleyaVideoOverlay.progress,
                     size = Size(size.width * fraction, size.height),
                 )
             }
@@ -413,10 +641,10 @@ private fun OverlayChip(
     text: String? = null,
     icon: ImageVector? = null,
     contentDescription: String? = null,
-    color: Color = ShuttlVideoOverlay.text,
+    color: Color = VolleyaVideoOverlay.text,
     onClick: (() -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(ShuttlRadius.pill)
+    val shape = RoundedCornerShape(VolleyaRadius.pill)
     if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
         Box(
@@ -433,7 +661,7 @@ private fun OverlayChip(
             Box(
                 modifier = Modifier
                     .clip(shape)
-                    .background(ShuttlVideoOverlay.scrim, shape)
+                    .background(VolleyaVideoOverlay.scrim, shape)
                     .indication(interactionSource, LocalIndication.current)
                     .padding(horizontal = 9.dp, vertical = 5.dp),
                 contentAlignment = Alignment.Center,
@@ -451,7 +679,7 @@ private fun OverlayChip(
         Box(
             modifier = modifier
                 .clip(shape)
-                .background(ShuttlVideoOverlay.scrim, shape)
+                .background(VolleyaVideoOverlay.scrim, shape)
                 .padding(horizontal = 9.dp, vertical = 5.dp),
             contentAlignment = Alignment.Center,
         ) {

@@ -28,9 +28,9 @@ import kotlin.test.fail
  * against references the method did not produce, corner completion under tap
  * error, and a 4K frame.
  *
- * BLOCKED on a corpus: skips loudly unless `~/shuttl-corpus/court-detect/`
+ * BLOCKED on a corpus: skips loudly unless `~/volleya-corpus/court-detect/`
  * (manifest.json, frames/NAME.png) exists; the accuracy check also reads
- * `~/shuttl-corpus/IMG_5892/H_ideal.json`. `ANALYSIS_REQUIRE_CORPUS=1` turns
+ * `~/volleya-corpus/IMG_5892/H_ideal.json`. `ANALYSIS_REQUIRE_CORPUS=1` turns
  * the skip into a failure. Read straight off the filesystem, as
  * `CameraMotionCorpusTest` does: 82 full-resolution frames do not belong in
  * the checkout.
@@ -117,7 +117,7 @@ class CourtCorpusTest {
     @Test
     fun accuracy_against_independent_references() {
         if (!corpusPresent()) return
-        val hIdealFile = File(home, "shuttl-corpus/IMG_5892/H_ideal.json")
+        val hIdealFile = File(home, "volleya-corpus/IMG_5892/H_ideal.json")
         if (!hIdealFile.exists()) {
             skip("'$hIdealFile' is not present, so the IMG_5892 accuracy was not measured")
             return
@@ -274,7 +274,7 @@ class CourtCorpusTest {
     private companion object {
         const val TAP_SIGMA = 15.0
         val home: String = System.getProperty("user.home")
-        val corpusDir = File(home, "shuttl-corpus/court-detect")
+        val corpusDir = File(home, "volleya-corpus/court-detect")
         val manifestFile = File(corpusDir, "manifest.json")
 
         val corpus: Corpus by lazy {

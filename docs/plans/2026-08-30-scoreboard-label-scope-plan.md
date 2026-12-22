@@ -434,7 +434,7 @@ struct AddAnnotationSheet: View {
             }
             TextField("Note (optional)", text: $body_, axis: .vertical)
                 .padding(12)
-                .background(Shuttl.bgInput)
+                .background(Volleya.bgInput)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
@@ -460,8 +460,8 @@ struct AddAnnotationSheet: View {
                 .font(.footnote)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Capsule().fill(isSelected ? Shuttl.accent : Shuttl.bgTertiary))
-                .foregroundStyle(isSelected ? .black : Shuttl.text)
+                .background(Capsule().fill(isSelected ? Volleya.accent : Volleya.bgTertiary))
+                .foregroundStyle(isSelected ? .black : Volleya.text)
         }
     }
 }
@@ -1339,7 +1339,7 @@ and the action row:
                         : "No labels yet - add them on the labels screen."
                 )
                 .font(.footnote)
-                .foregroundStyle(Shuttl.textSecondary)
+                .foregroundStyle(Volleya.textSecondary)
                 .padding(.horizontal, 8)
             } else {
                 // Wraps rather than scrolls. Only board-scoped labels reach
@@ -1371,7 +1371,7 @@ and, in the `HStack` below the note field, put `Note` before `Done`:
                     .disabled(!model.canUndo)
                 Text(Self.caption(match, model.pendingTagOrdinal))
                     .font(.footnote)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .foregroundStyle(Volleya.textSecondary)
                     .lineLimit(1)
                 Spacer()
                 // Outside the wrapping area on purpose: it used to be the last
@@ -1511,7 +1511,7 @@ private fun LabelEditorFields(
             .padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ShuttlOutlinedTextField(
+        VolleyaOutlinedTextField(
             value = name,
             onValueChange = onNameChange,
             label = "Name",
@@ -1661,7 +1661,7 @@ private struct EditorFields: View {
             TextField("Name", text: $name)
                 .submitLabel(.done)
                 .padding(12)
-                .background(Shuttl.bgInput)
+                .background(Volleya.bgInput)
                 .focused($focused)
                 .onSubmit(onCommit)
                 .onChange(of: focused) { _, isFocused in
@@ -1804,7 +1804,7 @@ In `LabelRow`'s `HStack`, replace the bare `Spacer()` with:
                 if let caption = Self.scopeCaption(label.scope) {
                     Text(caption)
                         .font(.caption2)
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .foregroundStyle(Volleya.textSecondary)
                 }
 ```
 

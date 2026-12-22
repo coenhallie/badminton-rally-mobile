@@ -23,6 +23,9 @@ import argparse
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common import MANIFEST, verify_weight_sha256
+
 # Size the cloud runs each model at. The FIRST entry is the default and gets
 # the unsuffixed filename; the rest are written with a ".<size>" infix.
 # Pinned, not inherited. Ultralytics follows the installed torch and picked
@@ -34,18 +37,25 @@ from pathlib import Path
 OPSET = 17
 
 MODELS = [
-    ("badminton", "badminton.pt", [640]),
-    ("pose", "pose.pt", [960, 640]),
+    ("badminton", "badminton", "badminton.pt", [640]),
+    ("pose", "pose", "pose.pt", [960, 640]),
     # The nano pose model, which is what the app SHIPS. Medium above stays
     # exported because the accuracy comparison is measured against it, but at
     # 1567ms a frame against nano's 230 it is not what runs on a phone.
     # 960 only: at 640 the worst joint is the wrist, which is the fastest-moving
     # joint on a racket arm and the one a coach looks at.
-    ("posen", "pose_nano.pt", [960]),
+    ("posen", "pose_nano", "pose_nano.pt", [960]),
 ]
 
 
-def _export_one(weight: Path, dest_fp32: Path, dest_fp16: Path, size: int) -> None:
+def _export_one(
+    manifest_name: str,
+    weight: Path,
+    dest_fp32: Path,
+    dest_fp16: Path,
+    size: int,
+    manifest_path: Path = MANIFEST,
+) -> None:
     """Export one weight at one size, leaving no half-complete pair behind.
 
     Either both files exist and are from this run, or neither does. Without
@@ -53,12 +63,15 @@ def _export_one(weight: Path, dest_fp32: Path, dest_fp16: Path, size: int) -> No
     say) leaves a stale fp32 file that a later run's success message would sit
     beside, with no way to tell which run produced it.
     """
+    verify_weight_sha256(manifest_name, weight, manifest_path=manifest_path)
+
     from ultralytics import YOLO
 
     dest_fp32.parent.mkdir(parents=True, exist_ok=True)
     produced = None
     try:
         for half, dest in ((False, dest_fp32), (True, dest_fp16)):
+            verify_weight_sha256(manifest_name, weight, manifest_path=manifest_path)
             # A fresh YOLO per export: export() mutates the model in place, so
             # reusing one across sizes or precisions silently exports the same
             # graph twice.
@@ -87,19 +100,19 @@ def main() -> int:
     weights = Path(args.weights)
     out = Path(args.out)
 
-    missing = [w for _, w, _ in MODELS if not (weights / w).exists()]
+    missing = [w for _, _, w, _ in MODELS if not (weights / w).exists()]
     if missing:
         print(f"missing weights in {weights}: {', '.join(missing)}", file=sys.stderr)
         print("run tools/models/pull_weights.py first", file=sys.stderr)
         return 2
 
     written = []
-    for name, weight, sizes in MODELS:
+    for name, manifest_name, weight, sizes in MODELS:
         for size in sizes:
             infix = "" if size == sizes[0] else f".{size}"
             fp32 = out / f"{name}{infix}.onnx"
             fp16 = out / f"{name}{infix}.fp16.onnx"
-            _export_one(weights / weight, fp32, fp16, size)
+            _export_one(manifest_name, weights / weight, fp32, fp16, size)
             written.append((name, size, fp16))
             print(f"{name} @ {size} -> {fp16} ({fp16.stat().st_size:,} bytes)")
 

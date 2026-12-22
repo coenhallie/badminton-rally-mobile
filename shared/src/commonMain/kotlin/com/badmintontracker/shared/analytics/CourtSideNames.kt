@@ -1,5 +1,6 @@
 package com.badmintontracker.shared.analytics
 
+import com.badmintontracker.analysis.player.CourtAnalysis
 import com.badmintontracker.analysis.player.CourtSide
 import com.badmintontracker.shared.matchlist.MatchListItem
 import com.badmintontracker.shared.players.Player
@@ -22,6 +23,11 @@ data class CourtSideNames(
     val nearPlayerId: String? = null,
     val farPlayerId: String? = null,
 ) {
+    /** Starting profiles in the physical orientation of this video frame. */
+    fun atTime(study: CourtAnalysis?, seconds: Double): CourtSideNames =
+        if (study?.reversedAt(seconds) == true) CourtSideNames(far, near, farArm, nearArm, farPlayerId, nearPlayerId)
+        else this
+
     /** Four-argument convenience constructor for Swift and tests without player IDs. */
     constructor(
         near: String,

@@ -71,7 +71,7 @@ class LocalAnalysisWakeLockTest {
                 .fileDescriptor,
         ).bufferedReader().use { it.readText() }
             .lineSequence()
-            .any { "shuttl:local-analysis" in it && "PARTIAL_WAKE_LOCK" in it }
+            .any { "volleya:local-analysis" in it && "PARTIAL_WAKE_LOCK" in it }
 
     @Test
     fun the_lock_is_held_past_a_single_acquisition_and_released_on_stop() {

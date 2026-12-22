@@ -30,4 +30,14 @@ class UserFacingMessageTest {
         IllegalStateException("HTTP request to https://x.supabase.co/rest/v1/videos (GET) failed with message: ")
             .userFacingMessage("fallback") shouldBe "fallback"
     }
+
+    @Test
+    fun replaces_internal_sql_and_postgrest_details_with_fallback() {
+        IllegalStateException("""new row violates row-level security policy for table "videos"""")
+            .userFacingMessage("fallback") shouldBe "fallback"
+        IllegalStateException("PGRST204: Could not find the 'foo' column")
+            .userFacingMessage("fallback") shouldBe "fallback"
+        IllegalStateException("""relation "public.players" does not exist""")
+            .userFacingMessage("fallback") shouldBe "fallback"
+    }
 }

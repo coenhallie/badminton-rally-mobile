@@ -32,33 +32,34 @@ struct PointsFacet: View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
                 Text(card?.scoreLine ?? "")
-                    .shuttlType(ShuttlType.headlineMedium)
-                    .foregroundStyle(Shuttl.text)
+                    .volleyaType(VolleyaType.headlineMedium)
+                    .foregroundStyle(Courtside.enabled ? Courtside.accent : Volleya.text)
                 // The legend for the score above it: which number is whose. Always
                 // drawn, unlike the list row's players line, so it falls back to
                 // Home vs Away.
                 Text("\(log.sideName(side: .home, players: players)) vs \(log.sideName(side: .away, players: players))")
-                    .shuttlType(ShuttlType.bodyLarge)
-                    .foregroundStyle(Shuttl.text)
+                    .volleyaType(VolleyaType.bodyLarge)
+                    .foregroundStyle(Volleya.text)
                 Text([card?.statusLine, log.format?.label, rulesSummary(log.rules)].compactMap { $0 }.joined(separator: " · "))
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textSecondary)
                 // Absent rather than disabled on a finished or read-only match: there is
                 // nothing left to score, and undo lives on the board itself.
                 if canScore && log.status == .live {
                     Button(action: onScore) {
                         Text(match.map { ScoreMatchCardKt.scoreButtonLabel(state: $0) } ?? "Score")
-                            .shuttlType(ShuttlType.titleLarge)
-                            .foregroundStyle(Shuttl.onAccent)
+                            .volleyaType(VolleyaType.titleLarge)
+                            .foregroundStyle(Volleya.onAccent)
                             .padding(.horizontal, 20)
                             .padding(.vertical, 10)
-                            .background(Shuttl.accent)
+                            .background(Volleya.accent)
                             .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 8)
                 }
             }
+            .courtsidePanel()
             .pointsListRow(top: MatchPageLayout.rowInset, bottom: 16)
         }
 
@@ -68,8 +69,8 @@ struct PointsFacet: View {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(tally.headline)
-                        .shuttlType(ShuttlType.titleMedium)
-                        .foregroundStyle(Shuttl.text)
+                        .volleyaType(VolleyaType.titleMedium)
+                        .foregroundStyle(Volleya.text)
                     // A match with only note moments has a headline and no labels:
                     // an empty row would add a gap under it.
                     if !tally.labels.isEmpty {
@@ -79,13 +80,14 @@ struct PointsFacet: View {
                                 HStack(spacing: 4) {
                                     LabelBadge(name: label.name, colorKey: label.colorKey)
                                     Text("\(label.count)")
-                                        .shuttlType(ShuttlType.bodySmall)
-                                        .foregroundStyle(Shuttl.textSecondary)
+                                        .volleyaType(VolleyaType.bodySmall)
+                                        .foregroundStyle(Volleya.textSecondary)
                                 }
                             }
                         }
                     }
                 }
+                .courtsidePanel()
                 .pointsListRow(top: 12, bottom: 12)
             }
         }
@@ -94,7 +96,7 @@ struct PointsFacet: View {
             // No action of its own: the Score button in the header above is
             // the one that fills this list.
             Section {
-                ShuttlEmptyState(
+                VolleyaEmptyState(
                     systemImage: "list.number",
                     title: "Nothing logged yet",
                     message: "Points you score and moments you log are listed here."
@@ -111,6 +113,11 @@ struct PointsFacet: View {
                     switch onEnum(of: row.entry) {
                     case .rally(let rally): pointRow(rally.point).pointsListRow(top: 10, bottom: 10)
                     case .moment(let moment): momentRow(moment.moment).pointsListRow(top: 10, bottom: 10)
+                    case .correction(let correction):
+                        Text(correction.label)
+                            .volleyaType(VolleyaType.titleMedium)
+                            .foregroundStyle(Volleya.text)
+                            .pointsListRow(top: 10, bottom: 10)
                     }
                 }
             }
@@ -122,11 +129,16 @@ struct PointsFacet: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 Text("\(point.scoreAfter.home)-\(point.scoreAfter.away)")
-                    .shuttlType(ShuttlType.titleMedium)
-                    .foregroundStyle(Shuttl.text)
+                    .volleyaType(VolleyaType.titleMedium)
+                    .foregroundStyle(Volleya.text)
+                    .monospacedDigit()
+                    .padding(.horizontal, Courtside.enabled ? 12 : 0)
+                    .padding(.vertical, Courtside.enabled ? 8 : 0)
+                    .background(Courtside.enabled ? (point.wonBy == .home ? Courtside.accent : Courtside.violet).opacity(0.14) : .clear,
+                                in: RoundedRectangle(cornerRadius: 12))
                 Text(log.sideName(side: point.wonBy, players: players))
-                    .shuttlType(ShuttlType.bodyLarge)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.bodyLarge)
+                    .foregroundStyle(Volleya.textSecondary)
             }
             if !point.tags.isEmpty {
                 ChipFlow(spacing: 6) {
@@ -136,7 +148,7 @@ struct PointsFacet: View {
                 }
             }
             if let comment = point.comment, !comment.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(comment).shuttlType(ShuttlType.bodySmall).foregroundStyle(Shuttl.textSecondary)
+                Text(comment).volleyaType(VolleyaType.bodySmall).foregroundStyle(Volleya.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -149,11 +161,11 @@ struct PointsFacet: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 Text(MomentsKt.clockTime(at: moment.loggedAt))
-                    .shuttlType(ShuttlType.titleMedium)
-                    .foregroundStyle(Shuttl.text)
+                    .volleyaType(VolleyaType.titleMedium)
+                    .foregroundStyle(Volleya.text)
                 Text("Moment")
-                    .shuttlType(ShuttlType.bodyLarge)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.bodyLarge)
+                    .foregroundStyle(Volleya.textSecondary)
             }
             if !moment.tags.isEmpty {
                 ChipFlow(spacing: 6) {
@@ -163,7 +175,7 @@ struct PointsFacet: View {
                 }
             }
             if let comment = moment.comment, !comment.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(comment).shuttlType(ShuttlType.bodySmall).foregroundStyle(Shuttl.textSecondary)
+                Text(comment).volleyaType(VolleyaType.bodySmall).foregroundStyle(Volleya.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -184,6 +196,7 @@ private struct TimelineRow: Identifiable {
         switch onEnum(of: entry) {
         case .rally(let r): return "point-\(r.point.ordinal)"
         case .moment(let m): return "moment-\(m.moment.id)"
+        case .correction(let correction): return "correction-\(correction.ordinal)"
         }
     }
 }
@@ -194,9 +207,9 @@ private extension View {
     /// rather than the system grey, no rule above a section's first row, and
     /// no fill of its own, as `.rallyListRow()` does for a rally.
     func pointsListRow(top: CGFloat, bottom: CGFloat) -> some View {
-        listRowInsets(EdgeInsets(top: top, leading: ShuttlGutter.page, bottom: bottom, trailing: ShuttlGutter.page))
+        listRowInsets(EdgeInsets(top: top, leading: VolleyaGutter.page, bottom: bottom, trailing: VolleyaGutter.page))
             .fullBleedListSeparator()
-            .listRowSeparatorTint(Shuttl.border)
+            .listRowSeparatorTint(Volleya.border)
             .listSectionSeparator(.hidden, edges: .top)
             .listRowBackground(Color.clear)
     }

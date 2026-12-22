@@ -43,6 +43,7 @@ sealed interface Route {
         val entryId: String? = null,
         val attach: String? = null,
         val section: String? = null,
+        val focusedPlayerId: String? = null,
     ) : Route
 
     @Serializable data class  ClipDetail(val clipId: String)  : Route

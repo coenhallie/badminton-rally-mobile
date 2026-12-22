@@ -977,7 +977,7 @@ git commit -m "feat(android): drive the scoring surface from the shared vocabula
 - Create: `androidApp/src/main/java/com/badmintontracker/android/scoring/ScoringScreen.kt`
 - Modify: `androidApp/src/main/java/com/badmintontracker/android/MainActivity.kt`, `nav/Route.kt`, `AuthGate.kt`
 
-The surface, portrait, in `ShuttlTheme` and never a copy of the competitor's red and blue:
+The surface, portrait, in `VolleyaTheme` and never a copy of the competitor's red and blue:
 
 - **Two tap zones, stacked, each half the screen.** Away on top, home below, so the phone sits on the bench facing the coach with his own side nearest him. Each zone shows the side's name and its points at the largest type the width allows - this has to be readable at arm's length, which is the one hard requirement on the layout.
 - **The serving side is marked** with a shuttle glyph, and in doubles the serving player's name is the one marked. The service court (`ServiceCourt.RIGHT` / `LEFT`) is shown as a small left or right indicator inside the serving zone. All three come from `MatchState` and none is computed in the composable.

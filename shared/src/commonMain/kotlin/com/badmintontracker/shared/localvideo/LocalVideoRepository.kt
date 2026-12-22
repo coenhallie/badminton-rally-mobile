@@ -6,7 +6,9 @@ import com.badmintontracker.shared.players.forgetting
 import com.badmintontracker.shared.players.holds
 import com.badmintontracker.shared.players.matchPlayers
 import com.badmintontracker.shared.scoring.Side
+import com.badmintontracker.shared.util.CORRUPT_BACKUP_SUFFIX
 import com.badmintontracker.shared.util.SyncLock
+import com.badmintontracker.shared.util.backupCorrupt
 import com.badmintontracker.shared.util.withLock
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,7 +109,7 @@ class LocalVideoRepository(
         val uris = LinkedHashSet<String>()
         state.value.forEach { uris += it.uri }
         for (k in settings.keys) {
-            if (k == KEY || k.startsWith(KEY_PREFIX)) {
+            if ((k == KEY || k.startsWith(KEY_PREFIX)) && !k.endsWith(CORRUPT_BACKUP_SUFFIX)) {
                 loadRaw(k).forEach { uris += it.uri }
             }
         }
@@ -151,7 +153,7 @@ class LocalVideoRepository(
         if (scope == LOCAL_SCOPE) return loadRaw(KEY)
         val scopedKey = "$KEY_PREFIX$scope"
         val existing = settings.getStringOrNull(scopedKey)
-        if (existing != null) return decodeEntries(existing)
+        if (existing != null) return decodeEntries(scopedKey, existing)
         // One-time migration of pre-upgrade un-scoped entries to the first signed-in user.
         if (settings.getStringOrNull(KEY_LEGACY_MIGRATED) == null) {
             val legacy = loadRaw(KEY)
@@ -167,13 +169,15 @@ class LocalVideoRepository(
     }
 
     private fun loadRaw(key: String): List<LocalVideoEntry> =
-        settings.getStringOrNull(key)?.let(::decodeEntries) ?: emptyList()
+        settings.getStringOrNull(key)?.let { decodeEntries(key, it) } ?: emptyList()
 
-    private fun decodeEntries(raw: String): List<LocalVideoEntry> =
+    private fun decodeEntries(key: String, raw: String): List<LocalVideoEntry> =
         runCatching { json.decodeFromString(serializer, raw) }
-            .getOrNull()
-            ?.sortedByDescending { it.addedAtEpochMs }
-            ?: emptyList()
+            .getOrElse {
+                settings.backupCorrupt(key, raw)
+                emptyList()
+            }
+            .sortedByDescending { it.addedAtEpochMs }
 
     private companion object {
         const val LOCAL_SCOPE = "__local__"

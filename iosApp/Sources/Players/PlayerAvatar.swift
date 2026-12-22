@@ -17,21 +17,21 @@ struct PlayerAvatar: View {
 
     var body: some View {
         Text(PlayerKt.initials(name: name))
-            .shuttlFixedType(letters)
-            .foregroundStyle(Shuttl.playerInitials)
+            .volleyaFixedType(letters)
+            .foregroundStyle(Volleya.playerInitials)
             .lineLimit(1)
             .frame(width: size, height: size)
-            .background(Shuttl.sideHome, in: Circle())
+            .background(Volleya.sideHome, in: Circle())
             .accessibilityHidden(true)
     }
 
     /// titleMedium's face in bold, at the mock's letter size for this disc.
-    private var letters: ShuttlType.Role {
-        ShuttlType.Role(
+    private var letters: VolleyaType.Role {
+        VolleyaType.Role(
             name: "playerAvatar",
             size: size * Self.lettersPerDisc,
             weight: .bold,
-            trackingEm: ShuttlType.titleMedium.trackingEm,
+            trackingEm: VolleyaType.titleMedium.trackingEm,
             lineHeightMultiple: 1
         )
     }

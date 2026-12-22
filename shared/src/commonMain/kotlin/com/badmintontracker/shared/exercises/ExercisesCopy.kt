@@ -1,5 +1,8 @@
 package com.badmintontracker.shared.exercises
 
+import com.badmintontracker.analysis.player.CENTRE_BAND_M
+import kotlin.math.roundToInt
+
 /** Every user-facing heading, status line, and caveat rendered by the Drills panel. */
 object ExercisesCopy {
     const val SUMMARY_HEADING = "MOVEMENT SUMMARY"
@@ -27,7 +30,9 @@ object ExercisesCopy {
     const val WORK_LABEL = "WORK"
     const val REST_LABEL = "REST"
     const val RECENT_SESSIONS_LABEL = "Recent sessions"
-    const val NO_SESSIONS_YET = "Pick any drill below to start a guided session and track progress."
+    const val NO_SESSIONS_YET = "Tap a drill to watch the movement. Tap play to set up a guided session."
+    const val PREVIEW_DRILL = "Show movement and instructions"
+    const val HIDE_DRILL = "Hide movement and instructions"
     const val SEARCH_PLACEHOLDER = "Search drills by name or focus"
     const val FILTER_RECENT = "Recent"
     const val NO_SEARCH_MATCHES = "No drills match that search."
@@ -50,7 +55,19 @@ object ExercisesCopy {
         "$onCourtCount on-court · $offCourtCount off-court with animated guides"
 
     const val HONESTY_CAPTION =
-        "Based on singles rally movement from this video. Doubles play and isolated feeding drills may skew positioning."
+        "These suggestions assume singles play with one player at each end. Feeding drills may skew the results."
+
+    const val DOUBLES =
+        "Doubles tracking can mix both partners’ movements. Review the video or browse the drill library for general practice."
+    const val ALL_PLAYERS = "All players"
+    const val BACK_TO_MATCH = "Back to match"
+    const val LINK_PLAYER = "Link a player profile"
+    const val UNLINKED = "Link a profile and assign an end to see this player’s training history."
+    const val CACHED_HISTORY = "Saved history may be incomplete until the next sync."
+
+    fun lateralBreakdown(summary: MovementSummary): String =
+        "Left ${summary.leftPercent}% · Centre ${summary.centrePercent}% · Right ${summary.rightPercent}%\n" +
+            "Centre includes ${(CENTRE_BAND_M * 100).roundToInt()} cm on either side of the line."
 
     const val NOT_LOADED =
         "This analysis is no longer loaded. Run it again to see suggested exercises."

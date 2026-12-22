@@ -17,8 +17,10 @@ data class CameraSample(val timestamp: Double, val referenceToFrame: Matrix3x3)
  */
 data class CameraMotion(val referenceTimestamp: Double, val samples: List<CameraSample>) {
     init {
-        for (i in 1 until samples.size) {
-            require(samples[i].timestamp > samples[i - 1].timestamp) { "samples must be sorted and distinct" }
+        require(referenceTimestamp.isFinite()) { "referenceTimestamp must be finite: $referenceTimestamp" }
+        for (i in samples.indices) {
+            require(samples[i].timestamp.isFinite()) { "sample timestamp must be finite" }
+            if (i > 0) require(samples[i].timestamp > samples[i - 1].timestamp) { "samples must be sorted and distinct" }
         }
     }
 
@@ -28,7 +30,7 @@ data class CameraMotion(val referenceTimestamp: Double, val samples: List<Camera
      * [MAX_BLEND_GAP_S] apart; the nearest sample within [MAX_HOLD_S]; null.
      */
     fun at(timestamp: Double): Matrix3x3? {
-        if (samples.isEmpty()) return null
+        if (!timestamp.isFinite() || samples.isEmpty()) return null
         var lo = 0
         var hi = samples.size - 1
         while (lo < hi) {
@@ -47,10 +49,13 @@ data class CameraMotion(val referenceTimestamp: Double, val samples: List<Camera
         return if (abs(nearest.timestamp - timestamp) <= MAX_HOLD_S) nearest.referenceToFrame else null
     }
 
-    private fun blend(a: Matrix3x3, b: Matrix3x3, w: Double): Matrix3x3 {
+    private fun blend(a: Matrix3x3, b: Matrix3x3, w: Double): Matrix3x3? {
+        if (a.size != 3 || !a.all { it.size == 3 } || b.size != 3 || !b.all { it.size == 3 }) return null
         val m = List(3) { r -> List(3) { c -> a[r][c] * (1 - w) + b[r][c] * w } }
         val s = m[2][2]
-        return List(3) { r -> List(3) { c -> if (r == 2 && c == 2) 1.0 else m[r][c] / s } }
+        if (!s.isFinite() || !(abs(s) >= 1e-12)) return null
+        val out = List(3) { r -> List(3) { c -> if (r == 2 && c == 2) 1.0 else m[r][c] / s } }
+        return if (out.all { row -> row.all { it.isFinite() } }) out else null
     }
 
     companion object {
@@ -60,7 +65,10 @@ data class CameraMotion(val referenceTimestamp: Double, val samples: List<Camera
 
         /** Sorted by timestamp; where two share one (within [EXACT_S]), the first is kept. */
         fun of(referenceTimestamp: Double, samples: List<CameraSample>): CameraMotion {
-            val sorted = samples.withIndex().sortedWith(compareBy({ it.value.timestamp }, { it.index })).map { it.value }
+            val sorted = samples.withIndex()
+                .filter { it.value.timestamp.isFinite() }
+                .sortedWith(compareBy({ it.value.timestamp }, { it.index }))
+                .map { it.value }
             val kept = ArrayList<CameraSample>()
             for (s in sorted) if (kept.isEmpty() || s.timestamp - kept.last().timestamp > EXACT_S) kept.add(s)
             return CameraMotion(referenceTimestamp, kept)

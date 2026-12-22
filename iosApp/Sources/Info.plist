@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Shuttl</string>
+	<string>Volleya</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -21,13 +21,13 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Shuttl uses the camera to record match videos and scan coach invite QR codes.</string>
+	<string>Volleya uses the camera to record match videos and scan coach invite QR codes.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Shuttl adds the town you are in to a new match's name.</string>
+	<string>Volleya adds the town you are in to a new match's name.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Shuttl records audio with your match videos.</string>
+	<string>Volleya records audio with your match videos.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Shuttl saves your recordings to the Photos library.</string>
+	<string>Volleya saves your recordings to the Photos library.</string>
 	<key>SUPABASE_ANON_KEY</key>
 	<string>$(SUPABASE_ANON_KEY)</string>
 	<key>SUPABASE_URL</key>

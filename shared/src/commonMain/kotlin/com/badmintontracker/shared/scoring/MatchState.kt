@@ -52,13 +52,11 @@ data class MatchSetup(
 )
 
 /**
- * One played point, as the fold resolved it.
+ * One point of the score, as the fold resolved it.
  *
- * This is the unit L1's history view renders and the unit L2 binds to a rally
- * clip - [ordinal] is the binding key, since point N maps to rally_index N - and
- * [scoreBefore], [servedBy], [gameIndex] and [wonBy] are exactly the four values
- * L2 denormalises onto rally_clips as score_at_start, serving_side, game_index and
- * point_won_by.
+ * When [correctionId] is present, [wonBy] and [servedBy] are reconstructed
+ * for the scoring engine. Only [TimelineEntry.Rally] represents a recorded
+ * winner in history and shot statistics.
  */
 data class ScoredPoint(
     val ordinal: Int,
@@ -71,6 +69,7 @@ data class ScoredPoint(
     val servedBy: Side,
     val tags: List<PointTag>,
     val comment: String?,
+    val correctionId: Int? = null,
 )
 
 /** One moment as the fold resolved it: its latest version, placed among the rallies. */
@@ -209,6 +208,7 @@ fun foldMatchState(
                     servedBy = server,
                     tags = tag?.tags ?: emptyList(),
                     comment = tag?.comment,
+                    correctionId = event.correctionId,
                 )
 
                 // Rally point scoring: the side that wins the rally serves the next one.

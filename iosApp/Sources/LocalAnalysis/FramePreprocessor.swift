@@ -1,4 +1,5 @@
 import CoreVideo
+import Shared
 import Foundation
 
 /// Decoded frame to the tensor the models expect.
@@ -89,18 +90,43 @@ enum FramePreprocessor {
         let chromaStride: Int
         let width: Int
         let height: Int
+        let maxChromaX: Int
+        let maxChromaY: Int
 
         init?(_ buffer: CVPixelBuffer) {
-            guard CVPixelBufferGetPlaneCount(buffer) == 2,
+            let pixelFormat = CVPixelBufferGetPixelFormatType(buffer)
+            guard pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+                    || pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+                  CVPixelBufferGetPlaneCount(buffer) == 2,
                   let y = CVPixelBufferGetBaseAddressOfPlane(buffer, 0),
                   let c = CVPixelBufferGetBaseAddressOfPlane(buffer, 1)
             else { return nil }
-            luma = UnsafePointer(y.assumingMemoryBound(to: UInt8.self))
-            chroma = UnsafePointer(c.assumingMemoryBound(to: UInt8.self))
-            lumaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
-            chromaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
-            width = CVPixelBufferGetWidth(buffer)
-            height = CVPixelBufferGetHeight(buffer)
+            let width = CVPixelBufferGetWidth(buffer)
+            let height = CVPixelBufferGetHeight(buffer)
+            let lumaWidth = CVPixelBufferGetWidthOfPlane(buffer, 0)
+            let lumaHeight = CVPixelBufferGetHeightOfPlane(buffer, 0)
+            let lumaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+            let chromaWidth = CVPixelBufferGetWidthOfPlane(buffer, 1)
+            let chromaHeight = CVPixelBufferGetHeightOfPlane(buffer, 1)
+            let chromaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
+            let expectedChromaWidth = (width + 1) / 2
+            let expectedChromaHeight = (height + 1) / 2
+            guard width > 0, height > 0,
+                  lumaWidth >= width,
+                  lumaHeight >= height,
+                  lumaStride >= width,
+                  chromaWidth > 0,
+                  chromaHeight >= expectedChromaHeight,
+                  chromaStride >= expectedChromaWidth * 2
+            else { return nil }
+            self.luma = UnsafePointer(y.assumingMemoryBound(to: UInt8.self))
+            self.chroma = UnsafePointer(c.assumingMemoryBound(to: UInt8.self))
+            self.lumaStride = lumaStride
+            self.chromaStride = chromaStride
+            self.width = width
+            self.height = height
+            self.maxChromaX = min(chromaWidth, chromaStride / 2) - 1
+            self.maxChromaY = chromaHeight - 1
         }
 
         /// One source pixel as RGB, unclamped and unrounded.
@@ -110,7 +136,9 @@ enum FramePreprocessor {
         @inline(__always)
         func sample(x: Int, y: Int, _ k: Coefficients, into rgb: inout (Double, Double, Double)) {
             let yy = (Double(luma[y * lumaStride + x]) - k.yOffset) * k.yScale
-            let chromaRow = (y / 2) * chromaStride + (x / 2) * 2
+            let cx = min(max(x / 2, 0), maxChromaX)
+            let cy = min(max(y / 2, 0), maxChromaY)
+            let chromaRow = cy * chromaStride + cx * 2
             let uu = (Double(chroma[chromaRow]) - 128) * k.cScale
             let vv = (Double(chroma[chromaRow + 1]) - 128) * k.cScale
             rgb.0 = yy + k.rv * vv
@@ -170,7 +198,8 @@ enum FramePreprocessor {
         offsetY: Int,
         fitWidth: Int,
         fitHeight: Int,
-        matrix: YuvMatrix = .bt601Limited
+        matrix: YuvMatrix = .bt601Limited,
+        crop: PoseCrop? = nil
     ) -> Bool {
         guard let planes = Planes(buffer) else { return false }
         precondition(
@@ -178,8 +207,12 @@ enum FramePreprocessor {
             "canvas too small for the letterbox"
         )
         let k = Coefficients(matrix)
-        let scaleX = Double(planes.width) / Double(fitWidth)
-        let scaleY = Double(planes.height) / Double(fitHeight)
+        let left = Int(crop?.left ?? 0), top = Int(crop?.top ?? 0)
+        let w = crop.map { Int($0.width) } ?? planes.width
+        let h = crop.map { Int($0.height) } ?? planes.height
+        guard left >= 0, top >= 0, w > 0, h > 0, left+w <= planes.width, top+h <= planes.height else { return false }
+        let scaleX = Double(w) / Double(fitWidth)
+        let scaleY = Double(h) / Double(fitHeight)
 
         canvas.withUnsafeMutableBufferPointer { out in
             var p00 = (0.0, 0.0, 0.0)
@@ -188,19 +221,19 @@ enum FramePreprocessor {
             var p11 = (0.0, 0.0, 0.0)
             for row in 0..<fitHeight {
                 let fy = max((Double(row) + 0.5) * scaleY - 0.5, 0.0)
-                let y0 = min(Int(fy), planes.height - 1)
-                let y1 = min(y0 + 1, planes.height - 1)
+                let y0 = min(Int(fy), h - 1)
+                let y1 = min(y0 + 1, h - 1)
                 let wy = fy - Double(y0)
                 var o = ((offsetY + row) * canvasWidth + offsetX) * 3
                 for col in 0..<fitWidth {
                     let fx = max((Double(col) + 0.5) * scaleX - 0.5, 0.0)
-                    let x0 = min(Int(fx), planes.width - 1)
-                    let x1 = min(x0 + 1, planes.width - 1)
+                    let x0 = min(Int(fx), w - 1)
+                    let x1 = min(x0 + 1, w - 1)
                     let wx = fx - Double(x0)
-                    planes.sample(x: x0, y: y0, k, into: &p00)
-                    planes.sample(x: x1, y: y0, k, into: &p01)
-                    planes.sample(x: x0, y: y1, k, into: &p10)
-                    planes.sample(x: x1, y: y1, k, into: &p11)
+                    planes.sample(x: left + x0, y: top + y0, k, into: &p00)
+                    planes.sample(x: left + x1, y: top + y0, k, into: &p01)
+                    planes.sample(x: left + x0, y: top + y1, k, into: &p10)
+                    planes.sample(x: left + x1, y: top + y1, k, into: &p11)
                     out[o] = clamp(interpolate(p00.0, p01.0, p10.0, p11.0, wx, wy))
                     out[o + 1] = clamp(interpolate(p00.1, p01.1, p10.1, p11.1, wx, wy))
                     out[o + 2] = clamp(interpolate(p00.2, p01.2, p10.2, p11.2, wx, wy))

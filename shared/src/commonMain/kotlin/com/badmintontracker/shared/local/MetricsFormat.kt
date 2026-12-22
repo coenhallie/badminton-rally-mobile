@@ -1,6 +1,7 @@
 package com.badmintontracker.shared.local
 
 import com.badmintontracker.analysis.player.BodySide
+import com.badmintontracker.analysis.player.CourtSide
 import com.badmintontracker.analysis.player.MetricKind
 import com.badmintontracker.analysis.player.PoseMetrics
 import com.badmintontracker.shared.prefs.RacketArm
@@ -108,9 +109,10 @@ fun metricLabel(kind: MetricKind, racketArm: RacketArm?): String {
 }
 
 /** Which tiles to show, in order: court-plane first, then the racket arm's kinds, both knees, the lean and the two tilts. */
-fun visibleKinds(hasCourt: Boolean, racketArm: RacketArm?): List<MetricKind> =
+fun visibleKinds(hasCourt: Boolean, racketArm: RacketArm?, side: CourtSide? = null): List<MetricKind> =
     MetricKind.entries.filter { kind ->
         when {
+            kind == MetricKind.BEHIND_LINE -> hasCourt && side != null
             kind.needsCourt -> hasCourt
             kind == MetricKind.KNEE_LEFT || kind == MetricKind.KNEE_RIGHT || kind.side == null -> true
             racketArm == null -> true

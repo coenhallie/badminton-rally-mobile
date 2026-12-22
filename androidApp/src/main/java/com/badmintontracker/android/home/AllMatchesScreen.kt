@@ -38,7 +38,7 @@ import com.badmintontracker.android.players.AddPlayer
 import com.badmintontracker.android.cliplist.ClipListScreen
 import com.badmintontracker.android.cliplist.ClipListViewModel
 import com.badmintontracker.android.localanalysis.BackgroundWorkAction
-import com.badmintontracker.android.ui.theme.ShuttlRadius
+import com.badmintontracker.android.ui.theme.VolleyaRadius
 import com.badmintontracker.shared.matchlist.MatchListItem
 import com.badmintontracker.shared.players.PlayersCopy
 import com.badmintontracker.shared.repo.MediaRepository
@@ -122,10 +122,10 @@ fun AllMatchesScreen(
             )
         },
         // The shape set here, not left to the theme's extraSmall (8dp): the
-        // iOS toast is ShuttlRadius.medium, and the two are one message.
+        // iOS toast is VolleyaRadius.medium, and the two are one message.
         snackbarHost = {
             SnackbarHost(snackbarHostState, Modifier.windowInsetsPadding(HorizontalSafeDrawing)) { data ->
-                Snackbar(data, shape = RoundedCornerShape(ShuttlRadius.medium))
+                Snackbar(data, shape = RoundedCornerShape(VolleyaRadius.medium))
             }
         },
     ) { padding ->

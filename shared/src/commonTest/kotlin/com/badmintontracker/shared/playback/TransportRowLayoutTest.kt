@@ -64,9 +64,28 @@ class TransportRowLayoutTest {
         var width = 360f
         while (width <= 1000f) {
             val metrics = fit(width)
+            metrics.stacked shouldBe false
             TransportRowLayout.controlsWidth(metrics, label, signed) shouldBeLessThanOrEqual width - 2 * metrics.gutter
             width += 1f
         }
+    }
+
+    @Test
+    fun large_text_moves_the_skip_labels_and_speed_together_before_they_clip() {
+        for (width in listOf(320f, 375f, 402f, 411f)) {
+            val metrics = fit(width, readoutWidth = 97f, labelWidth = 53f, signedWidth = 75f)
+            metrics.stacked shouldBe true
+            metrics.showPillIcons shouldBe false
+        }
+        fit(800f, readoutWidth = 97f, labelWidth = 53f, signedWidth = 75f).stacked shouldBe false
+    }
+
+    @Test
+    fun the_last_step_switches_rows_at_the_measured_width_boundary() {
+        // Two 48-unit gutters, two 45-unit pills, three circles and four 4-unit gaps.
+        fit(358f).stacked shouldBe false
+        fit(357f).stacked shouldBe true
+        fit(354f, signedWidth = 13f).stacked shouldBe true
     }
 
     @Test

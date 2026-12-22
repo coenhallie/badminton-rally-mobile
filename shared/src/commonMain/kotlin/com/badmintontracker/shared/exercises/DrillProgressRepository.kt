@@ -2,7 +2,9 @@ package com.badmintontracker.shared.exercises
 
 import com.badmintontracker.shared.repo.selectAllPages
 import com.badmintontracker.shared.util.SyncLock
+import com.badmintontracker.shared.util.backupCorrupt
 import com.badmintontracker.shared.util.randomUuid
+import com.badmintontracker.shared.util.runSuspendCatching
 import com.badmintontracker.shared.util.withLock
 import com.russhwolf.settings.Settings
 import io.github.jan.supabase.SupabaseClient
@@ -61,7 +63,8 @@ data class TrainingOverview(
 
 private const val MILLIS_PER_DAY: Long = 86_400_000L
 private const val SEVEN_DAYS_MS: Long = 7L * MILLIS_PER_DAY
-private const val MAX_STORED_LOGS: Int = 500
+private const val MAX_CACHED_REMOTE_LOGS: Int = 500
+private const val RECENT_PER_PLAYER: Int = 8
 private const val MAX_SAVED_PLANS: Int = 128
 
 private val UUID_RE = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -146,6 +149,7 @@ class DrillProgressRepository internal constructor(
     private val syncMutex = Mutex()
 
     private var loadedScope: String? = currentScope()
+    private var session = Any()
     private var storedLogs: List<StoredDrillLog>
     private var pendingDeletes: Set<String>
     private var savedPlans: Map<String, DrillPlan>
@@ -159,6 +163,9 @@ class DrillProgressRepository internal constructor(
 
     private val logsState = MutableStateFlow(storedLogs.map { it.log })
     val logs: StateFlow<List<DrillSessionLog>> = logsState.asStateFlow()
+    // A reopened account has only the device cache until a complete pull succeeds.
+    private val cachedState = MutableStateFlow(client != null)
+    val cachedHistory: StateFlow<Boolean> = cachedState.asStateFlow()
 
     /** Records a finished drill session and persists it immediately. */
     fun recordSession(
@@ -186,9 +193,9 @@ class DrillProgressRepository internal constructor(
             note = note.trim(),
             loggedByUserId = ownerId?.invoke(),
         )
+        // Until a sync confirms it, this device holds the only copy.
         val updated = (listOf(StoredDrillLog(entry, dirty = playerId != null)) + storedLogs)
             .sortedByDescending { it.log.completedAtEpochMs }
-            .take(MAX_STORED_LOGS)
         persistLocked(updated, pendingDeletes, savedPlans)
         entry
     }
@@ -263,21 +270,37 @@ class DrillProgressRepository internal constructor(
      * deletes queued removals, upserts dirty player-linked sessions, and merges
      * all visible sessions for both coach and linked player.
      */
-    suspend fun sync(): Result<Unit> = syncMutex.withLock {
-        reloadForCurrentOwner()
+    suspend fun sync(): Result<Unit> {
+        if (client == null) return Result.success(Unit)
+        val request = lock.withLock {
+            ensureScopeCurrentLocked()
+            if (loadedScope == null) return Result.failure(IllegalStateException("Not signed in."))
+            session
+        }
+        return syncMutex.withLock { syncFor(request) }
+    }
+
+    private suspend fun syncFor(request: Any): Result<Unit> {
         val postgrest = client?.postgrest ?: return Result.success(Unit)
-        val activeOwner = ownerId?.invoke() ?: return Result.failure(IllegalStateException("Not signed in."))
-        runCatching {
-            val deletes = lock.withLock { pendingDeletes.toList() }
-            if (deletes.isNotEmpty()) {
-                postgrest.from(TABLE).delete { filter { isIn("id", deletes) } }
+        // Called only under the repository lock. Signing back in as the same
+        // coach never resurrects a pending read or delete acknowledgement.
+        fun active() = request === session && currentScope() == loadedScope
+        return runSuspendCatching {
+            val deletes = lock.withLock {
+                if (!active()) return@runSuspendCatching
+                pendingDeletes.toList()
+            }
+            for (chunk in deletes.chunked(DELETE_CHUNK)) {
+                if (!lock.withLock { active() }) return@runSuspendCatching
+                postgrest.from(TABLE).delete { filter { isIn("id", chunk) } }
                 lock.withLock {
-                    if (ownerId?.invoke() != activeOwner) return@withLock
-                    persistLocked(storedLogs, pendingDeletes - deletes.toSet(), savedPlans)
+                    if (!active()) return@runSuspendCatching
+                    persistLocked(storedLogs, pendingDeletes - chunk.toSet(), savedPlans)
                 }
             }
 
             val dirtyRows = lock.withLock {
+                if (!active()) return@runSuspendCatching
                 storedLogs.filter { it.dirty && it.log.playerId != null && UUID_RE.matches(it.log.playerId) }
                     .map { it.log }
             }
@@ -312,6 +335,7 @@ class DrillProgressRepository internal constructor(
                             rejectedIds += payload.single().id
                         } else {
                             for (row in payload) {
+                                if (!lock.withLock { active() }) return@runSuspendCatching
                                 try {
                                     postgrest.from(TABLE).upsert(listOf(row)) { ignoreDuplicates = true }
                                     pushedIds += row.id
@@ -331,7 +355,7 @@ class DrillProgressRepository internal constructor(
                     val settled = pushedIds + rejectedIds
                     if (settled.isNotEmpty()) {
                         lock.withLock {
-                            if (ownerId?.invoke() == activeOwner) {
+                            if (active()) {
                                 val marked = storedLogs.map { item ->
                                     if (item.log.id in settled && item.dirty) item.copy(dirty = false) else item
                                 }
@@ -342,14 +366,18 @@ class DrillProgressRepository internal constructor(
                 }
             }
 
+            if (!lock.withLock { active() }) return@runSuspendCatching
             val remote = postgrest.from(TABLE).selectAllPages<RemoteDrillRow> {
+                check(lock.withLock { active() }) { "Account changed during refresh" }
                 order("completed_at", Order.DESCENDING)
                 order("id", Order.ASCENDING)
             }
 
             lock.withLock {
-                if (ownerId?.invoke() != activeOwner) return@withLock
-                val remoteLogs = remote
+                if (!active()) return@runSuspendCatching
+                // Totals, latest activity and badges use every page. Only the
+                // persisted offline copy and the visible list have limits.
+                val remoteLogs = remote.asSequence()
                     .filterNot { it.id in pendingDeletes }
                     .map { row ->
                         StoredDrillLog(
@@ -368,7 +396,7 @@ class DrillProgressRepository internal constructor(
                             ),
                             dirty = false,
                         )
-                    }
+                    }.toList()
                 val remoteIds = remoteLogs.map { it.log.id }.toSet()
                 val keptLocal = storedLogs.filter { item ->
                     val id = item.log.id
@@ -377,8 +405,12 @@ class DrillProgressRepository internal constructor(
                 }
                 val merged = (remoteLogs + keptLocal)
                     .sortedByDescending { it.log.completedAtEpochMs }
-                    .take(MAX_STORED_LOGS)
                 persistLocked(merged, pendingDeletes, savedPlans)
+                cachedState.value = false
+            }
+        }.onFailure {
+            lock.withLock {
+                if (active()) cachedState.value = true
             }
         }
     }
@@ -405,7 +437,9 @@ class DrillProgressRepository internal constructor(
     }
 
     private fun adoptScopeLocked(scope: String?) {
+        session = Any()
         loadedScope = scope
+        cachedState.value = client != null
         val loaded = loadForScope(scope)
         storedLogs = loaded.logs
         pendingDeletes = loaded.pendingDeletes.toSet()
@@ -428,11 +462,28 @@ class DrillProgressRepository internal constructor(
             settings.putString(KEY_LEGACY_PLANS, json.encodeToString(nextPlans))
         } else {
             val payload = AccountDrillState(
-                logs = nextLogs,
+                logs = offlineHistory(nextLogs),
                 pendingDeletes = nextDeletes.toList(),
                 savedPlans = nextPlans,
             )
             settings.putString(accountKey(scope), json.encodeToString(AccountDrillState.serializer(), payload))
+        }
+    }
+
+    /**
+     * Keep the most recent account history plus the visible rows for less active
+     * players. Dirty and device-only rows may be the only copy anywhere.
+     */
+    private fun offlineHistory(logs: List<StoredDrillLog>): List<StoredDrillLog> {
+        if (logs.size <= MAX_CACHED_REMOTE_LOGS) return logs
+        val perPlayer = mutableMapOf<String, Int>()
+        var remoteCount = 0
+        return logs.filter { entry ->
+            val player = entry.log.playerId
+            if (entry.dirty || player == null || !UUID_RE.matches(player)) return@filter true
+            val count = perPlayer.getOrElse(player) { 0 } + 1
+            perPlayer[player] = count
+            ++remoteCount <= MAX_CACHED_REMOTE_LOGS || count <= RECENT_PER_PLAYER
         }
     }
 
@@ -444,12 +495,18 @@ class DrillProgressRepository internal constructor(
                 savedPlans = loadLegacyPlans(),
             )
         }
-        val scopedRaw = settings.getStringOrNull(accountKey(scope))
+        val scopedKey = accountKey(scope)
+        val scopedRaw = settings.getStringOrNull(scopedKey)
         if (scopedRaw != null) {
-            val decoded = runCatching { json.decodeFromString(AccountDrillState.serializer(), scopedRaw) }.getOrNull()
+            val decoded = runCatching { json.decodeFromString(AccountDrillState.serializer(), scopedRaw) }
+                .getOrElse {
+                    settings.backupCorrupt(scopedKey, scopedRaw)
+                    null
+                }
             if (decoded != null) {
                 return decoded.copy(logs = decoded.logs.sortedByDescending { it.log.completedAtEpochMs })
             }
+            return AccountDrillState()
         }
         // One-time migration of pre-upgrade un-scoped logs/plans to the first signed-in user.
         if (settings.getStringOrNull(KEY_LEGACY_MIGRATED) == null) {
@@ -481,14 +538,20 @@ class DrillProgressRepository internal constructor(
         return runCatching {
             json.decodeFromString<List<DrillSessionLog>>(raw)
                 .sortedByDescending { it.completedAtEpochMs }
-        }.getOrDefault(emptyList())
+        }.getOrElse {
+            settings.backupCorrupt(KEY_LEGACY_LOGS, raw)
+            emptyList()
+        }
     }
 
     private fun loadLegacyPlans(): Map<String, DrillPlan> {
         val raw = settings.getStringOrNull(KEY_LEGACY_PLANS) ?: return emptyMap()
         return runCatching {
             json.decodeFromString<Map<String, DrillPlan>>(raw)
-        }.getOrDefault(emptyMap())
+        }.getOrElse {
+            settings.backupCorrupt(KEY_LEGACY_PLANS, raw)
+            emptyMap()
+        }
     }
 
     private fun accountKey(owner: String): String = "$KEY_ACCOUNT_PREFIX$owner"
@@ -500,24 +563,26 @@ class DrillProgressRepository internal constructor(
         const val KEY_LEGACY_PLANS = "drill_custom_plans_v1"
         const val KEY_LEGACY_MIGRATED = "drill_progress_legacy_migrated_v1"
         const val KEY_ACCOUNT_PREFIX = "drill_progress_v2:"
+        const val DELETE_CHUNK = 100
     }
 }
 
 private fun localEpochDay(epochMs: Long, timeZone: TimeZone): Long =
     Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(timeZone).date.toEpochDays().toLong()
 
-/** Filters logs to [playerId] when provided, or returns all logs when [playerId] is null. */
+/** No profile means no personal history. The all-players view uses [DrillProgressRepository.logs] explicitly. */
 fun filterDrillLogs(logs: List<DrillSessionLog>, playerId: String?): List<DrillSessionLog> =
-    if (playerId == null) logs else logs.filter { it.playerId == playerId }
+    if (playerId.isNullOrBlank()) emptyList() else logs.filter { it.playerId == playerId }
 
 /** Distinct exercise IDs ordered by most recent logged session first. */
 fun recentExerciseIds(logs: List<DrillSessionLog>): List<String> {
     if (logs.isEmpty()) return emptyList()
-    val seen = LinkedHashSet<String>()
-    for (log in logs.sortedByDescending { it.completedAtEpochMs }) {
-        seen.add(log.exerciseId)
+    val latest = mutableMapOf<String, Long>()
+    for (log in logs) {
+        val previous = latest[log.exerciseId]
+        if (previous == null || log.completedAtEpochMs > previous) latest[log.exerciseId] = log.completedAtEpochMs
     }
-    return seen.toList()
+    return latest.keys.sortedByDescending { latest.getValue(it) }
 }
 
 /**

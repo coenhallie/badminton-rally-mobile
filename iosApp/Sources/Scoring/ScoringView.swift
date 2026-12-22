@@ -66,7 +66,7 @@ struct ScoringView: View {
                     // Swiped away in the match list while this screen was open.
                     VStack(spacing: 12) {
                         Text("This match is no longer on this phone.")
-                            .foregroundStyle(Shuttl.textSecondary)
+                            .foregroundStyle(Volleya.textSecondary)
                         Button("Back") { dismiss() }
                     }
                 }
@@ -205,7 +205,7 @@ struct ScoringView: View {
             Button("Not now", role: .cancel) { finishBoard(nil) }
         } message: {
             Text(
-                "Import or record the video of this match and Shuttl will cut it into " +
+                "Import or record the video of this match and Volleya will cut it into " +
                 "one clip per rally. You can also do this later from the match itself."
             )
         }
@@ -275,11 +275,11 @@ struct ScoringView: View {
         HStack(spacing: 4) {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
-                    .shuttlType(ShuttlType.titleLarge)
-                    .frame(minWidth: ShuttlTarget.minimum, minHeight: ShuttlTarget.minimum)
+                    .volleyaType(VolleyaType.titleLarge)
+                    .frame(minWidth: VolleyaTarget.minimum, minHeight: VolleyaTarget.minimum)
                     .contentShape(Rectangle())
             }
-            .foregroundStyle(Shuttl.text)
+            .foregroundStyle(Volleya.text)
             .accessibilityLabel("Back")
 
             Spacer()
@@ -290,8 +290,8 @@ struct ScoringView: View {
                 // since the scale has no single size at two weights) would
                 // make it visibly shift at arm's length. The colour switch
                 // below already carries the emphasis.
-                .shuttlType(ShuttlType.titleMedium)
-                .foregroundStyle(announcement != nil ? Shuttl.accent : Shuttl.textSecondary)
+                .volleyaType(VolleyaType.titleMedium)
+                .foregroundStyle(announcement != nil ? Volleya.accent : Volleya.textSecondary)
                 .lineLimit(1)
             Spacer()
 
@@ -301,10 +301,10 @@ struct ScoringView: View {
                     model.reverseNotice()
                 } label: {
                     Text(action)
-                        .shuttlType(ShuttlType.titleMedium)
-                        .foregroundStyle(Shuttl.accent)
+                        .volleyaType(VolleyaType.titleMedium)
+                        .foregroundStyle(Volleya.accent)
                         .padding(.horizontal, 6)
-                        .frame(minHeight: ShuttlTarget.minimum)
+                        .frame(minHeight: VolleyaTarget.minimum)
                         .contentShape(Rectangle())
                 }
             }
@@ -338,16 +338,16 @@ struct ScoringView: View {
                     .disabled(match.isOver)
             } label: {
                 Image(systemName: "ellipsis")
-                    .shuttlType(ShuttlType.titleLarge)
-                    .frame(minWidth: ShuttlTarget.minimum, minHeight: ShuttlTarget.minimum)
+                    .volleyaType(VolleyaType.titleLarge)
+                    .frame(minWidth: VolleyaTarget.minimum, minHeight: VolleyaTarget.minimum)
                     .contentShape(Rectangle())
             }
-            .foregroundStyle(Shuttl.text)
+            .foregroundStyle(Volleya.text)
             .accessibilityLabel("Match options")
         }
         .padding(.horizontal, 4)
         .frame(minHeight: 48)
-        .background(Shuttl.bg)
+        .background(Volleya.bg)
     }
 
     /// One half of the board, and the whole scoring control: the tap target is the
@@ -371,7 +371,7 @@ struct ScoringView: View {
             VStack(spacing: 6) {
                 // The side's players, or "Home" / "Away" while nobody has been named.
                 Text(log.sideName(side: side, players: model.players))
-                    .shuttlType(ShuttlType.titleLarge)
+                    .volleyaType(VolleyaType.titleLarge)
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
@@ -402,8 +402,8 @@ struct ScoringView: View {
                     // A fixed size rather than a scaled one: the half is measured in
                     // points and does not grow with the reader's text setting, so a
                     // dynamic-type numeral would overflow what it was sized to fit.
-                    .font(.system(size: numeral, weight: .bold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: numeral, weight: .bold, design: Courtside.enabled ? .rounded : .default))
+                    .foregroundStyle(Courtside.enabled ? Color(rgb: side == .home ? CourtsideInk.lime.dark : CourtsideInk.violet.dark) : .white)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -411,7 +411,9 @@ struct ScoringView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 10)
         }
-        .background(side == .home ? Shuttl.sideHome : Shuttl.sideAway)
+        .background(side == .home ? Volleya.sideHome : Volleya.sideAway)
+        .clipShape(RoundedRectangle(cornerRadius: Courtside.enabled ? 20 : 0, style: .continuous))
+        .padding(Courtside.enabled ? 3 : 0)
         .contentShape(Rectangle())
         .onTapGesture {
             guard model.canScore else { return }
@@ -435,20 +437,20 @@ struct ScoringView: View {
         let label = HStack(spacing: 5) {
             if onSwitch != nil {
                 Image(systemName: "arrow.left.arrow.right")
-                    .shuttlType(ShuttlType.labelSmall)
+                    .volleyaType(VolleyaType.labelSmall)
                     // No height of its own: the symbol measures a point taller than
                     // the text, and the pill on the other half has no symbol, so the
                     // games boxes below would sit at different heights.
                     .frame(height: 0)
             }
             Text("SERVE" + (court == nil ? "" : (court == .right ? " R" : " L")))
-                .shuttlType(ShuttlType.labelMedium)
+                .volleyaType(VolleyaType.labelMedium)
         }
         .foregroundStyle(Color.black)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: ShuttlRadius.extraSmall))
+        .clipShape(RoundedRectangle(cornerRadius: VolleyaRadius.extraSmall))
         // A child Button with a full 44x44pt hit area wins over the half's own
         // tap gesture, so aiming for SERVE never accidentally scores a point.
         // Both branches reserve the same 44pt height so the games boxes and
@@ -456,7 +458,7 @@ struct ScoringView: View {
         if let onSwitch {
             Button(action: onSwitch) {
                 label
-                    .frame(minWidth: ShuttlTarget.minimum, minHeight: ShuttlTarget.minimum)
+                    .frame(minWidth: VolleyaTarget.minimum, minHeight: VolleyaTarget.minimum)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -464,7 +466,7 @@ struct ScoringView: View {
             .accessibilityHint("Switches who serves first")
         } else {
             label
-                .frame(minWidth: ShuttlTarget.minimum, minHeight: ShuttlTarget.minimum)
+                .frame(minWidth: VolleyaTarget.minimum, minHeight: VolleyaTarget.minimum)
                 .allowsHitTesting(false)
                 .accessibilityElement(children: .combine)
         }
@@ -473,14 +475,14 @@ struct ScoringView: View {
     @ViewBuilder
     private func gamesWonBox(_ games: Int) -> some View {
         Text("\(games)")
-            .shuttlType(ShuttlType.titleLarge)
+            .volleyaType(VolleyaType.titleLarge)
             .foregroundStyle(.white)
             .lineLimit(1)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .frame(minWidth: 40, minHeight: 34)
             .background(Color.white.opacity(0.16))
-            .clipShape(RoundedRectangle(cornerRadius: ShuttlRadius.extraSmall))
+            .clipShape(RoundedRectangle(cornerRadius: VolleyaRadius.extraSmall))
     }
 
     /// The tag row and Edit score. The row is on screen before the rally it will tag,
@@ -505,8 +507,8 @@ struct ScoringView: View {
                         ? "No board labels - choose them on the labels screen."
                         : "No labels yet - add them on the labels screen."
                 )
-                .shuttlType(ShuttlType.bodySmall)
-                .foregroundStyle(Shuttl.textSecondary)
+                .volleyaType(VolleyaType.bodySmall)
+                .foregroundStyle(Volleya.textSecondary)
                 .padding(.horizontal, 8)
             } else {
                 // Wraps rather than scrolls. Only board-scoped labels reach
@@ -589,8 +591,8 @@ struct ScoringView: View {
                 .layoutPriority(1)
                 .disabled(!model.canEditScore)
                 Text(model.caption)
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textSecondary)
                     // Two lines: the opening hint does not fit beside the Edit
                     // score pill on a narrow phone, and cut short it loses "server".
                     .lineLimit(2)
@@ -610,13 +612,13 @@ struct ScoringView: View {
                     }
                 } label: {
                     Text("Note")
-                        .shuttlType(ShuttlType.titleMedium)
-                        .frame(minWidth: ShuttlTarget.minimum, minHeight: ShuttlTarget.minimum)
+                        .volleyaType(VolleyaType.titleMedium)
+                        .frame(minWidth: VolleyaTarget.minimum, minHeight: VolleyaTarget.minimum)
                         .contentShape(Rectangle())
                 }
                 // Accent like Edit score beside it, and like Android's Note, rather
                 // than the system blue it fell back to.
-                .tint(Shuttl.accent)
+                .tint(Volleya.accent)
                 // Only once the match is actually over. While it is live, finishing
                 // lives in the menu behind a confirm: a call to action beside a
                 // board being tapped every rally is a match ended by accident.
@@ -626,12 +628,12 @@ struct ScoringView: View {
                     // after undo-then-refinish, which it does not ask about twice.
                     Button(action: { deliverFinish(nil) }) {
                         Text("Done")
-                            .shuttlType(ShuttlType.titleLarge)
-                            .foregroundStyle(Shuttl.onAccent)
+                            .volleyaType(VolleyaType.titleLarge)
+                            .foregroundStyle(Volleya.onAccent)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
-                            .background(Shuttl.accent, in: Capsule())
-                            .frame(minHeight: ShuttlTarget.minimum)
+                            .background(Volleya.accent, in: Capsule())
+                            .frame(minHeight: VolleyaTarget.minimum)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
@@ -641,7 +643,7 @@ struct ScoringView: View {
             .padding(.bottom, 8)
         }
         .padding(.top, 6)
-        .background(Shuttl.bg)
+        .background(Volleya.bg)
     }
 
     /// The announcement the point just played earned, or nil. Order is by how much
@@ -730,12 +732,12 @@ private struct OutlinedPillButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .shuttlType(ShuttlType.titleMedium)
-            .foregroundStyle(Shuttl.accent)
+            .volleyaType(VolleyaType.titleMedium)
+            .foregroundStyle(Volleya.accent)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(Shuttl.bgTertiary, in: Capsule())
-            .overlay(Capsule().strokeBorder(Shuttl.borderSecondary, lineWidth: 1))
+            .background(Volleya.bgTertiary, in: Capsule())
+            .overlay(Capsule().strokeBorder(Volleya.borderSecondary, lineWidth: 1))
             .opacity(configuration.isPressed ? 0.6 : (isEnabled ? 1 : 0.4))
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -783,8 +785,8 @@ private struct TagChip: View {
 
     var body: some View {
         let swatch = LabelColor.companion.from(key: label.colorKey)
-        let container = swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Shuttl.bgTertiary
-        let onContainer = swatch.map { Color(rgb: UInt32($0.foreground & 0xFFFFFF)) } ?? Shuttl.text
+        let container = swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Volleya.bgTertiary
+        let onContainer = swatch.map { Color(rgb: UInt32($0.foreground & 0xFFFFFF)) } ?? Volleya.text
         let ticked = selected == true
 
         Button {
@@ -796,7 +798,7 @@ private struct TagChip: View {
                 // fixed horizontal padding would make it visibly change width
                 // on every tap if the role's size changed with it. The "✓"
                 // prefix already carries the selected state.
-                .shuttlType(ShuttlType.titleMedium)
+                .volleyaType(VolleyaType.titleMedium)
                 .foregroundStyle(onContainer)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -816,7 +818,7 @@ private struct TagChip: View {
                         SpringKeyframe(1, spring: Self.springBack)
                     }
                 }
-                .frame(minWidth: ShuttlTarget.minimum, minHeight: ShuttlTarget.minimum)
+                .frame(minWidth: VolleyaTarget.minimum, minHeight: VolleyaTarget.minimum)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

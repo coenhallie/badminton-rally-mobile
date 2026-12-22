@@ -7,8 +7,11 @@ import com.badmintontracker.analysis.player.selectPlayers
 import com.badmintontracker.analysis.player.PlayerSelection
 import com.badmintontracker.analysis.player.CourtSide
 import com.badmintontracker.analysis.replay.reconstructReplay
+import com.badmintontracker.analysis.replay.includeFlatExchanges
+import com.badmintontracker.analysis.replay.includeObservedExchanges
 import com.badmintontracker.analysis.raw.RawInference
 import com.badmintontracker.analysis.rally.ClipWindow
+import com.badmintontracker.analysis.rally.DetectorClock
 import com.badmintontracker.analysis.result.AnalysisResult
 import com.badmintontracker.analysis.result.fromPhase1
 import com.badmintontracker.analysis.runPhase1FromTracks
@@ -19,6 +22,7 @@ import com.badmintontracker.analysis.shuttle.buildFusionTrack
 import com.badmintontracker.analysis.normalizeFps
 import com.badmintontracker.shared.model.CourtKeypoints
 import com.badmintontracker.shared.model.toAnalysis
+import com.badmintontracker.shared.util.runSuspendCatching
 
 data class LocalAnalysisOutcome(
     val selections: List<PlayerSelection>,
@@ -83,7 +87,7 @@ class LocalAnalysisCoordinator(
         videoPath: String,
         keypoints: CourtKeypoints,
         onProgress: (Float) -> Unit = {},
-    ): Result<LocalAnalysisOutcome> = runCatching {
+    ): Result<LocalAnalysisOutcome> = runSuspendCatching {
         // Clamped below 1.0: completion is this coordinator's to report, after
         // the analysis that follows inference, not the engine's when decoding
         // stops.
@@ -105,22 +109,24 @@ class LocalAnalysisCoordinator(
     ): LocalAnalysisOutcome {
         val header = raw.header
         val fps = normalizeFps(header.fps).fps
-        val corners = keypoints.toAnalysis().corners
+        val marks = keypoints.toAnalysis()
+        val corners = marks.corners
 
         // RawInference carries the UNFILTERED TrackNet peak, because the cloud
         // derives two different tracks from it and they disagree about which
         // frames carry a shuttle.
-        val trackNet = raw.frames.associate { frame ->
-            frame.frame to (
-                frame.shuttle
-                    ?.let { ShuttleSample(it.x.toDouble(), it.y.toDouble(), it.visible) }
-                    ?: ShuttleSample.INVISIBLE
-                )
+        // The two detectors and replay windows share zero-based decode offsets.
+        // The original frame IDs stay on the poses and camera breaks.
+        val trackNet = raw.frames.indices.associateWith { i ->
+            val frame = raw.frames[i]
+            frame.shuttle
+                ?.let { ShuttleSample(it.x.toDouble(), it.y.toDouble(), it.visible) }
+                ?: ShuttleSample.INVISIBLE
         }
-        val detections = raw.frames
-            .filter { it.boxes.isNotEmpty() }
-            .associate { frame ->
-                frame.frame to frame.boxes.map {
+        val detections = raw.frames.indices
+            .filter { raw.frames[it].boxes.isNotEmpty() }
+            .associateWith { i ->
+                raw.frames[i].boxes.map {
                     ShuttleDetection(
                         x = ((it.x1 + it.x2) / 2).toDouble(),
                         y = ((it.y1 + it.y2) / 2).toDouble(),
@@ -148,23 +154,26 @@ class LocalAnalysisCoordinator(
             videoWidth = header.videoWidth,
             videoHeight = header.videoHeight,
             courtCorners = corners,
-            totalFrames = header.totalFrames,
+            totalFrames = raw.frames.size,
         )
 
-        val output = runPhase1FromTracks(
+        val clock = DetectorClock.from(raw)
+        val duration = clock.duration(raw.frames.size, fps)
+        if (!clock.hasSourceTimes) log("timing: invalid source timestamps, using frame rate")
+        val phase = runPhase1FromTracks(
             fusionTrack = fusion,
             filteredTrack = filtered,
             fps = fps,
-            totalFrames = header.totalFrames,
-            // The container duration the cloud pads with is persisted nowhere,
-            // so totalFrames / fps is the closest available value. See
-            // Phase1PipelineTest for what that costs.
-            videoDuration = durationSeconds(header.totalFrames, fps),
+            totalFrames = raw.frames.size,
+            videoDuration = duration,
+            clock = clock,
         )
 
         // Empty unless the engine was given a pose model, since Phase 1 frames
         // carry no persons at all.
-        val selections = selectPlayers(raw, keypoints.toAnalysis())
+        val selections = selectPlayers(raw, marks)
+        val output = if (clock.hasSourceTimes) phase.includeFlatExchanges(raw, duration)
+            .includeObservedExchanges(raw, marks, selections, duration) else phase
         val selection = selections.first { it.side == CourtSide.NEAR }
         val playerTrack = selection.track
         if (playerTrack.rejections.containsKey(RejectionReason.BAD_COURT)) {
@@ -179,7 +188,7 @@ class LocalAnalysisCoordinator(
 
         return LocalAnalysisOutcome(
             selections = selections,
-            replayData = reconstructReplay(raw, keypoints.toAnalysis(), selections),
+            replayData = reconstructReplay(raw, marks, selections, output.clipWindows),
             playerTrack = playerTrack,
             poses = selection.poses,
             videoWidth = header.videoWidth,
@@ -187,16 +196,13 @@ class LocalAnalysisCoordinator(
             result = AnalysisResult.fromPhase1(
                 output = output,
                 fps = fps,
-                totalFrames = header.totalFrames,
-                durationSeconds = durationSeconds(header.totalFrames, fps),
+                totalFrames = raw.frames.size,
+                durationSeconds = duration,
                 filename = videoPath.substringAfterLast('/'),
             ),
             clipWindows = output.clipWindows,
         )
     }
-
-    private fun durationSeconds(totalFrames: Int, fps: Double): Double =
-        if (fps > 0) totalFrames / fps else 0.0
 
     companion object {
         /** Where Android's marking screen and the web app's `CourtSetup.vue` seek. */

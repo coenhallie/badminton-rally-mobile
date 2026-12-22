@@ -24,7 +24,7 @@ import Shared
 /// `local`'s directories are the ones already on every phone, unchanged,
 /// because moving them would orphan every artifact a device run has written.
 /// Mirrors Android's `TrackSource`, name for name and directory for directory.
-enum TrackSource {
+enum TrackSource: Hashable {
     case local
     case cloud
 
@@ -44,6 +44,14 @@ enum TrackSource {
 }
 
 struct PlayerTrackStore {
+
+    /// Optional captured account root directory. When `nil`, resolves
+    /// `AnalysisFiles.activeDirectory` on each call.
+    let root: URL?
+
+    init(root: URL? = nil) {
+        self.root = root
+    }
 
     /// One player's path, and which half of the court they were on.
     struct SideTrack {
@@ -90,7 +98,7 @@ struct PlayerTrackStore {
 
     func save(entryId: String, track: PlayerTrack, fps: Double) throws {
         guard AnalysisFiles.isValidEntryId(entryId) else { throw AnalysisFiles.Failure.invalidEntryId(entryId) }
-        let directory = try AnalysisFiles.directory(TrackSource.local.trackDir)
+        let directory = try AnalysisFiles.directory(TrackSource.local.trackDir, root: root)
         let target = directory.appendingPathComponent("\(entryId).track")
         guard AnalysisFiles.isStrictlyInside(target, base: directory) else {
             throw AnalysisFiles.Failure.invalidEntryId(entryId)
@@ -99,7 +107,7 @@ struct PlayerTrackStore {
         for sample in track.samples {
             text += "\(sample.frame),\(sample.courtPosition.x),\(sample.courtPosition.y)\n"
         }
-        try text.write(to: target, atomically: true, encoding: .utf8)
+        try Data(text.utf8).write(to: target, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
     /// Every track from one analysis, in the v3 format.
@@ -122,7 +130,7 @@ struct PlayerTrackStore {
         // Nothing to draw is nothing to offer, matching save(): no file, so
         // has() stays false rather than answering true for an empty court.
         guard selections.contains(where: { !$0.track.samples.isEmpty }) else { return }
-        let directory = try AnalysisFiles.directory(source.trackDir)
+        let directory = try AnalysisFiles.directory(source.trackDir, root: root)
         let target = directory.appendingPathComponent("\(entryId).track")
         guard AnalysisFiles.isStrictlyInside(target, base: directory) else {
             throw AnalysisFiles.Failure.invalidEntryId(entryId)
@@ -138,7 +146,7 @@ struct PlayerTrackStore {
         if let replayData { text += "replay1 " + replayData + "\n" }
         // .atomic: a partial write must never become visible, which is what
         // makes `has` reading the header alone sound for files this store wrote.
-        try text.write(to: target, atomically: true, encoding: .utf8)
+        try Data(text.utf8).write(to: target, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
     /// Whether a track this version of the app can draw exists for `entryId`,
@@ -258,6 +266,42 @@ struct PlayerTrackStore {
         let endSeconds: Double
     }
 
+    /// Stage a new generation. Only the atomic index write replaces the current set.
+    func replaceClips(
+        entryId: String,
+        shouldCommit: () -> Bool = { true },
+        cut: (URL) async throws -> [Clip]
+    ) async throws -> [Clip] {
+        guard AnalysisFiles.isValidEntryId(entryId) else { throw AnalysisFiles.Failure.invalidEntryId(entryId) }
+        let directory = try AnalysisFiles.directory("\(Self.clipsDirectoryName)/\(entryId)", root: root)
+        let generation = UUID().uuidString
+        let stage = directory.appendingPathComponent(".cut-\(generation)", isDirectory: true)
+        let files = FileManager.default
+        try files.createDirectory(at: stage, withIntermediateDirectories: false)
+        var moved: [URL] = []
+        defer {
+            for file in moved { try? files.removeItem(at: file) }
+            try? files.removeItem(at: stage)
+        }
+        let result = try await cut(stage)
+        try Task.checkCancellation()
+        guard shouldCommit() else { throw CancellationError() }
+        guard clipsDirectoryFor(entryId) == directory else { throw AnalysisFiles.Failure.signedOut }
+        let clips = try result.map { clip in
+            guard AnalysisFiles.isStrictlyInside(clip.url, base: stage) else {
+                throw AnalysisFiles.Failure.invalidPath(clip.url.path)
+            }
+            let target = directory.appendingPathComponent("rally-\(clip.index)-\(generation).mp4")
+            try files.moveItem(at: clip.url, to: target)
+            moved.append(target)
+            return Clip(index: clip.index, url: target, startSeconds: clip.startSeconds, endSeconds: clip.endSeconds)
+        }
+        guard shouldCommit() else { throw CancellationError() }
+        try publish(clips, in: directory)
+        moved.removeAll()
+        return clips
+    }
+
     /// The clips a run produced, so they outlive it too.
     ///
     /// Same reason as the track: cutting re-encodes and the files are tens of
@@ -265,13 +309,27 @@ struct PlayerTrackStore {
     /// in-memory state of the run that made them.
     func saveClips(entryId: String, clips: [Clip]) throws {
         guard AnalysisFiles.isValidEntryId(entryId) else { throw AnalysisFiles.Failure.invalidEntryId(entryId) }
-        guard !clips.isEmpty else { return }
-        let directory = try AnalysisFiles.directory("\(Self.clipsDirectoryName)/\(entryId)")
+        let directory = try AnalysisFiles.directory("\(Self.clipsDirectoryName)/\(entryId)", root: root)
+        try publish(clips, in: directory)
+    }
+
+    private func publish(_ clips: [Clip], in directory: URL) throws {
         var text = "\(Self.version)\n"
         for clip in clips {
             text += "\(clip.index),\(clip.startSeconds),\(clip.endSeconds),\(clip.url.lastPathComponent)\n"
         }
-        try text.write(to: directory.appendingPathComponent("clips.index"), atomically: true, encoding: .utf8)
+        try Data(text.utf8).write(
+            to: directory.appendingPathComponent("clips.index"),
+            options: [.atomic, .completeFileProtectionUnlessOpen]
+        )
+        let keeping = Set(clips.map { $0.url.lastPathComponent })
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in names where name.hasPrefix("rally-") && name.hasSuffix(".mp4") && !keeping.contains(name) {
+            let target = directory.appendingPathComponent(name)
+            if (try? target.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                try? FileManager.default.removeItem(at: target)
+            }
+        }
     }
 
     func loadClips(entryId: String) -> [Clip] {
@@ -331,10 +389,10 @@ struct PlayerTrackStore {
     }
 
     private func fileFor(_ entryId: String, _ source: TrackSource = .local) -> URL? {
-        AnalysisFiles.validatedFile(in: source.trackDir, entryId: entryId, suffix: ".track")
+        AnalysisFiles.validatedFile(in: source.trackDir, entryId: entryId, suffix: ".track", root: root)
     }
 
     private func clipsDirectoryFor(_ entryId: String) -> URL? {
-        AnalysisFiles.validatedSubdirectory(in: Self.clipsDirectoryName, entryId: entryId)
+        AnalysisFiles.validatedSubdirectory(in: Self.clipsDirectoryName, entryId: entryId, root: root)
     }
 }

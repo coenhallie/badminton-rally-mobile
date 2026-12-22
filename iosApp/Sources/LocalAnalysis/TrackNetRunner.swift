@@ -47,14 +47,29 @@ final class TrackNetRunner {
     /// - Parameters:
     ///   - sourceWidth: source-video pixels, used only to scale the result back
     ///     out of model space (`inference.py:154-155`, 178-180).
+    ///   - background: optional precomputed CHW median background plane so the
+    ///     caller can free the 132.7 MB sample buffer before allocating ONNX
+    ///     sessions. Computed here before opening TrackNet's session if omitted.
+    ///   - isCancelled: polled across decode, background, and inference steps.
     ///   - onFrame: called for every decoded frame, before it is consumed.
     func track(
         sourceWidth: Int,
         sourceHeight: Int,
         maxFrames: Int = .max,
+        background precomputedBackground: [Float]? = nil,
+        isCancelled: () -> Bool = { false },
         onProgress: (Float) -> Void = { _ in },
         onFrame: FrameHandler = { _, _, _ in }
     ) throws -> [Int: ShuttleSample] {
+        if isCancelled() { throw CancellationError() }
+        // Compute (and let its 132.7 MB sample buffer deallocate) BEFORE
+        // loading TrackNet's ONNX session.
+        let background = try precomputedBackground ?? computeBackground(
+            onProgress: onProgress,
+            isCancelled: isCancelled
+        )
+        if isCancelled() { throw CancellationError() }
+
         let session = try OnnxSession(modelPath: modelPath)
         var positions: [Int: ShuttleSample] = [:]
 
@@ -65,7 +80,6 @@ final class TrackNetRunner {
         // floats, and allocating that per sequence would churn thousands of
         // times over a match.
         var input = [Float](repeating: 0, count: Self.channels * Self.plane)
-        let background = try computeBackground(onProgress: onProgress)
         input.replaceSubrange(0..<background.count, with: background)
 
         var resized = [UInt8](repeating: 0, count: Self.plane * 3)
@@ -76,6 +90,7 @@ final class TrackNetRunner {
         /// Run the sequence currently in `input` and read its heatmaps out.
         func flush() throws {
             guard inSequence > 0 else { return }
+            if isCancelled() { throw CancellationError() }
             // Pad a short trailing sequence by repeating its last frame, as
             // production does. The padded planes are computed but their outputs
             // are discarded below: emitting them would fabricate shuttle
@@ -95,7 +110,7 @@ final class TrackNetRunner {
                     nil
                 )
             }
-            output.withUnsafeBufferPointer { heatmaps in
+            try output.withUnsafeBufferPointer { heatmaps in
                 guard let baseAddress = heatmaps.baseAddress else { return }
                 let base = UnsafeMutableRawPointer(mutating: baseAddress)
                 for i in 0..<inSequence {
@@ -103,7 +118,7 @@ final class TrackNetRunner {
                     // output buffer, at an offset. No slice is copied: this is
                     // 590KB per frame and copying it would double the cost of
                     // the one step that is meant to be cheap.
-                    let coordinate = BulkInterop.shared.heatmapToCoord(
+                    let coordinate = try BulkInterop.shared.heatmapToCoord(
                         heatmap: base.advanced(by: i * Self.plane * MemoryLayout<Float>.size),
                         width: Int32(Self.width),
                         height: Int32(Self.height),
@@ -118,7 +133,8 @@ final class TrackNetRunner {
             inSequence = 0
         }
 
-        try source.forEachFrame(maxFrames: maxFrames) { frame in
+        try source.forEachFrame(maxFrames: maxFrames, isCancelled: isCancelled) { frame in
+            if isCancelled() { throw CancellationError() }
             try onFrame(frame.index, frame.seconds, frame.pixelBuffer)
             guard FramePreprocessor.toRgbResized(
                 frame.pixelBuffer, into: &resized, width: Self.width, height: Self.height
@@ -196,46 +212,55 @@ final class TrackNetRunner {
         min(backgroundShare + fraction * (1 - backgroundShare), 0.999)
     }
 
-    private func computeBackground(onProgress: (Float) -> Void) throws -> [Float] {
+    func computeBackground(
+        onProgress: (Float) -> Void = { _ in },
+        isCancelled: () -> Bool = { false }
+    ) throws -> [Float] {
+        if isCancelled() { throw CancellationError() }
         let total = try source.metadata().frameCount
         let indices = MedianBackgroundKt
             .backgroundSampleIndices(totalFrames: Int32(total), maxSamples: MedianBackgroundKt.MAX_BACKGROUND_SAMPLES)
             .map { Int(truncating: $0) }
 
-        // One contiguous buffer rather than an array of arrays: BulkInterop
-        // takes a single pointer, and this is the shape the samples arrive in
-        // anyway.
-        var frames = [UInt8]()
-        frames.reserveCapacity(indices.count * Self.plane * 3)
-        var scratch = [UInt8](repeating: 0, count: Self.plane * 3)
-        var taken = 0
-        let samples = try source.sampleFramesForBackground(indices: indices) { buffer -> Bool in
-            guard FramePreprocessor.toRgbResized(buffer, into: &scratch, width: Self.width, height: Self.height) else {
-                throw VideoFrameSource.Failure.decodeFailed("unsupported pixel format in background sample", nil)
-            }
-            frames.append(contentsOf: scratch)
-            taken += 1
-            onProgress(Self.backgroundShare * Float(taken) / Float(indices.count))
-            return true
-        }
-        guard !samples.isEmpty else {
-            throw VideoFrameSource.Failure.decodeFailed("no frames sampled for the background", nil)
-        }
-
         var median = [UInt8](repeating: 0, count: Self.plane * 3)
-        try frames.withUnsafeBufferPointer { source in
-            try median.withUnsafeMutableBufferPointer { out in
-                guard let sourceBase = source.baseAddress, let outBase = out.baseAddress else {
-                    throw VideoFrameSource.Failure.decodeFailed("empty background buffer", nil)
+        // Scope the ~132.7 MB contiguous sample buffer so ARC frees it right
+        // after median reduction rather than retaining it through tensor setup.
+        try {
+            var frames = [UInt8]()
+            frames.reserveCapacity(indices.count * Self.plane * 3)
+            var scratch = [UInt8](repeating: 0, count: Self.plane * 3)
+            var taken = 0
+            let samples = try source.sampleFramesForBackground(
+                indices: indices,
+                isCancelled: isCancelled
+            ) { buffer -> Bool in
+                guard FramePreprocessor.toRgbResized(buffer, into: &scratch, width: Self.width, height: Self.height) else {
+                    throw VideoFrameSource.Failure.decodeFailed("unsupported pixel format in background sample", nil)
                 }
-                BulkInterop.shared.medianBackgroundInto(
-                    frames: UnsafeMutableRawPointer(mutating: sourceBase),
-                    frameCount: Int32(samples.count),
-                    frameLength: Int32(Self.plane * 3),
-                    out: UnsafeMutableRawPointer(outBase)
-                )
+                frames.append(contentsOf: scratch)
+                taken += 1
+                onProgress(Self.backgroundShare * Float(taken) / Float(indices.count))
+                return true
             }
-        }
+            guard !samples.isEmpty else {
+                throw VideoFrameSource.Failure.decodeFailed("no frames sampled for the background", nil)
+            }
+            if isCancelled() { throw CancellationError() }
+
+            try frames.withUnsafeBufferPointer { source in
+                try median.withUnsafeMutableBufferPointer { out in
+                    guard let sourceBase = source.baseAddress, let outBase = out.baseAddress else {
+                        throw VideoFrameSource.Failure.decodeFailed("empty background buffer", nil)
+                    }
+                    try BulkInterop.shared.medianBackgroundInto(
+                        frames: UnsafeMutableRawPointer(mutating: sourceBase),
+                        frameCount: Int32(samples.count),
+                        frameLength: Int32(Self.plane * 3),
+                        out: UnsafeMutableRawPointer(outBase)
+                    )
+                }
+            }
+        }()
 
         var plane = [Float](repeating: 0, count: 3 * Self.plane)
         FramePreprocessor.toChwTensor(median, width: Self.width, height: Self.height, into: &plane)

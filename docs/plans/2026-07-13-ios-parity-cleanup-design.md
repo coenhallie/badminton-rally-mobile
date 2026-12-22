@@ -11,7 +11,7 @@ separately.
 
 ## Scope decisions
 
-- App icon: generated brand icon (flat Shuttl accent green #16A34A, white shuttlecock
+- App icon: generated brand icon (flat Volleya accent green #16A34A, white shuttlecock
   glyph, sharp/flat), replaceable later.
 - Custom fullscreen/orientation player handling: DEFERRED (system AVPlayer fullscreen
   suffices for now).

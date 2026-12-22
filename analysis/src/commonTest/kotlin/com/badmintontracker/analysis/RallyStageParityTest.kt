@@ -2,6 +2,7 @@ package com.badmintontracker.analysis
 
 import com.badmintontracker.analysis.corpus.CorpusEntry
 import com.badmintontracker.analysis.corpus.withCorpus
+import com.badmintontracker.analysis.rally.DetectorClock
 import com.badmintontracker.analysis.rally.Rally
 import com.badmintontracker.analysis.rally.detectRalliesFromShots
 import com.badmintontracker.analysis.rally.detectRalliesGradient
@@ -48,11 +49,11 @@ class RallyStageParityTest {
             FrameSample(f, f / fps, track[f]?.takeIf { it.visible })
         }
 
-        val gradient = detectRalliesGradient(e.shuttlePositions, fps, total)
+        val gradient = detectRalliesGradient(e.shuttlePositions, fps, total, clock = DetectorClock.CloudCompatibility)
         val raw = detectRalliesFromShots(frames(e.fusionTrack), fps)
         val filtered = detectRalliesFromShots(frames(e.shuttlePositions), fps)
-        val union = unionRallies(gradient, raw, fps)
-        val refined = refineRallies(filtered, raw, fps).ifEmpty { union }
+        val union = unionRallies(gradient, raw, fps, clock = DetectorClock.CloudCompatibility)
+        val refined = refineRallies(filtered, raw, fps, clock = DetectorClock.CloudCompatibility).ifEmpty { union }
 
         fun List<Rally>.bounds() = map { it.startFrame to it.endFrame }
         return mapOf(

@@ -6,8 +6,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -26,7 +29,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import com.badmintontracker.android.ui.components.ErrorBanner
-import com.badmintontracker.android.ui.components.ShuttlButton
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
 import com.badmintontracker.shared.invites.InviteErrorKind
 import com.badmintontracker.shared.invites.PlayerInviteCopy
 import com.badmintontracker.shared.invites.RedeemedInvite
@@ -87,18 +92,21 @@ fun RedeemInviteSheet(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp)
-                .navigationBarsPadding(),
+                .courtsideContentWidth()
+                .imePadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = VolleyaSpacing.page)
+                .padding(bottom = 24.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = PlayerInviteCopy.JOIN_ANOTHER_COACH,
+                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
@@ -141,7 +149,7 @@ fun RedeemInviteSheet(
                 ErrorBanner(msg)
             }
             Spacer(Modifier.height(18.dp))
-            ShuttlButton(
+            VolleyaButton(
                 text = if (submitting) PlayerInviteCopy.JOIN_LINKING else PlayerInviteCopy.JOIN_ANOTHER_SUBMIT,
                 onClick = { submitCode(codeInput) },
                 enabled = codeInput.isNotBlank() && !submitting,

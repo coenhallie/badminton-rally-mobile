@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
                             throughput = app.throughput,
                             localAnnotations = app.localAnnotations,
                             installCloudPose = app.installCloudPose,
+                            appScope = app.appScope,
                         )
                     }
                 }

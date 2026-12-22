@@ -54,7 +54,9 @@ object BulkInterop {
      * [heatmapToCoord] over a `Float` buffer Swift owns.
      *
      * [heatmap] must point at at least `width * height` floats, contiguously.
+     * `@Throws` so invalid dimensions reach Swift as a catchable error instead of aborting.
      */
+    @Throws(Throwable::class)
     fun heatmapToCoord(
         heatmap: CPointer<FloatVar>,
         width: Int,
@@ -81,7 +83,9 @@ object BulkInterop {
      * list of pointers would additionally have to survive the ObjC bridge.
      *
      * [out] must point at at least [frameLength] bytes.
+     * `@Throws` so invalid frame counts/lengths reach Swift as a catchable error instead of aborting.
      */
+    @Throws(Throwable::class)
     fun medianBackgroundInto(
         frames: CPointer<ByteVar>,
         frameCount: Int,

@@ -9,7 +9,7 @@ import kotlin.test.Test
  *
  * This source set has no Robolectric, so R.font cannot be resolved here and a
  * real "does the family load" test is not available. What can be checked cheaply
- * is that the four files exist under the exact resource names ShuttlType.kt
+ * is that the four files exist under the exact resource names VolleyaType.kt
  * references, which is the failure that would otherwise surface as every screen
  * silently rendering in the system font. The wiring itself is covered by the
  * visual sweep in Task 9.
@@ -28,7 +28,7 @@ class ArchivoAssetTest {
     private val fontDir = File("src/main/res/font")
 
     @Test
-    fun every_weight_referenced_by_shuttl_type_is_present() {
+    fun every_weight_referenced_by_volleya_type_is_present() {
         val required = listOf(
             "archivo_regular.ttf",
             "archivo_medium.ttf",

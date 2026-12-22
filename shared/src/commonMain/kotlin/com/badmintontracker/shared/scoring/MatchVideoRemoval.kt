@@ -83,14 +83,14 @@ fun matchVideoPrompt(action: MatchVideoAction, hasServerVideo: Boolean): MatchVi
         )
         MatchVideoAction.CHANGE -> MatchVideoPrompt(
             title = "Change this video?",
-            body = "$whatGoes $whatStays You'll pick a new video and Shuttl will analyze it.",
+            body = "$whatGoes $whatStays You'll pick a new video and Volleya will analyze it.",
         )
     }
 }
 
 /** Shown when the gesture lands while the pipeline is working on the entry. */
 const val MATCH_VIDEO_BUSY_MESSAGE =
-    "Shuttl is still working on this video. Wait for it to finish, then try again."
+    "Volleya is still working on this video. Wait for it to finish, then try again."
 
 /** Shown when the server refused to delete the video. */
 const val MATCH_VIDEO_REMOVE_FAILED_MESSAGE =

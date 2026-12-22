@@ -138,4 +138,59 @@ final class LocalVideoLogicTests: XCTestCase {
     func testAFreshVideoStartsAtCourtMarking() {
         XCTAssertEqual(analyseAction(for: entry(id: "e1")), .markCourt(entryId: "e1"))
     }
+
+    func testResolveRejectsPathsOutsideLocalVideosAndSymlinkEscapes() throws {
+        let scratchDocs = FileManager.default.temporaryDirectory
+            .appendingPathComponent("resolve-docs-\(UUID().uuidString)", isDirectory: true)
+        let storeDir = scratchDocs.appendingPathComponent(LocalVideoFiles.folderName, isDirectory: true)
+        let outsideFile = FileManager.default.temporaryDirectory
+            .appendingPathComponent("outside-secret-\(UUID().uuidString).mp4")
+        try FileManager.default.createDirectory(at: storeDir, withIntermediateDirectories: true)
+        try Data("secret".utf8).write(to: outsideFile)
+        defer {
+            try? FileManager.default.removeItem(at: scratchDocs)
+            try? FileManager.default.removeItem(at: outsideFile)
+        }
+
+        // Valid entry inside LocalVideos/ resolves cleanly.
+        let valid = LocalVideoFiles.resolve(relativePath: "LocalVideos/match.mp4", documents: scratchDocs)
+        XCTAssertTrue(valid.path.hasSuffix("/LocalVideos/match.mp4"))
+        XCTAssertNotEqual(valid.lastPathComponent, "_invalid_path_")
+
+        // Files directly under Documents/ (outside LocalVideos/), traversals,
+        // absolute paths, null bytes, and empty paths must all be rejected.
+        for bad in ["secret.txt", "OtherDir/video.mp4", "LocalVideos/../secret.txt", "/etc/passwd", "", "LocalVideos/a\0b.mp4", "LocalVideos"] {
+            let resolved = LocalVideoFiles.resolve(relativePath: bad, documents: scratchDocs)
+            XCTAssertEqual(resolved.lastPathComponent, "_invalid_path_", "expected rejection for \(bad)")
+        }
+
+        // Symlink inside LocalVideos/ pointing outside LocalVideos/ must be rejected.
+        let symlink = storeDir.appendingPathComponent("escape.mp4")
+        try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: outsideFile)
+        let resolvedSymlink = LocalVideoFiles.resolve(relativePath: "LocalVideos/escape.mp4", documents: scratchDocs)
+        XCTAssertEqual(resolvedSymlink.lastPathComponent, "_invalid_path_")
+    }
+
+    func testSweepTempVideosRemovesOnlyStaleImportAndPhotosCopies() throws {
+        let scratchTemp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sweep-tmp-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: scratchTemp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratchTemp) }
+
+        let staleImport = scratchTemp.appendingPathComponent("import-\(UUID().uuidString).mp4")
+        let stalePhotos = scratchTemp.appendingPathComponent("photos-\(UUID().uuidString).mp4")
+        let keepOtherMp4 = scratchTemp.appendingPathComponent("other-video.mp4")
+        let keepNonMp4 = scratchTemp.appendingPathComponent("import-log.txt")
+        for file in [staleImport, stalePhotos, keepOtherMp4, keepNonMp4] {
+            try Data([0x01]).write(to: file)
+        }
+
+        let removed = LocalVideoFiles.sweepTempVideos(in: scratchTemp)
+
+        XCTAssertEqual(removed, 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staleImport.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stalePhotos.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: keepOtherMp4.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: keepNonMp4.path))
+    }
 }

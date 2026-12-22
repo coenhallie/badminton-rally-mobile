@@ -336,15 +336,15 @@ class ScoringViewModelTest {
     }
 
     @Test
-    fun editing_the_score_saves_it_and_moves_the_tag_row_to_the_last_rally() = runTest(dispatcher) {
-        // As after a tap: a rally just added can be tagged straight away.
+    fun editing_the_score_saves_it_and_leaves_tags_on_moments() = runTest(dispatcher) {
         val (_, _, vm) = fixture()
         vm.score(Side.HOME)
         vm.editScore(home = 3, away = 2, nextServer = Side.AWAY)
         advanceUntilIdle()
         vm.state.value.match!!.currentGame shouldBe SideScore(home = 3, away = 2)
         vm.state.value.match!!.server shouldBe Side.AWAY
-        vm.state.value.pendingTagOrdinal shouldBe 4
+        vm.state.value.pendingTagOrdinal.shouldBeNull()
+        vm.state.value.target shouldBe BoardTarget.Moments
     }
 
     @Test

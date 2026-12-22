@@ -71,6 +71,12 @@ final class BackgroundWorkModel {
         loops = Task { [weak self] in await self?.observe() }
     }
 
+    /// Drops accumulated in-process cloud failure badges on sign-out so a
+    /// subsequent account never inherits the previous user's failure indicator.
+    func clearCloudFailures() {
+        cloudFailures.removeAll()
+    }
+
 
     /// What the indicator renders, or nil when nothing is running and nothing
     /// has failed.

@@ -11,16 +11,8 @@ import kotlin.test.Test
 /**
  * What the phone does with a pose stream the cloud sent it.
  *
- * The whole of the cloud path's computation, and deliberately almost nothing:
- * it runs the same player selection a device run runs and stops. It does NOT
- * detect rallies. rally_clips is the rally truth for a cloud video (design 3),
- * because three rally lists already exist for one video and a fourth, computed
- * on the phone from a different track, would disagree with the clips the coach
- * has already annotated.
- *
- * That invariant is structural: [CloudPoseOutcome] has no rally field, so
- * there is nothing for a caller to read and nothing for a later edit to start
- * filling in. These tests pin the parts a type cannot.
+ * Cloud replay may use shuttle measurements and the saved clip boundaries.
+ * It never replaces the clips the coach already annotated.
  */
 class CloudPoseTest {
 
@@ -70,11 +62,7 @@ class CloudPoseTest {
     }
 
     @Test
-    fun a_stream_that_happens_to_carry_a_shuttle_still_produces_only_poses() {
-        // The cloud writes no shuttle into this artifact, and the phone does
-        // not depend on that: even handed one, this path has nowhere to put
-        // it. A regression that started emitting shuttle data server-side
-        // must not quietly start producing rallies here.
+    fun a_shuttle_without_players_cannot_generate_a_court_replay() {
         val withShuttle = raw(
             frames = listOf(
                 RawFrame(
@@ -87,6 +75,7 @@ class CloudPoseTest {
 
         val outcome = poseOnlyAnalysis(withShuttle, marks)
 
+        outcome.replayData shouldBe null
         outcome.selections.size shouldBe 2
         outcome.selections.forEach { it.track.samples shouldBe emptyList() }
     }

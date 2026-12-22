@@ -22,12 +22,12 @@ final class TypographyAdoptionTests: XCTestCase {
         // height inside the 64pt disc has to say `.font(.system(size:))` - there
         // is no type-scale role for "an icon this tall", and putting one there
         // would make the glyph track the text scale it has nothing to do with.
-        "ShuttlEmptyState.swift",
+        "VolleyaEmptyState.swift",
         // Same exemption, same reason: the transport's chevrons, frame-step
         // arrows and play glyph are SF Symbols, which take their height from a
         // font's point size. There is no type-scale role for "an icon this
         // tall", and binding one would make the glyphs track the text scale.
-        "ShuttlTransportBar.swift",
+        "VolleyaTransportBar.swift",
         // Only one call site in this file is actually exempt: the main score
         // digit's size is computed from GeometryReader (`min(geo.size.height *
         // 0.40, geo.size.width * 0.75)`), a runtime value no static type-scale
@@ -36,7 +36,7 @@ final class TypographyAdoptionTests: XCTestCase {
         // converted - see final-review.md's F-typescale.
         "ScoringView.swift",
         // The metric card's tick is an SF Symbol inside a 22pt disc, same
-        // exemption as ShuttlEmptyState and the transport bar: SF Symbols take
+        // exemption as VolleyaEmptyState and the transport bar: SF Symbols take
         // their height from a font's point size, and binding the glyph to a
         // type-scale role would make a checkmark grow with the text scale while
         // the disc around it did not.
@@ -68,7 +68,7 @@ final class TypographyAdoptionTests: XCTestCase {
         }
         XCTAssertEqual(
             offenders.sorted(), [],
-            "these views still set a font directly instead of using .shuttlType(...): \(offenders.sorted())"
+            "these views still set a font directly instead of using .volleyaType(...): \(offenders.sorted())"
         )
     }
 }

@@ -14,19 +14,31 @@ struct RallyRowLabel: View {
     let meta: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .shuttlType(ShuttlType.titleMedium)
-                .foregroundStyle(Shuttl.text)
-            // Set as it reads, in the match list's detail style: in capitals
-            // the seconds read "15.6S". See the shared `rallyRowMeta`.
-            if let meta {
-                Text(meta)
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textSecondary)
+        HStack(spacing: DrawerList.gap) {
+            if Courtside.enabled {
+                CourtsideGlyph(symbol: "play.fill", tint: Courtside.accent)
+            }
+            VStack(alignment: .leading, spacing: VolleyaSpacing.textGap) {
+                Text(title)
+                    .volleyaType(VolleyaType.titleLarge)
+                    .foregroundStyle(Volleya.text)
+                // Set as it reads, in the match list's detail style: in capitals
+                // the seconds read "15.6S". See the shared `rallyRowMeta`.
+                if let meta {
+                    Text(meta)
+                        .volleyaType(VolleyaType.bodySmall)
+                        .foregroundStyle(Volleya.textSecondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if Courtside.enabled {
+                Image(systemName: "chevron.right").volleyaType(VolleyaType.labelMedium)
+                    .foregroundStyle(Volleya.textSecondary).accessibilityHidden(true)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, DrawerList.rowPaddingH)
+        .padding(.vertical, DrawerList.rowPaddingV)
+        .courtsidePanel(inset: 0, radius: VolleyaRadius.medium)
         .contentShape(Rectangle())
     }
 }
@@ -36,8 +48,8 @@ enum RallyRow {
     /// The page's gutter either side, and `MatchPageLayout.rowInset` above and
     /// below, the inset the cloud and device rally rows share.
     static let insets = EdgeInsets(
-        top: MatchPageLayout.rowInset, leading: ShuttlGutter.page,
-        bottom: MatchPageLayout.rowInset, trailing: ShuttlGutter.page
+        top: MatchPageLayout.rowInset, leading: VolleyaGutter.page,
+        bottom: MatchPageLayout.rowInset, trailing: VolleyaGutter.page
     )
 }
 
@@ -51,9 +63,12 @@ extension View {
     /// and read as an underline on it. Rules go between and under rows only,
     /// as Android's dividers do.
     func rallyListRow() -> some View {
-        listRowInsets(RallyRow.insets)
+        listRowInsets(Courtside.enabled
+            ? EdgeInsets(top: 4, leading: VolleyaGutter.page, bottom: 4, trailing: VolleyaGutter.page)
+            : RallyRow.insets)
             .fullBleedListSeparator()
-            .listRowSeparatorTint(Shuttl.border)
+            .listRowSeparator(Courtside.enabled ? .hidden : .automatic)
+            .listRowSeparatorTint(Volleya.border)
             .listSectionSeparator(.hidden, edges: .top)
             .listRowBackground(Color.clear)
     }
@@ -69,7 +84,7 @@ extension View {
     /// own width drew its rule halfway across.
     func fullBleedListSeparator() -> some View {
         frame(maxWidth: .infinity, alignment: .leading)
-            .alignmentGuide(.listRowSeparatorLeading) { _ in -ShuttlGutter.page }
-            .alignmentGuide(.listRowSeparatorTrailing) { $0.width + ShuttlGutter.page }
+            .alignmentGuide(.listRowSeparatorLeading) { _ in -VolleyaGutter.page }
+            .alignmentGuide(.listRowSeparatorTrailing) { $0.width + VolleyaGutter.page }
     }
 }

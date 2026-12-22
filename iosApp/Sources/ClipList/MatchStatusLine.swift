@@ -27,7 +27,7 @@ struct MatchStatusLine: View {
             }
             if !whereGlyphs.isEmpty && (afterChip || running || inlineText != nil) {
                 Rectangle()
-                    .fill(Shuttl.borderSecondary)
+                    .fill(Volleya.borderSecondary)
                     .frame(width: 1, height: 12)
                     .padding(.horizontal, 6)
             }
@@ -46,10 +46,9 @@ struct MatchStatusLine: View {
             }
             if let inlineText {
                 Text(inlineText)
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, afterChip || running ? 6 : 0)
             }
         }
@@ -111,13 +110,13 @@ struct WhereGlyph: View {
         image
             .resizable()
             .scaledToFit()
-            .foregroundStyle(Shuttl.textSecondary)
+            .foregroundStyle(Volleya.textSecondary)
             .frame(width: MatchGlyph.whereSize, height: MatchGlyph.whereSize)
     }
 }
 
 /// An analysis the match has, in its tinted chip. The glyph is its own token,
-/// not the accent: see `ShuttlPalette.analysisGlyph`.
+/// not the accent: see `VolleyaPalette.analysisGlyph`.
 struct AnalysisChip: View {
     let image: Image
 
@@ -126,9 +125,9 @@ struct AnalysisChip: View {
             .resizable()
             .scaledToFit()
             .fontWeight(.semibold)
-            .foregroundStyle(Shuttl.analysisGlyph)
+            .foregroundStyle(Volleya.analysisGlyph)
             .frame(width: MatchGlyph.chipGlyphSize, height: MatchGlyph.chipGlyphSize)
             .frame(width: MatchGlyph.chipSize, height: MatchGlyph.chipSize)
-            .background(Shuttl.analysisChip, in: RoundedRectangle(cornerRadius: 6))
+            .background(Volleya.analysisChip, in: RoundedRectangle(cornerRadius: 6))
     }
 }

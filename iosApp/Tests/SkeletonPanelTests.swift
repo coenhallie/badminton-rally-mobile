@@ -167,7 +167,7 @@ final class SkeletonPanelTests: XCTestCase {
         model.setRacketArm(.right)
         XCTAssertNotEqual(model.selected, .elbowLeft)
         XCTAssertTrue(
-            MetricsFormatKt.visibleKinds(hasCourt: false, racketArm: .right).contains(model.selected)
+            MetricsFormatKt.visibleKinds(hasCourt: false, racketArm: .right, side: .near).contains(model.selected)
         )
 
         // Putting the arm back brings the tile back selected: the choice was
@@ -196,7 +196,7 @@ final class SkeletonPanelTests: XCTestCase {
         XCTAssertEqual(model.profileArm, .left)
         XCTAssertEqual(model.shownArm, .left)
         XCTAssertTrue(
-            MetricsFormatKt.visibleKinds(hasCourt: false, racketArm: .left).contains(model.selected)
+            MetricsFormatKt.visibleKinds(hasCourt: false, racketArm: .left, side: .near).contains(model.selected)
         )
         XCTAssertNotEqual(model.selected, .elbowRight)
 
@@ -207,6 +207,70 @@ final class SkeletonPanelTests: XCTestCase {
         model.sideNames = nil
         XCTAssertEqual(model.shownArm, .right)
         XCTAssertEqual(model.selected, .elbowRight)
+    }
+
+    @MainActor
+    func testMissingFarPoseCannotShowNearPlayersMeasurements() async throws {
+        try SkeletonStore().save(
+            entryId: entry, poses: poses(2), fps: 30,
+            videoWidth: 640, videoHeight: 360, marks: nil
+        )
+        let model = SkeletonPanelModel(entryId: entry, runner: LocalAnalysisRunner(), racketArmPrefs: prefs())
+        await model.loadSkeleton(videoRelativePath: nil)
+        model.sideNames = CourtSideNames(near: "Sam", far: "Sam", nearArm: nil, farArm: nil,
+                                         nearPlayerId: "a", farPlayerId: "b")
+        model.follow(playerId: "b")
+        XCTAssertEqual(model.shownSide, .far)
+        XCTAssertTrue(model.shownPoses.isEmpty)
+        XCTAssertTrue(model.shownCachedPoses.isEmpty)
+        XCTAssertTrue(model.shownSeries.isEmpty)
+        XCTAssertNil(model.pose)
+        model.follow(playerId: "a")
+        XCTAssertFalse(model.missingPlayerPose)
+        XCTAssertEqual(model.shownPoses.count, 2)
+        model.follow(playerId: "missing")
+        XCTAssertTrue(model.missingPlayerPose)
+        XCTAssertTrue(model.shownPoses.isEmpty)
+        XCTAssertNil(model.pose)
+        model.follow(playerId: "a")
+        XCTAssertEqual(model.shownSide, .near)
+        XCTAssertEqual(model.shownPoses.count, 2)
+    }
+
+    @MainActor
+    func testUnlinkedOpponentFollowsTheRecordedEndChangeInBothDirections() async throws {
+        try SkeletonStore().save(
+            entryId: entry, poses: poses(2), fps: 30,
+            videoWidth: 640, videoHeight: 360, marks: nil
+        )
+        let model = SkeletonPanelModel(entryId: entry, runner: LocalAnalysisRunner(), racketArmPrefs: prefs())
+        await model.loadSkeleton(videoRelativePath: nil)
+        let windows = [
+            RallyWindow(index: 1, startSeconds: 0, endSeconds: 2),
+            RallyWindow(index: 2, startSeconds: 3, endSeconds: 5)
+        ]
+        let track = PlayerTrack(samples: (0...125).map {
+            PlayerSample(frame: Int32($0), courtPosition: Point(x: 3.05, y: 9.0))
+        }, framesWithPose: 126, rejections: [:])
+        model.study = CourtAnalysis(near: track, far: track, fps: 25, replay: nil,
+                                    storedWindows: windows, cloud: false, changes: "3000")
+        model.follow(playerId: nil, startingEnd: .far)
+        XCTAssertEqual(model.shownSide, .far)
+        XCTAssertTrue(model.missingPlayerPose)
+        model.setPosition(PlaybackPosition(positionMs: 3000, durationMs: 5000))
+        XCTAssertEqual(model.shownSide, .near)
+        XCTAssertEqual(model.translateEnd(.near), .far)
+        XCTAssertFalse(model.missingPlayerPose)
+        model.setPosition(PlaybackPosition(positionMs: 2000, durationMs: 5000))
+        XCTAssertEqual(model.shownSide, .far)
+        XCTAssertTrue(model.shownPoses.isEmpty)
+    }
+
+    func testCombinedReplayLeavesTheTimelineAndPlayButtonAboveTheBottomEdge() {
+        let compact = CGSize(width: 375, height: 303)
+        let regular = CGSize(width: 402, height: 318)
+        XCTAssertEqual(ReplayDisplay.courtHeight(viewport: 525, player: compact), 202, accuracy: 0.1)
+        XCTAssertEqual(ReplayDisplay.courtHeight(viewport: 675, player: regular), 283.2, accuracy: 0.1)
     }
 
     // MARK: - The camera
@@ -233,7 +297,8 @@ final class SkeletonPanelTests: XCTestCase {
         let expected = PoseMetricsKt.poseMetrics(
             keypoints: still.keypoints, confidence: still.confidence,
             homography: loaded.homography,
-            minConfidence: NearPlayerSelector.companion.MIN_KEYPOINT_CONFIDENCE
+            minConfidence: NearPlayerSelector.companion.MIN_KEYPOINT_CONFIDENCE,
+            side: .near
         )
         let stance = try XCTUnwrap(expected.stanceM?.doubleValue)
         let behind = try XCTUnwrap(expected.behindServiceLineM?.doubleValue)
@@ -252,7 +317,8 @@ final class SkeletonPanelTests: XCTestCase {
         let unmapped = PoseMetricsKt.poseMetrics(
             keypoints: panned.keypoints, confidence: panned.confidence,
             homography: loaded.homography,
-            minConfidence: NearPlayerSelector.companion.MIN_KEYPOINT_CONFIDENCE
+            minConfidence: NearPlayerSelector.companion.MIN_KEYPOINT_CONFIDENCE,
+            side: .near
         )
         XCTAssertGreaterThan(abs(try XCTUnwrap(unmapped.behindServiceLineM?.doubleValue) - behind), 0.05)
     }
@@ -320,6 +386,41 @@ final class SkeletonPanelTests: XCTestCase {
     }
 
     // MARK: - Fixtures
+
+    @MainActor
+    func testLoadSkeletonReloadsWhenTrackSourceChangesForSameVideoPath() async throws {
+        let store = SkeletonStore()
+        try store.save(
+            entryId: entry, poses: poses(2), fps: 30,
+            videoWidth: 1920, videoHeight: 1080, marks: nil
+        )
+        let model = SkeletonPanelModel(
+            entryId: entry, runner: LocalAnalysisRunner(), racketArmPrefs: prefs()
+        )
+        await model.loadSkeleton(videoRelativePath: nil, source: .local)
+        XCTAssertEqual(model.drawableSides, [.near])
+        XCTAssertEqual(model.shownPoses.count, 2)
+
+        // A cloud skeleton arrives later for the same videoRelativePath (nil)
+        // with both players and more frames; switching source to .cloud must
+        // reload rather than returning early on a matching LoadKey.
+        let emptyTrack = PlayerTrack(samples: [], framesWithPose: 0, rejections: [:])
+        try store.saveAll(
+            entryId: entry,
+            source: .cloud,
+            selections: [
+                PlayerSelection(side: .near, track: emptyTrack, poses: poses(4)),
+                PlayerSelection(side: .far, track: emptyTrack, poses: poses(3)),
+            ],
+            fps: 30,
+            videoWidth: 1920,
+            videoHeight: 1080,
+            marks: nil
+        )
+        await model.loadSkeleton(videoRelativePath: nil, source: .cloud)
+        XCTAssertEqual(model.drawableSides, [.near, .far])
+        XCTAssertEqual(model.shownPoses.count, 4)
+    }
 
     private func prefs() -> RacketArmPreferenceRepository {
         IosTestDoublesKt.testRacketArmPreferences()

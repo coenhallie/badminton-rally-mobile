@@ -17,7 +17,7 @@ typealias AddPlayer = (String, RacketArm?) async -> PlayerCreation
 /// players list carries the new player, the one just made is what the box
 /// shows, so it never flashes "Choose a player".
 ///
-/// Drawn as `ShuttlMenuField`, `ShuttlTextField`'s box, so a picker and a typed
+/// Drawn as `VolleyaMenuField`, `VolleyaTextField`'s box, so a picker and a typed
 /// name beside it read as one form. A native `Menu`, whose pop-up-button
 /// semantics VoiceOver announces (Ruling 21); `accessibilityName` says which
 /// end or side it is for, and its value is what is chosen. A disabled picker
@@ -78,14 +78,14 @@ struct PlayerPicker: View {
             }
             Button(copy.PICKER_ADD_PLAYER) { adding = true }
         } label: {
-            ShuttlMenuField(text: shown, dimmed: selected == nil && !someoneElse) { line in
+            VolleyaMenuField(text: shown, dimmed: selected == nil && !someoneElse) { line in
                 if let selected {
                     // The field's line at most, so the box keeps its height.
                     PlayerAvatar(name: selected.name, size: min(Self.avatarSize, line))
                 }
             }
         }
-        // The whole control, box and stroke too, as a disabled ShuttlTextField
+        // The whole control, box and stroke too, as a disabled VolleyaTextField
         // dims: the two sit side by side.
         .opacity(isEnabled ? 1 : 0.6)
         .accessibilityLabel(accessibilityName)

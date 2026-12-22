@@ -57,14 +57,12 @@ import kotlin.math.hypot
  * run with `-e runHandheld true`, then skipped again unless the three corpus
  * files are on the device. The files alone cannot be the gate. They survive
  * reinstalls, so every later instrumented run on that device would pay twenty
- * minutes for this, and on an emulator launched the usual way it would never
- * finish (below).
+ * minutes for this.
  *
- * Takes about twenty minutes on the emulator, which needs two things a phone
- * does not. Its hardware HEVC decoder (`c2.goldfish.hevc.decoder`) accepts
- * this recording's samples and never returns a frame, so the pass waits
- * forever: launch it with `-feature -HardwareDecoder` for the software
- * decoder. And the three models at work need more than a 2 GB AVD has, so
+ * The emulator's hardware HEVC decoder can stall before the first frame.
+ * [VideoFrameSource] then tries a compatible software decoder once. Starting
+ * with `-feature -HardwareDecoder` can avoid that timeout. To keep the
+ * emulator from swapping heavily during simultaneous inference,
  * give it `-memory 6144`. Note that a launch without `-no-snapshot-load`
  * restores the AVD's quickboot snapshot, and with it that snapshot's app data.
  *
@@ -75,9 +73,9 @@ import kotlin.math.hypot
  *
  *   emulator -avd Pixel_9a -dns-server 8.8.8.8,1.1.1.1 -no-snapshot-save \
  *     -feature -HardwareDecoder -memory 6144
- *   adb push ~/shuttl-corpus/IMG_5892/source.mov /data/local/tmp/IMG_5892.mov
- *   adb push ~/shuttl-corpus/IMG_5892/marks_ideal.json /data/local/tmp/IMG_5892.marks_ideal.json
- *   adb push ~/shuttl-corpus/IMG_5892/reference_tracks.json /data/local/tmp/IMG_5892.reference_tracks.json
+ *   adb push ~/volleya-corpus/IMG_5892/source.mov /data/local/tmp/IMG_5892.mov
+ *   adb push ~/volleya-corpus/IMG_5892/marks_ideal.json /data/local/tmp/IMG_5892.marks_ideal.json
+ *   adb push ~/volleya-corpus/IMG_5892/reference_tracks.json /data/local/tmp/IMG_5892.reference_tracks.json
  *   adb shell am instrument -w -e runHandheld true \
  *     -e class com.badmintontracker.android.localanalysis.CameraFollowedRunTest \
  *     com.badmintontracker.android.test/androidx.test.runner.AndroidJUnitRunner

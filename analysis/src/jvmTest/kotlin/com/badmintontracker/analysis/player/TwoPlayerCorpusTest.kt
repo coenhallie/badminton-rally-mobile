@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -37,7 +38,7 @@ import kotlin.test.Test
  */
 class TwoPlayerCorpusTest {
 
-    private val root = File(System.getProperty("user.home"), "shuttl-corpus")
+    private val root = File(System.getProperty("user.home"), "volleya-corpus")
     private val posesName = System.getenv("TWO_PLAYER_POSES") ?: "poses.raw"
     private val maxFrame = System.getenv("TWO_PLAYER_MAX_FRAME")?.toInt()
 
@@ -69,14 +70,19 @@ class TwoPlayerCorpusTest {
                 skip("$id: needs ${poses.path} and ${File(dir, "players_reference.json").path}")
                 continue
             }
+            val frames = maxFrame?.coerceAtMost(reference.frames) ?: reference.frames
             val raw = read(poses)
+            if (gated) check(raw.frames.size == frames) { "$id: incomplete recording (${raw.frames.size} of $frames)" }
+            val play = playOffsets(dir, frames)
             val selections = selectPlayers(raw, readCorpusMarks(dir))
+            println("${id.take(8)} frames=$frames play=${play?.size ?: "unavailable"}")
             val lost = cameraLostFrames(raw)
             val lostWithPose = raw.frames.count { it.frame in lost && it.persons.isNotEmpty() }
             for (selection in selections) {
                 val score = scoreSide(
                     selection.track.samples, selection.track.framesWithPose,
-                    reference.getValue(selection.side), lost, lostWithPose,
+                    reference.sides.getValue(selection.side), frames, lost, lostWithPose,
+                    firstFrame = raw.frames.first().frame, playOffsets = play,
                 )
                 println(row(id, selection.side.name, score, lost.size))
                 if (gated) gate(id, selection.side, score)
@@ -91,7 +97,8 @@ class TwoPlayerCorpusTest {
                 val deviceLostWithPose = deviceRaw.frames.count { it.frame in deviceLost && it.persons.isNotEmpty() }
                 val score = scoreSide(
                     near.track.samples, near.track.framesWithPose,
-                    reference.getValue(CourtSide.NEAR), deviceLost, deviceLostWithPose,
+                    reference.sides.getValue(CourtSide.NEAR), frames, deviceLost, deviceLostWithPose,
+                    firstFrame = deviceRaw.frames.first().frame, playOffsets = play,
                 )
                 println(row(id, "NEAR-dev", score, deviceLost.size))
             }
@@ -105,6 +112,9 @@ class TwoPlayerCorpusTest {
             if (!ok) misses.add("$id $side: $what")
         }
         val base = BASELINE[id to side] ?: return
+        // Same one-percentage-point allowance as the near-side coverage gate,
+        // anchored to the audited complete recordings, independent of camera loss.
+        need(s.fullCoverage >= base.full - .01, "recording coverage ${s.fullCoverage} below ${base.full} - .01")
         need(s.wrong <= base.wrong, "wrong person ${s.wrong} > baseline ${base.wrong}")
         when {
             id == ASASA && side == CourtSide.FAR -> {
@@ -125,11 +135,30 @@ class TwoPlayerCorpusTest {
         return raw.frames.filter { f -> camera.at(f.timestamp)?.let { invert3x3(it) } == null }.map { it.frame }.toSet()
     }
 
-    private fun references(dir: File): Map<CourtSide, SideReference>? {
+    /** Cloud results store unpadded, one-based frame bounds. These are a
+     * fixed detector mask, independent of the candidate player track. */
+    private fun playOffsets(dir: File, frames: Int): Set<Int>? {
+        val file = File(dir, "results.json")
+        if (!file.isFile) return null
+        val rallies = Json.parseToJsonElement(file.readText()).jsonObject["rallies"]?.jsonArray ?: return null
+        return buildSet {
+            for (event in rallies) {
+                val first = event.jsonObject.getValue("start_frame").jsonPrimitive.int - 1
+                val last = event.jsonObject.getValue("end_frame").jsonPrimitive.int - 1
+                addAll(maxOf(0, first)..minOf(frames - 1, last))
+            }
+        }
+    }
+
+    private data class RecordingReference(val frames: Int, val sides: Map<CourtSide, SideReference>)
+
+    private fun references(dir: File): RecordingReference? {
         val file = File(dir, "players_reference.json")
         if (!file.isFile) return null
-        val sides = Json.parseToJsonElement(file.readText()).jsonObject.getValue("sides").jsonObject
-        return CourtSide.entries.associateWith { side -> sideReference(sides.getValue(side.name).jsonObject) }
+        val ref = Json.parseToJsonElement(file.readText()).jsonObject
+        val sides = ref.getValue("sides").jsonObject
+        return RecordingReference(ref.getValue("frames").jsonPrimitive.int,
+            CourtSide.entries.associateWith { side -> sideReference(sides.getValue(side.name).jsonObject) })
     }
 
     private fun sideReference(side: JsonObject): SideReference = SideReference(
@@ -146,13 +175,15 @@ class TwoPlayerCorpusTest {
         println(text)
     }
 
-    private fun row(id: String, side: String, s: SideScore, lost: Int): String =
-        "%-9s %-8s %7d %10.7f %6d %6d %7d %6d %8s %8s %6d".format(
-            id.take(8), side, s.samples, s.coverage, s.right, s.wrong, s.unknown, s.falsePositives,
-            s.medianM?.let { "%.1f".format(it * 100) } ?: "-", s.p95M?.let { "%.1f".format(it * 100) } ?: "-", lost,
-        )
+    private fun row(id: String, side: String, s: SideScore, lost: Int): String {
+        fun number(x: Double?, scale: Double = 1.0) = x?.let { "%.4f".format(it * scale) } ?: "-"
+        return listOf(id.take(8), side, s.samples, number(s.coverage), number(s.cameraCoverage),
+            number(s.fullCoverage), number(s.playCoverage), s.right, s.wrong, s.unknown, s.missed, s.falsePositives,
+            number(s.medianM, 100.0), number(s.p95M, 100.0), number(s.allMedianM, 100.0), number(s.allP95M, 100.0),
+            lost).joinToString("  ")
+    }
 
-    private data class Baseline(val coverage: Double, val right: Int, val wrong: Int)
+    private data class Baseline(val coverage: Double, val right: Int, val wrong: Int, val full: Double)
 
     companion object {
         const val ASASA = "d71b0798-c4ec-4038-bd3f-6967429c36f8"
@@ -163,12 +194,12 @@ class TwoPlayerCorpusTest {
          * its own "above baseline" gate by rounding.
          */
         private val BASELINE = mapOf(
-            (ASASA to CourtSide.NEAR) to Baseline(1.000, 601, 0),
-            (ASASA to CourtSide.FAR) to Baseline(0.000, 0, 0),
-            ("743d7fb1-ad6e-44d2-bd35-f9a6c0892a87" to CourtSide.NEAR) to Baseline(0.9607603, 3067, 0),
-            ("743d7fb1-ad6e-44d2-bd35-f9a6c0892a87" to CourtSide.FAR) to Baseline(0.8034949, 2488, 0),
-            ("IMG_5892" to CourtSide.NEAR) to Baseline(0.9734068, 2046, 0),
-            ("IMG_5892" to CourtSide.FAR) to Baseline(0.8505273, 1597, 0),
+            (ASASA to CourtSide.NEAR) to Baseline(1.000, 601, 0, 602.0 / 603),
+            (ASASA to CourtSide.FAR) to Baseline(0.000, 0, 0, 491.0 / 603),
+            ("743d7fb1-ad6e-44d2-bd35-f9a6c0892a87" to CourtSide.NEAR) to Baseline(0.9607603, 3067, 0, 3125.0 / 5972),
+            ("743d7fb1-ad6e-44d2-bd35-f9a6c0892a87" to CourtSide.FAR) to Baseline(0.8034949, 2488, 0, 3131.0 / 5972),
+            ("IMG_5892" to CourtSide.NEAR) to Baseline(0.9734068, 2046, 0, 2119.0 / 2182),
+            ("IMG_5892" to CourtSide.FAR) to Baseline(0.8505273, 1597, 0, 2018.0 / 2182),
         )
 
         val CORPUS_IDS = listOf(
@@ -176,6 +207,7 @@ class TwoPlayerCorpusTest {
             "743d7fb1-ad6e-44d2-bd35-f9a6c0892a87",
             "IMG_5892",
         )
-        const val HEADER = "video     side     samples      cover  right  wrong unknown falsep median_cm  p95_cm  lost"
+        const val HEADER = "video side samples valid_pose camera_valid recording in_play right wrong no_ref missed " +
+            "falsep right_median_cm right_p95_cm all_median_cm all_p95_cm lost"
     }
 }

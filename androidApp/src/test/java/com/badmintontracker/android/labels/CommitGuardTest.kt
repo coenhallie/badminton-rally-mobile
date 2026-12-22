@@ -27,7 +27,7 @@ class CommitGuardTest {
 
     @Test
     fun done_then_the_follow_up_blur_with_the_same_text_fires_only_once() {
-        // ShuttlOutlinedTextField's onDone never clears focus, so the blur
+        // VolleyaOutlinedTextField's onDone never clears focus, so the blur
         // that follows Done reaches commit() a second time with the same
         // text. The first call must dispatch, the second must not.
         val guard = CommitGuard()

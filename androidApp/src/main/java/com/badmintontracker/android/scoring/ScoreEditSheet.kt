@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -62,12 +64,13 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlButtonVariant
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTheme
-import com.badmintontracker.android.ui.theme.ShuttlTypeExtras
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaButtonVariant
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaTheme
+import com.badmintontracker.android.ui.theme.VolleyaTypeExtras
 import com.badmintontracker.shared.players.Player
 import com.badmintontracker.shared.scoring.MAX_EDIT_SCORE
 import com.badmintontracker.shared.scoring.MatchState
@@ -111,6 +114,7 @@ internal fun ScoreEditSheet(
         if (home == null || away == null) null else log.planScoreEdit(home, away, requestedServer, players)
     }
     val left = if (match.endsSwapCount % 2 == 0) Side.HOME else Side.AWAY
+    val largeFont = LocalDensity.current.fontScale >= 1.3f
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -120,12 +124,13 @@ internal fun ScoreEditSheet(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .courtsideContentWidth()
+                // Keeps the summary and Save above the number pad and nav bar.
+                .imePadding()
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
-                // Keeps the summary and Save above the number pad, as MatchDetailsSheet does.
-                .imePadding(),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
@@ -175,23 +180,43 @@ internal fun ScoreEditSheet(
                 // Two lines held whatever it says, so the buttons below stay put
                 // while the numbers change under the coach's thumb.
                 minLines = 2,
-                maxLines = 2,
+                maxLines = if (largeFont) 4 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ShuttlButton(
-                    text = "Cancel",
-                    onClick = onDismiss,
-                    variant = ShuttlButtonVariant.Secondary,
-                    modifier = Modifier.weight(1f),
-                )
-                ShuttlButton(
-                    text = "Save",
-                    onClick = { if (plan != null) onSave(plan.home, plan.away, plan.server) },
-                    enabled = plan?.canSave == true,
-                    modifier = Modifier.weight(1f),
-                )
+            if (largeFont) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    VolleyaButton(
+                        text = "Cancel",
+                        onClick = onDismiss,
+                        variant = VolleyaButtonVariant.Secondary,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    VolleyaButton(
+                        text = "Save",
+                        onClick = { if (plan != null) onSave(plan.home, plan.away, plan.server) },
+                        enabled = plan?.canSave == true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    VolleyaButton(
+                        text = "Cancel",
+                        onClick = onDismiss,
+                        variant = VolleyaButtonVariant.Secondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    VolleyaButton(
+                        text = "Save",
+                        onClick = { if (plan != null) onSave(plan.home, plan.away, plan.server) },
+                        enabled = plan?.canSave == true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -213,7 +238,7 @@ private fun ScoreTile(
     onPlus: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val colour = if (side == Side.HOME) ShuttlTheme.extended.sideHome else ShuttlTheme.extended.sideAway
+    val colour = if (side == Side.HOME) VolleyaTheme.extended.sideHome else VolleyaTheme.extended.sideAway
     val focus = LocalFocusManager.current
     // The selection is held here rather than rebuilt from [text] each time, so a
     // tap into the field can select the whole number for typing straight over.
@@ -222,7 +247,7 @@ private fun ScoreTile(
         if (field.text != text) field = TextFieldValue(text, selection = TextRange(text.length))
     }
 
-    Surface(modifier = modifier, shape = RoundedCornerShape(ShuttlRadius.medium), color = colour) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(VolleyaRadius.medium), color = colour) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -265,7 +290,7 @@ private fun ScoreTile(
                         .semantics { contentDescription = "$name score" },
                     // The type scale's display role, bold like the board's numerals.
                     // iOS draws the same role, so the two sheets match.
-                    textStyle = ShuttlTypeExtras.display.copy(
+                    textStyle = VolleyaTypeExtras.display.copy(
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
@@ -280,7 +305,7 @@ private fun ScoreTile(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(ShuttlRadius.small))
+                                .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(VolleyaRadius.small))
                                 .padding(vertical = 4.dp),
                             contentAlignment = Alignment.Center,
                         ) { inner() }
@@ -292,8 +317,8 @@ private fun ScoreTile(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                StepButton(ShuttlIcons.Minus, "Take a point from $name", onMinus)
-                StepButton(ShuttlIcons.Plus, "Add a point for $name", onPlus)
+                StepButton(VolleyaIcons.Minus, "Take a point from $name", onMinus)
+                StepButton(VolleyaIcons.Plus, "Add a point for $name", onPlus)
             }
         }
     }
@@ -328,7 +353,7 @@ private fun ServeToggle(mark: ServeMark, onServe: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            shape = RoundedCornerShape(ShuttlRadius.extraSmall),
+            shape = RoundedCornerShape(VolleyaRadius.extraSmall),
             color = if (serving) Color.White else Color.Transparent,
             border = if (serving) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
         ) {

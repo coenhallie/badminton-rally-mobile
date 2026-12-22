@@ -27,6 +27,9 @@ struct HomeView: View {
     /// Everything pushed over Players, bottom first. Every move is a single
     /// reassignment: see `HomePath`.
     @State private var path: [HomeRoute] = []
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var rosterLaunch = 0
+    #endif
     /// Any sheet or dialog MatchesList (on All matches) has open.
     @State private var listOverlayOpen = false
     /// The add-player sheet on Players.
@@ -120,6 +123,20 @@ struct HomeView: View {
         // Split into stages rather than one chain, as MatchesList is: one
         // chain this long is past what the type checker settles in time.
         announcements(presentations(stack))
+            #if DEBUG && targetEnvironment(simulator)
+            .onOpenURL { url in
+                // The local Preview icon sends this fixed destination, never credentials
+                // or player identifiers. Leave a recording or an editor in progress.
+                guard Courtside.enabled, url.absoluteString == "volleya-courtside://players",
+                      !sheetOverList, !resultDialogShown else { return }
+                switch path.last {
+                case nil, .player, .allMatches, .settings, .match, .linkedProfile:
+                    path.removeAll()
+                    rosterLaunch += 1
+                default: break
+                }
+            }
+            #endif
     }
 
     private var stack: some View {
@@ -136,6 +153,9 @@ struct HomeView: View {
                 onOverlayChange: { playersOverlayOpen = $0 },
                 toast: toastBinding
             )
+            #if DEBUG && targetEnvironment(simulator)
+            .id(rosterLaunch)
+            #endif
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: HomeRoute.self, destination: destination)
         }
@@ -316,6 +336,10 @@ struct HomeView: View {
                 onFailed: {
                     isImportingVideo = false
                     intake.error = "Couldn't import the video. Please try again."
+                },
+                onOversize: { message in
+                    isImportingVideo = false
+                    intake.error = message
                 },
                 onBeginImport: { isImportingVideo = true }
             )

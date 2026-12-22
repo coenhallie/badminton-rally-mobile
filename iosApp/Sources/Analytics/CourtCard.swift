@@ -22,14 +22,14 @@ struct CourtCard<Content: View>: View {
             // The cap goes outside the fill: a fill applied first would take the
             // whole gutter and leave the cap nothing to cap.
             .frame(maxWidth: CourtLayout.maxWidth)
-            .background(Shuttl.bgSecondary)
-            .clipShape(RoundedRectangle(cornerRadius: ShuttlRadius.medium))
+            .background(Courtside.enabled ? Color(rgb: 0x1E1A39) : Volleya.bgSecondary)
+            .clipShape(RoundedRectangle(cornerRadius: VolleyaRadius.medium))
             .overlay(
-                RoundedRectangle(cornerRadius: ShuttlRadius.medium)
-                    .stroke(Shuttl.border, lineWidth: 1)
+                RoundedRectangle(cornerRadius: VolleyaRadius.medium)
+                    .stroke(Volleya.border, lineWidth: 1)
             )
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, ShuttlGutter.page)
+            .padding(.horizontal, VolleyaGutter.page)
     }
 }
 

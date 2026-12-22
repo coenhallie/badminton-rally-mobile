@@ -1253,7 +1253,7 @@ git commit -m "feat(ios): name the most-labelled rally the way its row does"
 - Modify: `iosApp/Sources/ClipList/MatchClipsView.swift`
 
 **Interfaces:**
-- Consumes: `MatchLabelSummary`, `LabelCount`, `MatchLabelSummaryKt.buildMatchLabelSummary(clips:annotations:)`, `MatchLabelSummaryKt.stripLabelName(name:)` (Task 1); `SwiftInteropKt.listForClipsOrNull(_:clipIds:)` (Task 2); `topRallyName` (Task 5); the existing `LabelBadge` and `Shuttl` tokens.
+- Consumes: `MatchLabelSummary`, `LabelCount`, `MatchLabelSummaryKt.buildMatchLabelSummary(clips:annotations:)`, `MatchLabelSummaryKt.stripLabelName(name:)` (Task 1); `SwiftInteropKt.listForClipsOrNull(_:clipIds:)` (Task 2); `topRallyName` (Task 5); the existing `LabelBadge` and `Volleya` tokens.
 - Produces: `MatchLabelStripView(summary:)` and `MatchSummarySheet(summary:topRallyName:onTopRally:)`.
 
 - [ ] **Step 1: Write the views**
@@ -1284,12 +1284,12 @@ struct MatchLabelStripView: View {
             if overflow > 0 {
                 Text("+\(overflow)")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .foregroundStyle(Volleya.textSecondary)
             }
             Spacer()
             Image(systemName: "chevron.right")
                 .font(.footnote)
-                .foregroundStyle(Shuttl.textSecondary)
+                .foregroundStyle(Volleya.textSecondary)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
@@ -1308,7 +1308,7 @@ private struct LabelCountChip: View {
             )
             Text("\(label.count)")
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
-                .foregroundStyle(Shuttl.textSecondary)
+                .foregroundStyle(Volleya.textSecondary)
         }
     }
 }
@@ -1335,11 +1335,11 @@ struct MatchSummarySheet: View {
                         HStack {
                             Text("Most labelled · \(name) · \(labelCount(top.labelCount))")
                                 .font(.subheadline)
-                                .foregroundStyle(Shuttl.text)
+                                .foregroundStyle(Volleya.text)
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.footnote)
-                                .foregroundStyle(Shuttl.textSecondary)
+                                .foregroundStyle(Volleya.textSecondary)
                         }
                     }
                 }
@@ -1356,7 +1356,7 @@ private struct LabelShareRow: View {
 
     private var swatch: LabelColor? { LabelColor.companion.from(key: label.colorKey) }
     private var barColor: Color {
-        swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Shuttl.accent
+        swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Volleya.accent
     }
 
     var body: some View {
@@ -1366,11 +1366,11 @@ private struct LabelShareRow: View {
                 Spacer()
                 Text("\(label.count)   \(label.sharePercent)%")
                     .font(.system(size: 12, weight: .medium).monospacedDigit())
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .foregroundStyle(Volleya.textSecondary)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Shuttl.bgTertiary)
+                    Capsule().fill(Volleya.bgTertiary)
                     // A label rounding to 0% still gets a visible sliver: the
                     // percentage stays honest, the bar stays present.
                     Capsule().fill(barColor)

@@ -6,7 +6,7 @@
 
 **Architecture:** Three clean layers with zero backend, database, or ML pipeline changes. `:analysis` computes a player-relative `MovementProfile` from already-stored court-plane ankle tracks and rally windows. `:shared` evaluates quality gates and 7 deterministic singles rules against a curated catalog of 13 original exercises, plus exposes `AnalyticsPanel.Drills` and all copy. Android (`ExercisesPanel.kt`) and iOS (`ExercisesPanel.swift`) run the evaluation off the main thread and render identical summary tiles, expandable cards, empty/insufficient states, and `SideToggle` switching.
 
-**Tech Stack:** Kotlin Multiplatform (`:analysis`, `:shared`, kotest assertions), Jetpack Compose (Foundation **1.7.6**, Material 3, `ShuttlTheme`, `ShuttlStatTile`, `ShuttlPillTabs`), SwiftUI (`Shuttl`, `ShuttlType`, `ShuttlStatTile`, `SideToggle`, SKIE 0.10.13), XcodeGen, XCTest.
+**Tech Stack:** Kotlin Multiplatform (`:analysis`, `:shared`, kotest assertions), Jetpack Compose (Foundation **1.7.6**, Material 3, `VolleyaTheme`, `VolleyaStatTile`, `VolleyaPillTabs`), SwiftUI (`Volleya`, `VolleyaType`, `VolleyaStatTile`, `SideToggle`, SKIE 0.10.13), XcodeGen, XCTest.
 
 **Spec:** `docs/plans/2026-11-22-exercise-suggestions-design.md`
 
@@ -18,7 +18,7 @@
 - Every rule, threshold, exercise description, formatted measurement, and user-facing sentence lives in `:analysis` or `:shared` (`shared/exercises/`). Android and iOS only render and dispatch.
 - Swift sees no Kotlin default arguments: every `:analysis` / `:shared` entry point Swift calls must either be invoked with all parameters explicit or expose a no-default overload.
 - Compose: nothing from Foundation 1.8+. Run `:androidApp:assembleRelease` and `tools/check-container-colors.sh` on Android UI tasks.
-- iOS: no `.font(` anywhere outside `Theme/` and the `TypographyAdoptionTests` allowlist (including comments). Always use `.shuttlType(...)`. After adding any new Swift file, run `cd iosApp && xcodegen generate` and verify its `.o` exists in `iosApp/build/DerivedData`.
+- iOS: no `.font(` anywhere outside `Theme/` and the `TypographyAdoptionTests` allowlist (including comments). Always use `.volleyaType(...)`. After adding any new Swift file, run `cd iosApp && xcodegen generate` and verify its `.o` exists in `iosApp/build/DerivedData`.
 - Commits: no `Co-Authored-By` trailer.
 - Build environment on this Mac:
   - Always set `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`.
@@ -409,7 +409,7 @@ Create `shared/src/commonMain/kotlin/com/badmintontracker/shared/exercises/Exerc
 - Use `metres()` from `com.badmintontracker.shared.local.metres` for distance strings and a small private `oneDecimal(value: Double): String` (rounding `(abs(value) * 10).roundToLong()`, avoiding platform `String.format` in `commonMain`, matching `MetricsFormat.kt:31-60`).
 - Build `MovementSummary` whenever `profile.countedRallies > 0`:
   - `frontPercent = (profile.frontShare * 100).roundToInt()`, `rearPercent = (profile.rearShare * 100).roundToInt()`, `midPercent = (100 - frontPercent - rearPercent).coerceAtLeast(0)` (ensures displayed front/mid/rear always sums to 100% with no 99%/101% rounding mismatch!).
-  - `peakSpeedText = profile.medianPeakSpeedMps?.let { oneDecimal(it) }` (plain number like `"4.6"`, paired with unit `" m/s"` in `ShuttlStatTile`).
+  - `peakSpeedText = profile.medianPeakSpeedMps?.let { oneDecimal(it) }` (plain number like `"4.6"`, paired with unit `" m/s"` in `VolleyaStatTile`).
 - Apply exact severity formulas and selection/cap rules from Spec Section 5.2:
   - Sort triggered findings by `severity` descending, then `finding.ordinal` ascending.
   - First pass: add each finding's primary exercise (deduped by `exercise.id`) up to `MAX_SUGGESTIONS = 4`.
@@ -503,7 +503,7 @@ git commit -m "feat(shared): expose AnalyticsPanel.Drills and capability row"
 - Modify: `androidApp/src/test/java/com/badmintontracker/android/match/CloudAnalysisPanelsTest.kt:95-150`
 
 **Interfaces:**
-- Consumes: `AnalyticsPanel.Drills`, `CourtSideNames`, `profileArm` (`shared/analytics`), `adviseExercisesForTrack`, `ExerciseReport`, `ExerciseReportStatus`, `ExerciseSuggestion`, `MovementSummary`, `ExercisesCopy` (`shared/exercises`), `ShuttlStatTile` (`ui/components`), `SideToggle`, `heatmapSource`, `whyEmpty`, `PanelMessage`, `COURT_GUTTER` (`localanalysis`).
+- Consumes: `AnalyticsPanel.Drills`, `CourtSideNames`, `profileArm` (`shared/analytics`), `adviseExercisesForTrack`, `ExerciseReport`, `ExerciseReportStatus`, `ExerciseSuggestion`, `MovementSummary`, `ExercisesCopy` (`shared/exercises`), `VolleyaStatTile` (`ui/components`), `SideToggle`, `heatmapSource`, `whyEmpty`, `PanelMessage`, `COURT_GUTTER` (`localanalysis`).
 - Produces:
   - `@Composable fun ExercisesPanel(entryId: String, runner: LocalAnalysisRunner, windows: List<RallyWindow>, sideNames: CourtSideNames?, modifier: Modifier = Modifier)`
   - `internal fun exercisesMessage(track: PlayerTrack?, windows: List<RallyWindow>, report: ExerciseReport?, measured: Boolean): String?`
@@ -538,15 +538,15 @@ Expected: FAIL (unresolved `exercisesMessage`, `AnalyticsPanel.Drills` mismatch 
      - `var side by rememberSaveable { mutableStateOf(CourtSide.NEAR) }`; show `SideToggle` above the empty/content ladder when `source != null && source.tracks.size > 1 && shown != null`.
      - Run `exercisesMessage(shown?.track, windows, report, measured = true)`; if non-null, render `PanelMessage(message)` and return.
      - Otherwise render:
-       1. When `report.summary != null`: uppercase section label `ExercisesCopy.SUMMARY_HEADING`, a 2-tile row of `ShuttlStatTile` (`labelMaxLines = 2`, `IntrinsicSize.Min`, `COURT_GUTTER = 24.dp`) showing:
+       1. When `report.summary != null`: uppercase section label `ExercisesCopy.SUMMARY_HEADING`, a 2-tile row of `VolleyaStatTile` (`labelMaxLines = 2`, `IntrinsicSize.Min`, `COURT_GUTTER = 24.dp`) showing:
           - Tile 1: `value = summary.countedRallies.toString()`, `unit = if (summary.countedRallies == 1) " rally" else " rallies"`, `label = ExercisesCopy.ralliesCaption(summary.coveragePercent)`
           - Tile 2: `value = summary.peakSpeedText ?: ABSENT_METRIC`, `unit = if (summary.peakSpeedText != null) " m/s" else ""`, `label = ExercisesCopy.PEAK_SPEED_LABEL`
           - Below the tiles: `ExercisesCopy.zoneBreakdown(summary.frontPercent, summary.midPercent, summary.rearPercent)` in `bodySmall` / `onSurfaceVariant`.
        2. Based on `report.status`:
           - `INSUFFICIENT_DATA` or `BALANCED`: `PanelMessage(report.message ?: ExercisesCopy.NO_COUNTED_RALLIES)` below the summary (if any).
           - `SUGGESTIONS`: uppercase section label `ExercisesCopy.SUGGESTIONS_HEADING`, followed by expandable `ExerciseCard`s (`remember(shownSide, report)` set of expanded IDs initialized with `report.suggestions.firstOrNull()?.exercise?.id`).
-            - Each `ExerciseCard` uses `RoundedCornerShape(ShuttlRadius.large)`, `surfaceVariant` background, subtle `outline` border (1.dp), 16.dp padding, clickable header with `Role.Button` + state description (`"Expanded"` / `"Collapsed"`), showing category label (`On-court` / `Off-court`), prescription text, exercise title (`titleMedium`), evidence line (`bodySmall`, `onSurfaceVariant`), and when expanded: `Setup`, numbered `steps`, and `Cue`.
-       3. Subtle footer caption `ExercisesCopy.HONESTY_CAPTION` in `bodySmall` / `ShuttlTheme.extended.textTertiary` (`COURT_GUTTER` horizontal padding) when `report.status != INSUFFICIENT_DATA`.
+            - Each `ExerciseCard` uses `RoundedCornerShape(VolleyaRadius.large)`, `surfaceVariant` background, subtle `outline` border (1.dp), 16.dp padding, clickable header with `Role.Button` + state description (`"Expanded"` / `"Collapsed"`), showing category label (`On-court` / `Off-court`), prescription text, exercise title (`titleMedium`), evidence line (`bodySmall`, `onSurfaceVariant`), and when expanded: `Setup`, numbered `steps`, and `Cue`.
+       3. Subtle footer caption `ExercisesCopy.HONESTY_CAPTION` in `bodySmall` / `VolleyaTheme.extended.textTertiary` (`COURT_GUTTER` horizontal padding) when `report.status != INSUFFICIENT_DATA`.
    - Use Compose Foundation 1.7.6-safe APIs only (standard `Column`, `Row`, `Box`, `Spacer`, `Icons.Rounded.ExpandMore` / `ExpandLess` or `KeyboardArrowDown` / `KeyboardArrowUp`).
 2. Wire `AnalysisSection.kt:136-149`:
    - Add `AnalyticsPanel.Drills -> ExercisesPanel(entryId = analysisId, runner = localAnalysis, windows = windows, sideNames = sideNames)`.
@@ -583,7 +583,7 @@ git commit -m "feat(android): add Drills panel with post-analysis exercise sugge
 - Regenerate: `iosApp/iosApp.xcodeproj`
 
 **Interfaces:**
-- Consumes: `Shared` (`AnalyticsPanel.drills`, `CourtSide`, `CourtSideNames`, `CourtSideNamesKt.profileArm`, `ExerciseAdvisorKt.adviseExercisesForTrack`, `ExerciseReport`, `ExerciseReportStatus`, `ExerciseSuggestion`, `MovementSummary`, `ExercisesCopy`, `MetricsFormatKt.ABSENT_METRIC`), `HeatmapSource`, `SideToggle`, `ShuttlStatTile`, `PanelMessage`, `whyEmpty`, `Shuttl`, `ShuttlType`, `ShuttlGutter`, `ShuttlRadius`.
+- Consumes: `Shared` (`AnalyticsPanel.drills`, `CourtSide`, `CourtSideNames`, `CourtSideNamesKt.profileArm`, `ExerciseAdvisorKt.adviseExercisesForTrack`, `ExerciseReport`, `ExerciseReportStatus`, `ExerciseSuggestion`, `MovementSummary`, `ExercisesCopy`, `MetricsFormatKt.ABSENT_METRIC`), `HeatmapSource`, `SideToggle`, `VolleyaStatTile`, `PanelMessage`, `whyEmpty`, `Volleya`, `VolleyaType`, `VolleyaGutter`, `VolleyaRadius`.
 - Produces:
   - `struct ExercisesPanel: View` (inputs: `source: HeatmapSource?`, `windows: [RallyWindow]`, `sideNames: CourtSideNames?`)
   - `func exercisesMessage(track: PlayerTrack?, windows: [RallyWindow], report: ExerciseReport?, measured: Bool) -> String?`
@@ -602,7 +602,7 @@ git commit -m "feat(android): add Drills panel with post-analysis exercise sugge
 
 - [ ] **Step 2: Implement `ExercisesPanel.swift` and wire `AnalysisSection.swift`**
 
-1. Create `iosApp/Sources/LocalAnalysis/ExercisesPanel.swift` (strictly NO `.font(` anywhere, not even in comments - use `.shuttlType(...)` everywhere):
+1. Create `iosApp/Sources/LocalAnalysis/ExercisesPanel.swift` (strictly NO `.font(` anywhere, not even in comments - use `.volleyaType(...)` everywhere):
    - Mirrors `BasePositionPanel.swift` structure:
      - `@State private var report: ExerciseReport? = nil`
      - `@State private var resolved = false`
@@ -612,10 +612,10 @@ git commit -m "feat(android): add Drills panel with post-analysis exercise sugge
      - Flattened `private struct Inputs: Equatable` carrying `samples: Int`, `side: CourtSide`, `fps: Double`, `bounds: [Double]`, `racketArm: RacketArm?`.
      - `.task(id: inputs)` runs `Task.detached(priority: .userInitiated)` calling `private nonisolated static func evaluate(track:fps:windows:side:racketArm:) -> ExerciseReport?` -> `ExerciseAdvisorKt.adviseExercisesForTrack(...)`. When `measured` lands, reset `expandedIds` to the first suggestion's `exercise.id` (if any) and set `resolved = true`.
      - Layout matches Android 1-for-1:
-       - `MovementSummary` section (`ExercisesCopy.shared.SUMMARY_HEADING`, 2 `ShuttlStatTile`s in an `HStack(spacing: 8)` with `labelLineLimit: 2`, and `ExercisesCopy.shared.zoneBreakdown(...)`).
+       - `MovementSummary` section (`ExercisesCopy.shared.SUMMARY_HEADING`, 2 `VolleyaStatTile`s in an `HStack(spacing: 8)` with `labelLineLimit: 2`, and `ExercisesCopy.shared.zoneBreakdown(...)`).
        - For `.insufficientData` / `.balanced`: `PanelMessage(text: report.message ?? ExercisesCopy.shared.NO_COUNTED_RALLIES)`.
-       - For `.suggestions`: `ExercisesCopy.shared.SUGGESTIONS_HEADING` + expandable `ExerciseCard`s (`Shuttl.bgSecondary`, `RoundedRectangle(cornerRadius: ShuttlRadius.large)` + 1pt `Shuttl.border` stroke, tap header to toggle `expandedIds`, SF Symbol `chevron.down` / `chevron.up` using `.shuttlType(ShuttlType.labelSmall)` or explicit `.frame(width: 14, height: 14)` on `.resizable().scaledToFit()` so no `.font(` is used!).
-       - Footer honesty caption `ExercisesCopy.shared.HONESTY_CAPTION` in `.shuttlType(ShuttlType.bodySmall)` / `Shuttl.textTertiary` when `report.status != .insufficientData`.
+       - For `.suggestions`: `ExercisesCopy.shared.SUGGESTIONS_HEADING` + expandable `ExerciseCard`s (`Volleya.bgSecondary`, `RoundedRectangle(cornerRadius: VolleyaRadius.large)` + 1pt `Volleya.border` stroke, tap header to toggle `expandedIds`, SF Symbol `chevron.down` / `chevron.up` using `.volleyaType(VolleyaType.labelSmall)` or explicit `.frame(width: 14, height: 14)` on `.resizable().scaledToFit()` so no `.font(` is used!).
+       - Footer honesty caption `ExercisesCopy.shared.HONESTY_CAPTION` in `.volleyaType(VolleyaType.bodySmall)` / `Volleya.textTertiary` when `report.status != .insufficientData`.
 2. Wire `iosApp/Sources/Match/AnalysisSection.swift:118-135`:
    - Add `case .drills: ExercisesPanel(source: source, windows: windows, sideNames: sideNames)`.
 

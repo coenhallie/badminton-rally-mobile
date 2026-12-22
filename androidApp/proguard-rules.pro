@@ -94,3 +94,12 @@
 # multiplatform-settings
 # ------------------------------------------------------------------------------
 -dontwarn com.russhwolf.settings.**
+
+# ------------------------------------------------------------------------------
+# Strip non-warning/error logcat calls from release builds
+# ------------------------------------------------------------------------------
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

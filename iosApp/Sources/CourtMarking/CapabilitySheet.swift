@@ -19,15 +19,15 @@ struct CapabilitySheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(AnalysisCapabilityKt.CAPABILITY_SHARED_LINE)
-                        .shuttlType(ShuttlType.bodyMedium)
-                        .foregroundStyle(Shuttl.textTertiary)
+                        .volleyaType(VolleyaType.bodyMedium)
+                        .foregroundStyle(Volleya.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4)
 
                     row(what: "", cloud: "In cloud", device: "On device", header: true)
                         .padding(.top, 20)
                     ForEach(AnalysisCapabilityKt.panelCapabilities, id: \.panel) { capability in
-                        Divider().overlay(Shuttl.border)
+                        Divider().overlay(Volleya.border)
                         row(
                             what: capability.panel.label,
                             cloud: capability.cloud,
@@ -44,7 +44,7 @@ struct CapabilitySheet: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)
             }
-            .background(Shuttl.bg)
+            .background(Volleya.bg)
             .navigationTitle("What each run produces")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -64,16 +64,16 @@ struct CapabilitySheet: View {
     private func row(what: String, cloud: String, device: String, header: Bool = false) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Text(what)
-                .shuttlType(ShuttlType.labelMedium)
-                .foregroundStyle(header ? Shuttl.textTertiary : Shuttl.text)
+                .volleyaType(VolleyaType.labelMedium)
+                .foregroundStyle(header ? Volleya.textTertiary : Volleya.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(cloud)
-                .shuttlType(header ? ShuttlType.labelMedium : ShuttlType.bodySmall)
-                .foregroundStyle(header ? Shuttl.textTertiary : Shuttl.text)
+                .volleyaType(header ? VolleyaType.labelMedium : VolleyaType.bodySmall)
+                .foregroundStyle(header ? Volleya.textTertiary : Volleya.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(device)
-                .shuttlType(header ? ShuttlType.labelMedium : ShuttlType.bodySmall)
-                .foregroundStyle(header ? Shuttl.textTertiary : Shuttl.text)
+                .volleyaType(header ? VolleyaType.labelMedium : VolleyaType.bodySmall)
+                .foregroundStyle(header ? Volleya.textTertiary : Volleya.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -84,19 +84,19 @@ struct CapabilitySheet: View {
     private func notes(title: String, lines: [String]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .shuttlType(ShuttlType.labelMedium)
-                .foregroundStyle(Shuttl.text)
+                .volleyaType(VolleyaType.labelMedium)
+                .foregroundStyle(Volleya.text)
             ForEach(lines, id: \.self) { line in
                 // The bullet in its own column rather than inline in the
                 // string: a wrapped line has to hang under the text, not run
                 // back to the margin and read as a new bullet.
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("\u{2022}")
-                        .shuttlType(ShuttlType.bodySmall)
-                        .foregroundStyle(Shuttl.textTertiary)
+                        .volleyaType(VolleyaType.bodySmall)
+                        .foregroundStyle(Volleya.textTertiary)
                     Text(line)
-                        .shuttlType(ShuttlType.bodySmall)
-                        .foregroundStyle(Shuttl.textTertiary)
+                        .volleyaType(VolleyaType.bodySmall)
+                        .foregroundStyle(Volleya.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

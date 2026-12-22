@@ -12,6 +12,7 @@ import com.badmintontracker.shared.scoring.ScoreLog
 import com.badmintontracker.shared.scoring.ScoreLogStatus
 import com.badmintontracker.shared.scoring.ScoringRules
 import com.badmintontracker.shared.scoring.Side
+import com.badmintontracker.shared.scoring.planScoreEdit
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
@@ -78,6 +79,30 @@ private val someoneElse = MatchPlayers("p-ana", null, emptyList(), emptyList())
 class PlayerMatchesTest {
 
     @Test
+    fun a_score_only_match_keeps_its_points_when_clips_are_attached_and_video_alone_has_no_score() {
+        val unbound = log("solo", home)
+        val scored = unbound.copy(events = unbound.planScoreEdit(5, 3, Side.AWAY, emptyList()).events)
+        val matches = list(
+            logs = listOf(scored, scored.copy(id = "bound", videoId = "v1", status = ScoreLogStatus.BOUND)),
+            clips = listOf(clip("v1", 1), clip("v1", 2)),
+            entries = listOf(entry("filmed", away)),
+            deviceClips = mapOf("filmed" to 1),
+        )
+        matches.itemWithKey("score-solo")!!.detail shouldBe "5-3 · 8 points · 0 clips · Sep 8, 2026"
+        matches.itemWithKey("score-bound")!!.detail shouldBe "5-3 · 8 points · 2 clips · Sep 8, 2026"
+        matches.itemWithKey("video-filmed")!!.detail shouldBe "1 clip · Sep 8, 2026"
+        matches.itemWithKey("score-solo")!!.scoredPointCount shouldBe 8
+        matches.itemWithKey("score-solo")!!.clipCount shouldBe 0
+        matches.itemWithKey("score-bound")!!.scoredPointCount shouldBe 8
+        matches.itemWithKey("score-bound")!!.clipCount shouldBe 2
+        matches.itemWithKey("video-filmed")!!.scoredPointCount shouldBe null
+        val summary = playerSummary(matches, MARCO)
+        summary.scoredPointCount shouldBe 16
+        summary.clipCount shouldBe 3
+        playerSummaries(matches)[MARCO] shouldBe summary
+    }
+
+    @Test
     fun for_player_keeps_matches_naming_the_player_on_either_side() {
         val matches = list(
             logs = listOf(log("home", home), log("other", someoneElse)),
@@ -103,7 +128,7 @@ class PlayerMatchesTest {
     }
 
     @Test
-    fun the_summary_counts_matches_rallies_and_the_last_date() {
+    fun the_summary_counts_matches_clips_and_the_last_date() {
         val matches = list(
             logs = listOf(log("scored", home, at = SEP_8, videoId = "v1"), log("other", someoneElse, at = "2026-10-30T10:00:00Z")),
             clips = listOf(clip("v1", 1), clip("v1", 2), clip("v1", 3)),
@@ -114,8 +139,9 @@ class PlayerMatchesTest {
         val summary = playerSummary(matches, MARCO)
 
         summary shouldBe PlayerSummary(
-            matchCount = 2, rallyCount = 5, lastMatchAtEpochMs = Instant.parse(OCT_28).toEpochMilliseconds(),
+            matchCount = 2, clipCount = 5, lastMatchAtEpochMs = Instant.parse(OCT_28).toEpochMilliseconds(),
         )
+        summary.scoredPointsText shouldBe "No score"
         playerRowDetail(summary, NOW_2026, TimeZone.UTC) shouldBe "2 matches · last Oct 28"
         lastMatchTile(summary, NOW_2026, TimeZone.UTC) shouldBe "Oct 28"
     }
@@ -154,7 +180,7 @@ class PlayerMatchesTest {
     fun a_player_with_no_matches_reads_no_matches_yet() {
         val summary = playerSummary(list(logs = listOf(log("other", someoneElse))), MARCO)
 
-        summary shouldBe PlayerSummary(matchCount = 0, rallyCount = 0, lastMatchAtEpochMs = null)
+        summary shouldBe PlayerSummary(matchCount = 0, clipCount = 0, lastMatchAtEpochMs = null)
         playerRowDetail(summary, NOW_2026, TimeZone.UTC) shouldBe "No matches yet"
         lastMatchTile(summary, NOW_2026, TimeZone.UTC) shouldBe "None yet"
     }

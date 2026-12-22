@@ -9,14 +9,14 @@ fun RallyTheme(
     darkTheme: Boolean = false,           // Default LIGHT — matches web.
     content:   @Composable () -> Unit,
 ) {
-    val colors    = if (darkTheme) ShuttlDarkColorScheme else ShuttlLightColorScheme
-    val extended  = if (darkTheme) ShuttlDarkExtended    else ShuttlLightExtended
+    val colors    = if (darkTheme) VolleyaDarkColorScheme else VolleyaLightColorScheme
+    val extended  = if (darkTheme) VolleyaDarkExtended    else VolleyaLightExtended
 
-    CompositionLocalProvider(LocalShuttlColors provides extended) {
+    CompositionLocalProvider(LocalVolleyaColors provides extended) {
         MaterialTheme(
             colorScheme = colors,
-            typography  = ShuttlTypography,
-            shapes      = ShuttlShapes,
+            typography  = VolleyaTypography,
+            shapes      = VolleyaShapes,
             content     = content,
         )
     }

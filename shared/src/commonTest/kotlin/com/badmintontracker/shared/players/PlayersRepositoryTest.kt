@@ -18,10 +18,13 @@ import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.http.content.TextContent
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 
 class PlayersRepositoryTest {
 
@@ -374,5 +377,90 @@ class PlayersRepositoryTest {
         repo.players.first { it.isEmpty() }.shouldBeEmpty()
         // And u1's cache is still u1's, for when they are back.
         settings.getStringOrNull(cacheKey)!!.shouldContain("\"owner_id\":\"u1\"")
+    }
+
+    @Test
+    fun stale_user_a_refresh_never_wipes_user_b_players_or_cache() = runTest {
+        val settings = MapSettings()
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val userBPlayers = """
+          [{"id":"pb1","owner_id":"user-b","name":"B Player","racket_arm":"right","created_at":"2026-10-31T12:00:00Z","updated_at":"2026-10-31T12:00:00Z"}]
+        """.trimIndent()
+        var fetchCount = 0
+        val client = TestSupabase.client(settings) { request ->
+            when {
+                request.url.encodedPath.contains("/token") &&
+                    (request.body as? TextContent)?.text?.contains("user-b") == true ->
+                    jsonResponse(tokenResponseFor("user-b"))
+                request.url.encodedPath.contains("/token") -> jsonResponse(tokenResponseFor("u1"))
+                else -> {
+                    val call = ++fetchCount
+                    if (call == 1) {
+                        started.complete(Unit)
+                        release.await()
+                        jsonResponse(seeded)
+                    } else {
+                        jsonResponse(userBPlayers)
+                    }
+                }
+            }
+        }
+        client.signInAs("u1")
+        val repo = PlayersRepositoryImpl(client, settings)
+
+        val staleA = async { repo.refresh() }
+        started.await()
+
+        client.signInAs("user-b")
+        repo.reloadForCurrentOwner()
+        repo.refresh().isSuccess shouldBe true
+        repo.players.value.map { it.id } shouldBe listOf("pb1")
+
+        // Release u1's delayed refresh: must NOT filter to emptyList() and wipe user-b!
+        release.complete(Unit)
+        staleA.await().isSuccess shouldBe true
+
+        repo.players.value.map { it.id } shouldBe listOf("pb1")
+        settings.getStringOrNull(cacheKey)!!.shouldContain("B Player")
+    }
+
+    @Test
+    fun empty_state_reloadForCurrentOwner_loads_cached_players_and_clearDisk_scrubs_cache() = runTest {
+        val settings = MapSettings()
+        val warm = signedInAsU1(settings) { jsonResponse(seeded) }
+        PlayersRepositoryImpl(warm, settings).refresh().isSuccess shouldBe true
+
+        // Cold client starts signed out (empty state) then signs in as u1:
+        // emptyList().all { ... } must NOT vacuously skip loading u1's cache.
+        val coldSettings = MapSettings().apply { putString(cacheKey, settings.getString(cacheKey, "")) }
+        val cold = TestSupabase.client(coldSettings) { request ->
+            if (request.url.encodedPath.contains("/token")) jsonResponse(tokenResponseFor("u1"))
+            else error("offline")
+        }
+        val repo = PlayersRepositoryImpl(cold, coldSettings, observeSession = false)
+        repo.players.value.shouldBeEmpty()
+
+        cold.signInAs("u1")
+        repo.reloadForCurrentOwner()
+        repo.players.value.map { it.name } shouldBe listOf("alex", "Bea", "zoe")
+
+        repo.clear(clearDisk = true)
+        repo.players.value.shouldBeEmpty()
+        coldSettings.getStringOrNull(cacheKey) shouldBe null
+    }
+
+    @Test
+    fun cancellation_propagates_out_of_players_refresh() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val client = signedInAsU1 {
+            gate.await()
+            jsonResponse(seeded)
+        }
+        val repo = PlayersRepositoryImpl(client, MapSettings())
+        val job = async { repo.refresh() }
+        testScheduler.runCurrent()
+        job.cancel(CancellationException("stop"))
+        assertFailsWith<CancellationException> { job.await() }
     }
 }

@@ -2,6 +2,9 @@ package com.badmintontracker.shared.invites
 
 import com.badmintontracker.shared.exercises.DrillEffort
 import com.badmintontracker.shared.exercises.DrillProgressRepository
+import com.badmintontracker.shared.exercises.filterDrillLogs
+import com.badmintontracker.shared.exercises.progressForExercise
+import com.badmintontracker.shared.exercises.trainingOverview
 import com.badmintontracker.shared.localvideo.LocalAnnotationsRepository
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
 import com.badmintontracker.shared.localvideo.LocalVideoRepository
@@ -23,8 +26,12 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 
 class DrillSyncAndIsolationTest {
 
@@ -37,6 +44,108 @@ class DrillSyncAndIsolationTest {
                   "updated_at":"2026-11-23T12:00:00Z"}
         }
     """.trimIndent()
+
+    @Test
+    fun returning_to_the_same_coach_does_not_revive_a_previous_refresh() = runTest {
+        var owner: String? = "coach"
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val client = TestSupabase.client {
+            started.complete(Unit)
+            release.await()
+            jsonResponse("""[{"id":"old","player_id":"player","exercise_id":"split-squat-endurance",
+                "completed_at":"2026-11-23T09:00:00Z","sets_completed":1,"sets_target":1,
+                "duration_seconds":60,"effort":"solid"}]""")
+        }
+        val repo = DrillProgressRepository(client, MapSettings(), { 0L }, { owner })
+        val refresh = async { repo.sync() }
+        started.await()
+        owner = null
+        repo.reloadForCurrentOwner()
+        owner = "coach"
+        repo.reloadForCurrentOwner()
+        release.complete(Unit)
+        refresh.await()
+        repo.logs.value.shouldBeEmpty()
+        repo.cachedHistory.value shouldBe true
+    }
+
+    @Test
+    fun totals_include_older_drills_and_players_before_limiting_offline_history() = runTest {
+        val settings = MapSettings()
+        val samId = "bbbbbbbb-0000-0000-0000-000000000001"
+        val joId = "bbbbbbbb-0000-0000-0000-000000000002"
+        val rows = (1..502).joinToString(",") { i ->
+            val player = if (i == 502) samId else joId
+            val date = if (i > 500) "2026-01-01" else "2026-11-23"
+            """{"id":"log-$i","player_id":"$player","exercise_id":"split-squat-endurance",
+                "completed_at":"${date}T09:00:00Z","sets_completed":1,"sets_target":1,
+                "duration_seconds":60,"effort":"solid"}"""
+        }
+        val client = TestSupabase.client { jsonResponse("[$rows]") }
+        fun reopen() = DrillProgressRepository(client, settings, { 1_800_000_000_000L }, { "coach" })
+        val repo = reopen()
+        repo.sync().getOrThrow()
+        repo.cachedHistory.value shouldBe false
+        val sam = filterDrillLogs(repo.logs.value, samId)
+        trainingOverview(sam, 1_800_000_000_000L).totalSessions shouldBe 1
+        val jo = filterDrillLogs(repo.logs.value, joId)
+        progressForExercise(jo, "split-squat-endurance", 1_800_000_000_000L).totalSessions shouldBe 501
+        val cached = reopen()
+        cached.cachedHistory.value shouldBe true
+        filterDrillLogs(cached.logs.value, samId).single().id shouldBe "log-502"
+    }
+
+    @Test
+    fun unsent_player_sessions_survive_the_history_limit_and_restart() = runTest {
+        val settings = MapSettings()
+        val player = "bbbbbbbb-0000-0000-0000-000000000001"
+        var clock = 1_763_900_000_000L
+        val uploads = mutableListOf<String>()
+        val client = TestSupabase.client { request ->
+            if (request.method == HttpMethod.Post) uploads += (request.body as TextContent).text
+            jsonResponse("[]")
+        }
+        fun reopen() = DrillProgressRepository(client, settings, { clock++ }, { "coach" })
+        val repo = reopen()
+        val recorded = List(501) {
+            repo.recordSession("split-squat-endurance", player, null, 3, 3, 180, DrillEffort.SOLID, "").id
+        }
+        val restarted = reopen()
+        restarted.logs.value.map { it.id } shouldBe recorded.reversed()
+        restarted.sync().getOrThrow()
+        val uploaded = uploads.joinToString()
+        recorded.all { it in uploaded } shouldBe true
+    }
+
+    @Test
+    fun remote_history_cannot_displace_device_only_or_concurrently_recorded_sessions() = runTest {
+        val settings = MapSettings()
+        val player = "bbbbbbbb-0000-0000-0000-000000000001"
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val remote = (1..501).joinToString(",") { i ->
+            """{"id":"remote-$i","player_id":"$player","exercise_id":"split-squat-endurance",
+                "completed_at":"2026-11-23T09:00:00Z","sets_completed":1,"sets_target":1,
+                "duration_seconds":60,"effort":"solid"}"""
+        }
+        val client = TestSupabase.client {
+            started.complete(Unit)
+            release.await()
+            jsonResponse("[$remote]")
+        }
+        fun reopen() = DrillProgressRepository(client, settings, { 1_763_900_000_000L }, { "coach" })
+        val repo = reopen()
+        val local = repo.recordSession("split-squat-endurance", null, null, 1, 1, 60, DrillEffort.EASY, "")
+        val refresh = async { repo.sync().getOrThrow() }
+        started.await()
+        val pending = repo.recordSession("split-squat-endurance", player, null, 1, 1, 60, DrillEffort.HARD, "")
+        release.complete(Unit)
+        refresh.await()
+        val ids = reopen().logs.value.map { it.id }
+        ids.count { it.startsWith("remote-") } shouldBe 500
+        ids.containsAll(listOf(local.id, pending.id)) shouldBe true
+    }
 
     @Test
     fun drillProgress_pushes_dirty_sessions_merges_remote_and_syncs_deletes() = runTest {
@@ -299,5 +408,53 @@ class DrillSyncAndIsolationTest {
         // Clear BEFORE ever reading: must also drop the un-migrated legacy key.
         scoped.setRacketArm("v-legacy", null)
         scoped.racketArm("v-legacy").shouldBeNull()
+    }
+
+    @Test
+    fun drillProgress_cancellation_propagates_without_marking_cachedHistory_true() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        var block = false
+        val client = TestSupabase.client {
+            if (block) gate.await()
+            jsonResponse("[]")
+        }
+        val repo = DrillProgressRepository(client, MapSettings(), { 0L }, { "coach" })
+        repo.sync().isSuccess shouldBe true
+        repo.cachedHistory.value shouldBe false
+
+        block = true
+        val job = async { repo.sync() }
+        testScheduler.runCurrent()
+        job.cancel(CancellationException("stop"))
+        assertFailsWith<CancellationException> { job.await() }
+
+        // Cancellation must never trigger the onFailure handler that sets cachedHistory = true.
+        repo.cachedHistory.value shouldBe false
+    }
+
+    @Test
+    fun drillProgress_chunks_pending_deletes_at_100_and_backs_up_corrupt_cache() = runTest {
+        val deletedUrls = mutableListOf<String>()
+        val client = TestSupabase.client { req ->
+            if (req.method == HttpMethod.Delete) deletedUrls += req.url.toString()
+            jsonResponse("[]")
+        }
+        val settings = MapSettings()
+        val playerId = "bbbbbbbb-0000-0000-0000-000000000001"
+        val repo = DrillProgressRepository(client, settings, { 1_763_900_000_000L }, { "coach" })
+        val ids = List(205) {
+            repo.recordSession("ex-1", playerId, null, 1, 1, 60, DrillEffort.SOLID, "").id
+        }
+        ids.forEach { repo.deleteSession(it) }
+        repo.sync().isSuccess shouldBe true
+        deletedUrls shouldHaveSize 3
+
+        // Corrupt JSON backup
+        val corruptSettings = MapSettings().apply {
+            putString("drill_progress_v2:coach", "{ corrupt")
+        }
+        val corruptRepo = DrillProgressRepository(client, corruptSettings, { 0L }, { "coach" })
+        corruptRepo.logs.value.shouldBeEmpty()
+        corruptSettings.getStringOrNull("drill_progress_v2:coach:corrupt") shouldBe "{ corrupt"
     }
 }

@@ -12,16 +12,17 @@ import kotlin.math.floor
  */
 class GreyImage(val width: Int, val height: Int, val pixels: FloatArray) {
     init {
-        require(width >= 1 && height >= 1) { "empty image $width x $height" }
-        require(pixels.size == width * height) { "${pixels.size} pixels for $width x $height" }
+        require(width > 0 && height > 0) { "empty image $width x $height" }
+        require(width.toLong() * height.toLong() == pixels.size.toLong()) { "${pixels.size} pixels for $width x $height" }
     }
 
     /** Bilinear sample at a sub-pixel position, the border replicated outward. */
     fun sample(x: Double, y: Double): Double {
+        if (!x.isFinite() || !y.isFinite()) return Double.NaN
         val cx = x.coerceIn(0.0, (width - 1).toDouble())
         val cy = y.coerceIn(0.0, (height - 1).toDouble())
-        val x0 = floor(cx).toInt().coerceAtMost(width - 1)
-        val y0 = floor(cy).toInt().coerceAtMost(height - 1)
+        val x0 = floor(cx).toInt().coerceIn(0, width - 1)
+        val y0 = floor(cy).toInt().coerceIn(0, height - 1)
         val x1 = (x0 + 1).coerceAtMost(width - 1)
         val y1 = (y0 + 1).coerceAtMost(height - 1)
         val fx = cx - x0

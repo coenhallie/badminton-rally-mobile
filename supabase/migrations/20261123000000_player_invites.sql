@@ -925,7 +925,7 @@ revoke all    on function public.list_my_player_profiles() from public, anon;
 grant execute on function public.list_my_player_profiles() to authenticated;
 
 -- Redeems a code for an ALREADY signed-in user (joining a 2nd coach or linking
--- an existing Shuttl account).
+-- an existing Volleya account).
 create or replace function public.redeem_player_invite_authenticated(p_code text)
 returns table (
     player_id   uuid,

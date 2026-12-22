@@ -17,7 +17,7 @@
 - SKIE version: 0.10.13 (supports Kotlin 2.0.0–2.4.0; repo uses Kotlin 2.3.20).
 - User-facing copy must match Android verbatim where a counterpart exists (exact strings are given in each task; note the `…` ellipsis character in "Signing in…").
 - `iosApp/Config/Supabase.xcconfig` is gitignored; `iosApp/Config/Supabase.xcconfig.example` is committed.
-- Design language: sharp corners (corner radius 0) everywhere except pill badges/chips (fully rounded), light theme default, Shuttl palette (hex values in Task 5).
+- Design language: sharp corners (corner radius 0) everywhere except pill badges/chips (fully rounded), light theme default, Volleya palette (hex values in Task 5).
 - Do NOT commit unrelated dirty files — the working tree has other in-progress work. Every commit must `git add` only the files named in its task.
 - Shell environment: run `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` once before Task 3 (the executor must ask the user to run this — it needs their password; suggest they type it with the `!` prefix in the prompt).
 - Rally index is 1-based; display `"Rally #\(rallyIndex)"` with NO `+ 1`.
@@ -98,7 +98,7 @@ Spacer(Modifier.height(8.dp))
 Text(
     text = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
     style = MaterialTheme.typography.bodySmall,
-    color = ShuttlTheme.extended.textTertiary,
+    color = VolleyaTheme.extended.textTertiary,
     textAlign = TextAlign.Center,
 )
 ```
@@ -181,7 +181,7 @@ class ShareErrorMessageTest {
     @Test
     fun mapsEachCaseToUserCopy() {
         assertEquals("You can only share matches you uploaded.", ShareError.NotOwner.userMessage())
-        assertEquals("No Shuttl user found with that email.", ShareError.NoSuchUser.userMessage())
+        assertEquals("No Volleya user found with that email.", ShareError.NoSuchUser.userMessage())
         assertEquals("You can't share a match with yourself.", ShareError.CannotShareSelf.userMessage())
         assertEquals("Could not share — please try again.", ShareError.Unknown(RuntimeException("x")).userMessage())
         assertEquals("Unknown error.", (null as ShareError?).userMessage())
@@ -249,7 +249,7 @@ Append to `shared/src/commonMain/kotlin/com/badmintontracker/shared/repo/ShareEr
 /** User-facing copy for share failures — identical on Android and iOS. */
 fun ShareError?.userMessage(): String = when (this) {
     ShareError.NotOwner        -> "You can only share matches you uploaded."
-    ShareError.NoSuchUser      -> "No Shuttl user found with that email."
+    ShareError.NoSuchUser      -> "No Volleya user found with that email."
     ShareError.CannotShareSelf -> "You can't share a match with yourself."
     is ShareError.Unknown      -> "Could not share — please try again."
     null                       -> "Unknown error."
@@ -438,7 +438,7 @@ targets:
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        CFBundleDisplayName: Shuttl
+        CFBundleDisplayName: Volleya
         SUPABASE_URL: "$(SUPABASE_URL)"
         SUPABASE_ANON_KEY: "$(SUPABASE_ANON_KEY)"
         UILaunchScreen: {}
@@ -615,21 +615,21 @@ git commit -m "feat(ios): Xcode project scaffold, RallyApp bootstrap, auth-gated
 
 ---
 
-### Task 5: Shuttl theme + shared SwiftUI components
+### Task 5: Volleya theme + shared SwiftUI components
 
 **Files:**
-- Create: `iosApp/Sources/Theme/ShuttlTheme.swift`
+- Create: `iosApp/Sources/Theme/VolleyaTheme.swift`
 - Create: `iosApp/Sources/Components/ErrorBanner.swift`
-- Create: `iosApp/Sources/Components/ShuttlCard.swift`
+- Create: `iosApp/Sources/Components/VolleyaCard.swift`
 - Create: `iosApp/Sources/Components/KindBadge.swift`
 - Create: `iosApp/Sources/Components/PrimaryButtonStyle.swift`
 
 **Interfaces:**
-- Produces: `Shuttl` color namespace (`Shuttl.accent`, `.bg`, `.bgSecondary`, `.bgInput`, `.border`, `.textHeading`, `.text`, `.textSecondary`, `.textTertiary`, `.error`, …), `ErrorBanner(message:)`, `ShuttlCard { content }`, `KindBadge(kind:)`, `kindLabel(_ kind: AnnotationKind) -> String`, `PrimaryButtonStyle()`. All later Swift tasks consume these exact names.
+- Produces: `Volleya` color namespace (`Volleya.accent`, `.bg`, `.bgSecondary`, `.bgInput`, `.border`, `.textHeading`, `.text`, `.textSecondary`, `.textTertiary`, `.error`, …), `ErrorBanner(message:)`, `VolleyaCard { content }`, `KindBadge(kind:)`, `kindLabel(_ kind: AnnotationKind) -> String`, `PrimaryButtonStyle()`. All later Swift tasks consume these exact names.
 
-- [ ] **Step 1: Theme tokens (ports of ShuttlColors.kt — light/dark adaptive)**
+- [ ] **Step 1: Theme tokens (ports of VolleyaColors.kt — light/dark adaptive)**
 
-`iosApp/Sources/Theme/ShuttlTheme.swift`:
+`iosApp/Sources/Theme/VolleyaTheme.swift`:
 ```swift
 import SwiftUI
 
@@ -653,9 +653,9 @@ extension Color {
     }
 }
 
-/// Ports of androidApp ui/theme/ShuttlColors.kt (web tokens). Sharp corners everywhere
-/// (ShuttlShapes.kt is all 0dp) except pill badges/chips.
-enum Shuttl {
+/// Ports of androidApp ui/theme/VolleyaColors.kt (web tokens). Sharp corners everywhere
+/// (VolleyaShapes.kt is all 0dp) except pill badges/chips.
+enum Volleya {
     static let bg              = Color(light: 0xFFFFFF, dark: 0x0D0D0D)
     static let bgSecondary     = Color(light: 0xF8F9FA, dark: 0x141414)
     static let bgTertiary      = Color(light: 0xF0F1F3, dark: 0x1A1A1A)
@@ -677,7 +677,7 @@ enum Shuttl {
         Text(text.uppercased())
             .font(.system(size: 11, weight: .medium))
             .kerning(0.55)
-            .foregroundStyle(Shuttl.textSecondary)
+            .foregroundStyle(Volleya.textSecondary)
     }
 }
 ```
@@ -697,24 +697,24 @@ struct ErrorBanner: View {
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(Shuttl.error)
+            .background(Volleya.error)
     }
 }
 ```
 
-`iosApp/Sources/Components/ShuttlCard.swift`:
+`iosApp/Sources/Components/VolleyaCard.swift`:
 ```swift
 import SwiftUI
 
-struct ShuttlCard<Content: View>: View {
+struct VolleyaCard<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
             .padding(16)
             .frame(maxWidth: .infinity)
-            .background(Shuttl.bgSecondary)
-            .overlay(Rectangle().stroke(Shuttl.border, lineWidth: 1))
+            .background(Volleya.bgSecondary)
+            .overlay(Rectangle().stroke(Volleya.border, lineWidth: 1))
     }
 }
 ```
@@ -741,7 +741,7 @@ struct KindBadge: View {
         case .goodShot: return Color(rgb: 0x2E7D32)
         case .forcedError: return Color(rgb: 0xB26A00)
         case .unforcedError: return Color(rgb: 0xC62828)
-        default: return Shuttl.bgTertiary
+        default: return Volleya.bgTertiary
         }
     }
     private var onContainer: Color {
@@ -770,7 +770,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             .foregroundStyle(.black)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(Shuttl.accent.opacity(configuration.isPressed ? 0.8 : 1))
+            .background(Volleya.accent.opacity(configuration.isPressed ? 0.8 : 1))
     }
 }
 ```
@@ -784,7 +784,7 @@ Expected: `** BUILD SUCCEEDED **` (regenerate is needed because new files were a
 
 ```bash
 git add iosApp/Sources/Theme iosApp/Sources/Components iosApp/iosApp.xcodeproj
-git commit -m "feat(ios): Shuttl theme tokens and shared components"
+git commit -m "feat(ios): Volleya theme tokens and shared components"
 ```
 
 ---
@@ -820,9 +820,9 @@ struct SignInView: View {
                 Spacer().frame(height: 8)
                 Text("Sign in to continue")
                     .font(.footnote)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .foregroundStyle(Volleya.textSecondary)
                 Spacer().frame(height: 24)
-                ShuttlCard {
+                VolleyaCard {
                     VStack(spacing: 16) {
                         field("Email", text: $email)
                             .keyboardType(.emailAddress)
@@ -839,28 +839,28 @@ struct SignInView: View {
                 Spacer().frame(height: 24)
                 Text("Registration is closed. Contact the admin if you need an account.")
                     .font(.footnote)
-                    .foregroundStyle(Shuttl.textTertiary)
+                    .foregroundStyle(Volleya.textTertiary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 320)
                 Spacer().frame(height: 8)
                 Text(versionLabel)
                     .font(.footnote)
-                    .foregroundStyle(Shuttl.textTertiary)
+                    .foregroundStyle(Volleya.textTertiary)
             }
             .frame(maxWidth: 400)
             .padding(.horizontal, 16)
             .padding(.top, 56)
             .frame(maxWidth: .infinity)
         }
-        .background(Shuttl.bg)
+        .background(Volleya.bg)
     }
 
     private var brand: some View {
         HStack(spacing: 8) {
-            Text("SHUTTL.")
+            Text("Volleya.")
                 .font(.system(size: 24, weight: .bold))
                 .kerning(-0.24)
-                .foregroundStyle(Shuttl.textHeading)
+                .foregroundStyle(Volleya.textHeading)
             Text("BETA 2.0")
                 .font(.system(size: 9, weight: .semibold))
                 .kerning(0.5)
@@ -868,7 +868,7 @@ struct SignInView: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(LinearGradient(
-                    colors: [Shuttl.accent, Shuttl.accentDark],
+                    colors: [Volleya.accent, Volleya.accentDark],
                     startPoint: .leading, endPoint: .trailing
                 ))
         }
@@ -879,13 +879,13 @@ struct SignInView: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .padding(12)
-            .background(Shuttl.bgInput)
+            .background(Volleya.bgInput)
     }
 
     private func secureField(_ label: String, text: Binding<String>) -> some View {
         SecureField(label, text: text)
             .padding(12)
-            .background(Shuttl.bgInput)
+            .background(Volleya.bgInput)
     }
 
     private var versionLabel: String {
@@ -1207,18 +1207,18 @@ struct ClipListView: View {
                     ForEach(model.owned, id: \.videoId) { match in
                         row(match, model: model)
                     }
-                } header: { Shuttl.sectionLabel("My matches") }
+                } header: { Volleya.sectionLabel("My matches") }
             }
             if !model.shared.isEmpty {
                 Section {
                     ForEach(model.shared, id: \.videoId) { match in
                         row(match, model: model)
                     }
-                } header: { Shuttl.sectionLabel("Shared with me") }
+                } header: { Volleya.sectionLabel("Shared with me") }
             }
             if model.owned.isEmpty && model.shared.isEmpty && !model.isRefreshing {
                 Text("No matches yet.")
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .foregroundStyle(Volleya.textSecondary)
             }
         }
         .listStyle(.plain)
@@ -1234,7 +1234,7 @@ struct ClipListView: View {
                 AsyncImage(url: model.thumbnailUrls[match.coverClipId]) { image in
                     image.resizable().aspectRatio(contentMode: .fill)
                 } placeholder: {
-                    Shuttl.bgTertiary
+                    Volleya.bgTertiary
                 }
                 .frame(width: 96, height: 54)
                 .clipped()
@@ -1243,15 +1243,15 @@ struct ClipListView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Match · \(formatMatchDate(millis: match.latestCreatedAtMillis))")
                         .font(.body.weight(.medium))
-                        .foregroundStyle(Shuttl.text)
+                        .foregroundStyle(Volleya.text)
                     Text("\(match.rallyCount) \(match.rallyCount == 1 ? "RALLY" : "RALLIES")")
                         .font(.system(size: 11, weight: .medium))
                         .kerning(0.55)
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .foregroundStyle(Volleya.textSecondary)
                     if let sharer = match.sharerEmail {
                         Text("Shared by \(sharer)")
                             .font(.footnote)
-                            .foregroundStyle(Shuttl.textSecondary)
+                            .foregroundStyle(Volleya.textSecondary)
                             .lineLimit(1)
                     }
                 }
@@ -1309,7 +1309,7 @@ struct MatchClipsView: View {
         List {
             if clips.isEmpty {
                 Text("No rallies in this match.")
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .foregroundStyle(Volleya.textSecondary)
             }
             ForEach(clips, id: \.id) { clip in
                 NavigationLink {
@@ -1318,11 +1318,11 @@ struct MatchClipsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(clip.title ?? "Rally #\(clip.rallyIndex)")
                             .font(.body.weight(.medium))
-                            .foregroundStyle(Shuttl.text)
+                            .foregroundStyle(Volleya.text)
                         Text("\(clip.durationSeconds)S · \(clip.annotationCount) NOTES")
                             .font(.system(size: 11, weight: .medium))
                             .kerning(0.55)
-                            .foregroundStyle(Shuttl.textSecondary)
+                            .foregroundStyle(Volleya.textSecondary)
                     }
                 }
             }
@@ -1551,7 +1551,7 @@ struct ClipDetailView: View {
             HStack {
                 Text(model.clip.map { $0.title ?? "Rally #\($0.rallyIndex)" } ?? "")
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(Shuttl.textHeading)
+                    .foregroundStyle(Volleya.textHeading)
                 Spacer()
                 if model.isOwner {
                     Button {
@@ -1598,14 +1598,14 @@ struct ClipDetailView: View {
         HStack(spacing: 12) {
             Text(formatTimestamp(annotation.timestampSeconds))
                 .font(.footnote.monospacedDigit())
-                .foregroundStyle(Shuttl.textSecondary)
+                .foregroundStyle(Volleya.textSecondary)
             if let kind = annotation.kind {
                 KindBadge(kind: kind)
             }
             if !annotation.body.isEmpty {
                 Text(annotation.body)
                     .font(.subheadline)
-                    .foregroundStyle(Shuttl.text)
+                    .foregroundStyle(Volleya.text)
             }
             Spacer()
             if model.isOwner {
@@ -1654,7 +1654,7 @@ struct AddAnnotationSheet: View {
             }
             TextField("Note (optional)", text: $body_, axis: .vertical)
                 .padding(12)
-                .background(Shuttl.bgInput)
+                .background(Volleya.bgInput)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
@@ -1680,8 +1680,8 @@ struct AddAnnotationSheet: View {
                 .font(.footnote)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Capsule().fill(selected ? Shuttl.accent : Shuttl.bgTertiary))
-                .foregroundStyle(selected ? .black : Shuttl.text)
+                .background(Capsule().fill(selected ? Volleya.accent : Volleya.bgTertiary))
+                .foregroundStyle(selected ? .black : Volleya.text)
         }
     }
 }
@@ -1738,11 +1738,11 @@ struct ShareSheetView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .padding(12)
-                .background(Shuttl.bgInput)
+                .background(Volleya.bgInput)
             if let error {
                 Text(error)
                     .font(.footnote)
-                    .foregroundStyle(Shuttl.error)
+                    .foregroundStyle(Volleya.error)
             }
             HStack {
                 Spacer()
@@ -1752,11 +1752,11 @@ struct ShareSheetView: View {
                     .disabled(isBusy || email.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             Divider()
-            Shuttl.sectionLabel("People with access")
+            Volleya.sectionLabel("People with access")
             if recipients.isEmpty {
                 Text("No one yet.")
                     .font(.subheadline)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .foregroundStyle(Volleya.textSecondary)
             }
             ForEach(recipients, id: \.sharedWithUserId) { r in
                 HStack {
@@ -1829,7 +1829,7 @@ Delete the placeholder `ShareSheetView` from `ClipListView.swift`.
 Run: `cd iosApp && xcodegen generate && cd .. && xcodebuild test -project iosApp/iosApp.xcodeproj -scheme iosApp -destination "platform=iOS Simulator,name=$DEVICE" 2>&1 | tail -5`
 Expected: `** TEST SUCCEEDED **`
 
-Install + launch. On an owned match, tap share: sheet opens, sharing to an unknown email shows "No Shuttl user found with that email.", sharing to your own email shows "You can't share a match with yourself.", sharing to a real second account adds them under "People with access", and ✕ removes them.
+Install + launch. On an owned match, tap share: sheet opens, sharing to an unknown email shows "No Volleya user found with that email.", sharing to your own email shows "You can't share a match with yourself.", sharing to a real second account adds them under "People with access", and ✕ removes them.
 
 - [ ] **Step 3: Commit**
 

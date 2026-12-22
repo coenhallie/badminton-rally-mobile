@@ -4,6 +4,7 @@ import com.badmintontracker.analysis.camera.*
 import com.badmintontracker.analysis.geometry.*
 import com.badmintontracker.analysis.player.*
 import com.badmintontracker.analysis.raw.*
+import kotlinx.serialization.json.Json
 import kotlin.math.*
 import kotlin.test.*
 
@@ -23,6 +24,42 @@ class CourtReplayTest {
         assertEquals(3.8, p.y, 0.001)
         assertEquals(1.0, p.x, 0.001)
         assertNull(ReplayCamera.calibrate(marks.copy(topLeft = marks.topRight), 1920, 1080))
+    }
+
+    @Test fun isolatedCourtTapCannotShiftBothPlayersAndTheFlight() {
+        val air = ReplayPoint(.7, 2.4, -3.8)
+        val target = pixel(air.x, air.y, air.z)
+        for (bad in marks.pixels().indices) {
+            val p = marks.pixels().toMutableList()
+            p[bad] = p[bad].copy(x = p[bad].x + 6, y = p[bad].y - 12)
+            val tapped = CourtKeypoints(p[0],p[1],p[2],p[3],p[4],p[5],p[6],p[7],p[8],p[9],p[10],p[11])
+            val selector = NearPlayerSelector(tapped, 1920.0, 1080.0)
+            assertTrue(selector.usable)
+            for (z in listOf(-4.5, 4.5)) {
+                val position = pixel(.3, 0.0, z)
+                val person = PosePerson(.95f, List(17) { position }, List(17) { .95f })
+                val side = if (z > 0) CourtSide.NEAR else CourtSide.FAR
+                val sample = assertNotNull(selector.select(PoseFrame(1, listOf(person)), side).sample)
+                assertEquals(6.7 + z, sample.courtPosition.y, 1e-6, "mark $bad")
+                assertEquals(3.35, sample.courtPosition.x, 1e-6, "mark $bad")
+            }
+            val actual = assertNotNull(assertNotNull(ReplayCamera.calibrate(tapped, 1920, 1080)).project(air))
+            assertEquals(target.x, actual.x, .001, "mark $bad")
+            assertEquals(target.y, actual.y, .001, "mark $bad")
+            assertEquals(p, tapped.pixels())
+        }
+    }
+
+    @Test fun aSecondBadCornerMustNotHideBehindTheFitToTheFirstElevenMarks() {
+        val two = marks.copy(
+            topLeft = Point(marks.topLeft.x + 6, marks.topLeft.y - 12),
+            bottomRight = Point(marks.bottomRight.x + 12, marks.bottomRight.y + 12),
+        )
+        assertSame(two, two.trackingCourt(1920.0, 1080.0))
+        assertSame(marks, marks.trackingCourt(1920.0, 1080.0))
+        val swapped = marks.copy(topLeft = marks.topRight, topRight = marks.topLeft)
+        assertSame(swapped, swapped.trackingCourt(1920.0, 1080.0))
+        assertFalse(NearPlayerSelector(swapped, 1920.0, 1080.0).usable)
     }
 
     // Independent reference flight sampled at irregular presentation times.
@@ -72,6 +109,13 @@ class CourtReplayTest {
         val replay = assertNotNull(CourtReplay.fromTracks(sides[0].track,sides[1].track,25.0,data))
         assertEquals(1, replay.shotCount)
         assertEquals(1.1, replay.start, .001)
+        val profile = replay.shotHeights(0)
+        assertTrue(profile.isNotEmpty())
+        assertEquals(replay.shotTime(0), profile.first().x, .001)
+        assertTrue(profile.maxOf { it.y } > 3.0)
+        assertEquals(profile.maxOf { it.y }, replay.highestShot, .00001)
+        assertTrue(profile.zipWithNext().all { (a, b) -> b.x >= a.x })
+        assertTrue(replay.shotHeights(1).isEmpty())
         val frame = replay.frameAt(1.629)
         val shuttle = assertNotNull(frame.shuttle)
         assertEquals(3.17135, shuttle.y, .10)
@@ -80,6 +124,38 @@ class CourtReplayTest {
         assertNotNull(frame.far)
         assertNull(replay.frameAt(2.4).shuttle)
         assertNull(replay.frameAt(2.4).near)
+    }
+
+    @Test fun aTwoFrameJumpToAnotherCourtDoesNotCutTheMeasuredFlight() {
+        val disturbed = raw.copy(frames = raw.frames.mapIndexed { i, f ->
+            if (i in 21..22) f.copy(shuttle = RawShuttle(1770f + i, 412f, 1f, true)) else f
+        })
+        val record = Json.decodeFromString<ReplayData>(assertNotNull(reconstructReplay(disturbed, marks, sides)))
+        val path = record.flights.single().path
+        assertEquals(samples.first().first, path.first().time)
+        assertEquals(samples.last().first, path.last().time)
+        assertEquals(samples.indices.filterNot { it in 21..22 }.map { samples[it].first }, path.map { it.time })
+        assertEquals(1791f, disturbed.frames[21].shuttle?.x)
+        val replay = assertNotNull(CourtReplay.fromTracks(sides[0].track, sides[1].track, 25.0,
+            reconstructReplay(disturbed, marks, sides)))
+        val measured = assertNotNull(replay.frameAt(1.98).shuttle)
+        assertTrue(measured.z < 0 && measured.y > 1.0)
+    }
+
+    @Test fun aTurnOrPoorSupportIsNotAnIsolatedDetectionOnAnotherCourt() {
+        val points = listOf(772 to 519, 767 to 509, 764 to 496, 1857 to 455, 1882 to 458,
+            753 to 468, 748 to 463, 743 to 459)
+        val track = points.mapIndexed { i, (x,y) ->
+            Observation(i / 30.0, Point(x.toDouble(),y.toDouble()), 1.0, emptyList(), emptyList())
+        }
+        assertTrue(track.detourAt(3, 1.0))
+        assertTrue(track.map { it.copy(pixel = Point(it.pixel.x/2,it.pixel.y/2)) }.detourAt(3, .5))
+        fun changed(i: Int, sample: Observation) = track.toMutableList().apply { set(i, sample) }.detourAt(3, 1.0)
+        assertFalse(changed(1, track[1].copy(weight = .75)))
+        assertFalse(changed(5, track[5].copy(time = .20)))
+        assertFalse(changed(6, track[6].copy(pixel = Point(760.0,480.0))))
+        assertFalse(changed(4, track[4].copy(pixel = Point(600.0,450.0))))
+        assertFalse(track.dropLast(1).detourAt(3, 1.0))
     }
 
     @Test fun oneMeasuredShuttleDoesNotCountTwiceWhenDetectorsAgree() {
@@ -130,6 +206,8 @@ class CourtReplayTest {
         val replay = assertNotNull(CourtReplay.fromTracks(sides[0].track,sides[1].track,25.0,data))
         assertEquals(0, replay.shotCount)
         assertNull(replay.frameAt(1.65).shuttle)
+        assertTrue(replay.shotHeights(0).isEmpty())
+        assertEquals(0.0, replay.highestShot)
     }
 
     @Test fun angleChangesTheViewWithoutChangingTheMeasurements() {
@@ -154,6 +232,24 @@ class CourtReplayTest {
         }
     }
 
+    @Test fun unusableTimelineFallsBackToBothTracksAtTheirOriginalFrameRate() {
+        val near = PlayerTrack(listOf(PlayerSample(10, Point(1.0, 9.0)), PlayerSample(11, Point(2.0, 9.0))), 2, emptyMap())
+        val far = PlayerTrack(listOf(PlayerSample(12, Point(1.0, 2.0))), 1, emptyMap())
+        for (data in listOf(
+            """{"firstFrame":10,"times":[],"flights":[]}""",
+            """{"firstFrame":20,"times":[1.0,1.1,1.2],"flights":[]}""",
+            """{"firstFrame":10,"times":[1.0,1.1],"flights":[]}""",
+        )) {
+            val replay = assertNotNull(CourtReplay.fromTracks(near, far, 25.0, data), data)
+            assertFalse(replay.hasSourceTimes)
+            assertEquals(0.40, replay.start, 0.00001)
+            assertEquals(0.48, replay.end, 0.00001)
+            assertNotNull(replay.frameAt(0.40).near)
+            assertNotNull(replay.frameAt(0.48).far)
+            assertEquals(0, replay.shotCount)
+        }
+    }
+
     @Test fun oldTrackUsesOnlyMeasuredPositionsAndSkipsLongGaps() {
         val track = PlayerTrack(listOf(PlayerSample(10,Point(3.05,9.7)),PlayerSample(50,Point(4.0,10.0))),2,emptyMap())
         val replay = assertNotNull(CourtReplay.fromTracks(track,null,25.0,null))
@@ -161,5 +257,17 @@ class CourtReplayTest {
         assertNull(replay.frameAt(.9).near)
         assertEquals(0, replay.shotCount)
         assertNull(CourtReplay.fromTracks(null,null,25.0,null))
+    }
+
+    @Test fun wideCheckRejectsAHighShuttleAndAProjectionNearTheLine() {
+        val camera = assertNotNull(ReplayCamera.calibrate(marks, 1920, 1080))
+        fun candidate(x: Double, h: Double) = camera.possibleWide(
+            pixel(x-.4, h+.45, 6.4), pixel(x-.2, h+.25, 6.4), pixel(x, h, 6.4)
+        )
+        assertTrue(candidate(3.35, .1))
+        assertFalse(candidate(2.63, .1))
+        assertFalse(candidate(3.35, 3.5))
+        val p = pixel(3.3, .1, 6.4)
+        assertFalse(camera.possibleWide(p, p, p))
     }
 }

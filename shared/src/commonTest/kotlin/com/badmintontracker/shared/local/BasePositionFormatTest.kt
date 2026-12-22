@@ -1,12 +1,24 @@
 package com.badmintontracker.shared.local
 
 import com.badmintontracker.analysis.geometry.Point
+import com.badmintontracker.analysis.player.BasePositions
 import com.badmintontracker.analysis.player.CourtSide
+import io.kotest.matchers.string.shouldContain
 import com.badmintontracker.analysis.player.RallyBase
 import io.kotest.matchers.shouldBe
 import kotlin.test.Test
 
 class BasePositionFormatTest {
+
+    @Test
+    fun only_reliable_rallies_count_towards_the_typical_position() {
+        val reliable = RallyBase(2, Point(3.05, 10.0), 20, 1.0)
+        val sparse = RallyBase(3, Point(3.05, 12.5), 100, 0.33)
+        val mixed = BasePositions(listOf(reliable, sparse), reliable.position)
+        describeTypicalBase(mixed, CourtSide.NEAR) shouldContain "1 reliable rally"
+        describeTypicalBase(mixed, CourtSide.NEAR) shouldContain "1.32 m"
+        describeTypicalBase(BasePositions(listOf(sparse), null), CourtSide.NEAR) shouldContain "unavailable"
+    }
 
     @Test
     fun a_base_behind_the_service_line_and_left_of_centre() {

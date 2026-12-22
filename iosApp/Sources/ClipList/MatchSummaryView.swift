@@ -20,13 +20,13 @@ struct MatchLabelStripView: View {
             }
             if overflow > 0 {
                 Text("+\(overflow)")
-                    .shuttlType(ShuttlType.labelSmall)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.labelSmall)
+                    .foregroundStyle(Volleya.textSecondary)
             }
             Spacer()
             Image(systemName: "chevron.right")
-                .shuttlType(ShuttlType.bodySmall)
-                .foregroundStyle(Shuttl.textSecondary)
+                .volleyaType(VolleyaType.bodySmall)
+                .foregroundStyle(Volleya.textSecondary)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
@@ -44,8 +44,8 @@ private struct LabelCountChip: View {
                 colorKey: label.colorKey
             )
             Text("\(label.count)")
-                .shuttlType(ShuttlType.labelSmall, monospacedDigit: true)
-                .foregroundStyle(Shuttl.textSecondary)
+                .volleyaType(VolleyaType.labelSmall, monospacedDigit: true)
+                .foregroundStyle(Volleya.textSecondary)
         }
     }
 }
@@ -63,7 +63,7 @@ struct MatchSummarySheet: View {
             List {
                 ForEach(Array(summary.labels.enumerated()), id: \.offset) { _, label in
                     LabelShareRow(label: label)
-                        .listRowBackground(Color.clear)
+                        .listRowBackground(Courtside.enabled ? Courtside.surface : Color.clear)
                 }
                 if let name = topRallyName, let top = summary.topRally {
                     Button {
@@ -72,12 +72,12 @@ struct MatchSummarySheet: View {
                     } label: {
                         HStack {
                             Text("Most labelled · \(name) · \(labelledNotes(top.labelCount))")
-                                .shuttlType(ShuttlType.titleMedium)
-                                .foregroundStyle(Shuttl.text)
+                                .volleyaType(VolleyaType.titleMedium)
+                                .foregroundStyle(Volleya.text)
                             Spacer()
                             Image(systemName: "chevron.right")
-                                .shuttlType(ShuttlType.bodySmall)
-                                .foregroundStyle(Shuttl.textSecondary)
+                                .volleyaType(VolleyaType.bodySmall)
+                                .foregroundStyle(Volleya.textSecondary)
                         }
                     }
                     .listRowBackground(Color.clear)
@@ -85,8 +85,8 @@ struct MatchSummarySheet: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Shuttl.bg)
-            .shuttlNavigationBarBackground()
+            .background(Volleya.bg)
+            .volleyaNavigationBarBackground()
             .navigationTitle(labelledNotes(summary.labelledNoteCount))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -95,7 +95,7 @@ struct MatchSummarySheet: View {
                 }
             }
         }
-        .presentationBackground(Shuttl.bg)
+        .presentationBackground(Volleya.bg)
     }
 }
 
@@ -104,7 +104,7 @@ private struct LabelShareRow: View {
 
     private var swatch: LabelColor? { LabelColor.companion.from(key: label.colorKey) }
     private var barColor: Color {
-        swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Shuttl.accent
+        swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Volleya.accent
     }
 
     var body: some View {
@@ -113,12 +113,12 @@ private struct LabelShareRow: View {
                 LabelBadge(name: label.name, colorKey: label.colorKey)
                 Spacer()
                 Text("\(label.count)   \(label.sharePercent)%")
-                    .shuttlType(ShuttlType.labelSmall, monospacedDigit: true)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.labelSmall, monospacedDigit: true)
+                    .foregroundStyle(Volleya.textSecondary)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Shuttl.bgTertiary)
+                    Capsule().fill(Courtside.enabled ? Volleya.borderSecondary : Volleya.bgTertiary)
                     // A label rounding to 0% still gets a visible sliver: the
                     // percentage stays honest, the bar stays present.
                     Capsule().fill(barColor)
@@ -127,7 +127,7 @@ private struct LabelShareRow: View {
             }
             .frame(height: 6)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Courtside.enabled ? 10 : 4)
     }
 }
 

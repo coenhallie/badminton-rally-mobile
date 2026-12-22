@@ -39,17 +39,19 @@ data class ScoreTagSummary(
 fun buildScoreTagSummary(state: MatchState): ScoreTagSummary {
     // Recency is the position in the timeline, so a rally's tags and a moment's
     // share one scale.
-    val refs = matchTimeline(state).flatMapIndexed { index, entry ->
+    val timeline = matchTimeline(state)
+    val refs = timeline.flatMapIndexed { index, entry ->
         val tags = when (entry) {
             is TimelineEntry.Rally -> entry.point.tags
             is TimelineEntry.Moment -> entry.moment.tags
+            is TimelineEntry.Correction -> emptyList()
         }
         tags.mapNotNull { tag ->
             val name = tag.labelName.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             LabelRef(name = name, colorKey = tag.labelColor, recency = index.toLong(), tieBreak = "")
         }
     }
-    val tagged = state.points.count { point -> point.tags.any { it.labelName.isNotBlank() } }
+    val tagged = timeline.count { it is TimelineEntry.Rally && it.point.tags.any { tag -> tag.labelName.isNotBlank() } }
     if (tagged == 0 && state.moments.isEmpty()) return ScoreTagSummary.EMPTY
     return ScoreTagSummary(taggedPointCount = tagged, momentCount = state.moments.size, labels = rollUpLabels(refs))
 }
@@ -72,6 +74,7 @@ fun exportMatchText(log: ScoreLog, players: List<Player>, zone: TimeZone): Strin
 
     val rows = timeline.map { entry ->
         when (entry) {
+            is TimelineEntry.Correction -> entry.label
             is TimelineEntry.Rally -> {
                 val point = entry.point
                 val score = "${point.scoreAfter.home}-${point.scoreAfter.away}"

@@ -67,9 +67,9 @@ fun outsideLinesM(court: Point, side: CourtSide): Double {
  */
 fun chooseSidePath(frames: List<List<SideCandidate>>, fps: Double): IntArray {
     val chosen = IntArray(frames.size) { -1 }
-    if (frames.isEmpty()) return chosen
-    val maxSkipFrames = max(1, (MAX_SKIP_S * fps).roundToInt())
-    val best = frames.map { DoubleArray(it.size) }
+    if (frames.isEmpty() || !fps.isFinite() || fps <= 0.0) return chosen
+    val maxSkipFrames = max(1, (MAX_SKIP_S * fps).coerceAtMost(Int.MAX_VALUE.toDouble()).roundToInt())
+    val best = frames.map { DoubleArray(it.size) { Double.POSITIVE_INFINITY } }
     // The node each node was reached from: an earlier continuation or, after
     // a restart, the cheapest path's last node. -1 for a path's first node.
     val fromFrame = frames.map { IntArray(it.size) { -1 } }
@@ -82,10 +82,13 @@ fun chooseSidePath(frames: List<List<SideCandidate>>, fps: Double): IntArray {
     for (i in frames.indices) {
         val candidates = frames[i]
         if (candidates.isEmpty()) continue
-        val leastOutside = candidates.minOf { it.outsideM }
+        val leastOutside = candidates.asSequence().map { it.outsideM }.filter { it.isFinite() }.minOrNull() ?: continue
+        var anyFinite = false
         for ((j, c) in candidates.withIndex()) {
-            val own = -REWARD - ln(max(c.confidence.toDouble(), 1e-3)) +
-                OUTSIDE_PER_M * (c.outsideM - leastOutside)
+            if (!c.court.x.isFinite() || !c.court.y.isFinite() || !c.outsideM.isFinite()) continue
+            anyFinite = true
+            val conf = if (c.confidence.isFinite()) max(c.confidence.toDouble(), 1e-3) else 1e-3
+            val own = -REWARD - ln(conf) + OUTSIDE_PER_M * (c.outsideM - leastOutside)
             // A path's first node starts free. Picking up again after an
             // earlier piece keeps that piece; it costs RESTART only when the
             // piece ended within MAX_SKIP_S, where a restart is a jump to
@@ -108,8 +111,9 @@ fun chooseSidePath(frames: List<List<SideCandidate>>, fps: Double): IntArray {
                 val gap = c.frame - frames[k][0].frame
                 if (gap > maxSkipFrames) break
                 for ((q, prev) in frames[k].withIndex()) {
+                    if (!best[k][q].isFinite()) continue
                     val d = hypot(c.court.x - prev.court.x, c.court.y - prev.court.y)
-                    if (d > MAX_SPEED_MPS * gap / fps + NOISE_M) continue
+                    if (!d.isFinite() || d > MAX_SPEED_MPS * gap / fps + NOISE_M) continue
                     val cost = best[k][q] + SKIP_PER_FRAME * (gap - 1) + MOVE_PER_M * d
                     if (cost < choice) {
                         choice = cost
@@ -122,6 +126,7 @@ fun chooseSidePath(frames: List<List<SideCandidate>>, fps: Double): IntArray {
             fromFrame[i][j] = pf
             fromIndex[i][j] = pi
         }
+        if (!anyFinite) continue
         seen.add(i)
         for (j in candidates.indices) {
             if (best[i][j] < bestCost) {
@@ -164,11 +169,15 @@ fun chooseSidePath(frames: List<List<SideCandidate>>, fps: Double): IntArray {
  * of their own lasts longer than a walk across the net line.
  */
 fun crossedFrom(own: List<PlayerSample>, other: List<PlayerSample>, fps: Double): Set<Int> {
-    if (own.isEmpty() || other.isEmpty()) return emptySet()
-    val maxSkipFrames = max(1, (MAX_SKIP_S * fps).roundToInt())
+    if (own.isEmpty() || other.isEmpty() || !fps.isFinite() || fps <= 0.0) return emptySet()
+    val maxSkipFrames = max(1, (MAX_SKIP_S * fps).coerceAtMost(Int.MAX_VALUE.toDouble()).roundToInt())
     fun reach(gap: Int) = MAX_SPEED_MPS * gap / fps + NOISE_M
     fun dist(a: PlayerSample, b: PlayerSample) =
         hypot(a.courtPosition.x - b.courtPosition.x, a.courtPosition.y - b.courtPosition.y)
+    fun within(a: PlayerSample, b: PlayerSample, gap: Int): Boolean {
+        val d = dist(a, b)
+        return d.isFinite() && d <= reach(gap)
+    }
 
     val sortedOther = other.sortedBy { it.frame }
     val otherFrames = IntArray(sortedOther.size) { sortedOther[it].frame }
@@ -187,7 +196,7 @@ fun crossedFrom(own: List<PlayerSample>, other: List<PlayerSample>, fps: Double)
     for (sample in own.sortedBy { it.frame }) {
         val last = pieces.lastOrNull()?.last()
         val gap = if (last == null) Int.MAX_VALUE else sample.frame - last.frame
-        if (last == null || gap > maxSkipFrames || dist(last, sample) > reach(gap)) {
+        if (last == null || gap > maxSkipFrames || !within(last, sample, gap)) {
             pieces.add(mutableListOf(sample))
         } else {
             pieces.last().add(sample)
@@ -204,8 +213,8 @@ fun crossedFrom(own: List<PlayerSample>, other: List<PlayerSample>, fps: Double)
         val before = sortedOther.getOrNull(at - 1)?.takeIf { first.frame - it.frame <= maxSkipFrames }
         val after = sortedOther.getOrNull(firstAtOrAfter(last.frame + 1))
             ?.takeIf { it.frame - last.frame <= maxSkipFrames }
-        val fromOther = before != null && dist(before, first) <= reach(first.frame - before.frame)
-        val toOther = after != null && dist(last, after) <= reach(after.frame - last.frame)
+        val fromOther = before != null && within(before, first, first.frame - before.frame)
+        val toOther = after != null && within(last, after, after.frame - last.frame)
         if (fromOther || toOther) piece.forEach { crossed.add(it.frame) }
     }
     return crossed

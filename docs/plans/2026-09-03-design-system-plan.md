@@ -4,7 +4,7 @@
 
 **Goal:** Swap both clients onto the new palette, Archivo typography and rounded shape scale from the badminton-design mock, changing no screen layout.
 
-**Architecture:** Both clients already centralise design tokens (`ui/theme/*.kt` on Android, `Theme/ShuttlTheme.swift` on iOS), so the values change in one place per platform and every screen inherits them. Two structural changes go in first: raw colour values are lifted out into a palette holding plain integers, so contrast rules can be asserted by a pure unit test with no Compose or UIKit runtime; and an `onAccent` token replaces the hardcoded `.black` / `Color.Black` scattered across accent-filled surfaces.
+**Architecture:** Both clients already centralise design tokens (`ui/theme/*.kt` on Android, `Theme/VolleyaTheme.swift` on iOS), so the values change in one place per platform and every screen inherits them. Two structural changes go in first: raw colour values are lifted out into a palette holding plain integers, so contrast rules can be asserted by a pure unit test with no Compose or UIKit runtime; and an `onAccent` token replaces the hardcoded `.black` / `Color.Black` scattered across accent-filled surfaces.
 
 **Tech Stack:** Kotlin / Jetpack Compose Material 3 (Android), Swift / SwiftUI (iOS), XcodeGen for the iOS project, Gradle, XCTest, kotlin.test with kotest assertions.
 
@@ -113,34 +113,34 @@ xcodebuild test -project iosApp/iosApp.xcodeproj -scheme iosApp \
 
 | File | Responsibility |
 | --- | --- |
-| `androidApp/src/main/java/com/badmintontracker/android/ui/theme/ShuttlPalette.kt` | NEW. Raw `Long` ARGB constants, light and dark. No Compose types, so unit tests read it directly. |
-| `.../ui/theme/ShuttlColors.kt` | MODIFY. Builds `ColorScheme` and `ShuttlExtendedColors` from `ShuttlPalette`. Gains `onAccent`, `textMuted`. |
-| `.../ui/theme/ShuttlShapes.kt` | MODIFY. Rounded scale replaces the all-0dp scale. |
-| `.../ui/theme/ShuttlRadius.kt` | NEW. The `pill` constant, which M3's `Shapes` has no slot for. |
-| `.../ui/theme/ShuttlType.kt` | MODIFY. Archivo family and the new scale. |
+| `androidApp/src/main/java/com/badmintontracker/android/ui/theme/VolleyaPalette.kt` | NEW. Raw `Long` ARGB constants, light and dark. No Compose types, so unit tests read it directly. |
+| `.../ui/theme/VolleyaColors.kt` | MODIFY. Builds `ColorScheme` and `VolleyaExtendedColors` from `VolleyaPalette`. Gains `onAccent`, `textMuted`. |
+| `.../ui/theme/VolleyaShapes.kt` | MODIFY. Rounded scale replaces the all-0dp scale. |
+| `.../ui/theme/VolleyaRadius.kt` | NEW. The `pill` constant, which M3's `Shapes` has no slot for. |
+| `.../ui/theme/VolleyaType.kt` | MODIFY. Archivo family and the new scale. |
 | `androidApp/src/main/res/font/` | NEW. Four static Archivo TTFs plus `OFL.txt`. |
-| `androidApp/src/test/java/.../ui/theme/ShuttlPaletteTest.kt` | NEW. Contrast rules. |
-| `androidApp/src/test/java/.../ui/theme/ShuttlShapesTest.kt` | NEW. Shape scale values. |
-| `androidApp/src/test/java/.../ui/theme/ArchivoAssetTest.kt` | NEW. Font files present and named as `ShuttlType` expects. |
+| `androidApp/src/test/java/.../ui/theme/VolleyaPaletteTest.kt` | NEW. Contrast rules. |
+| `androidApp/src/test/java/.../ui/theme/VolleyaShapesTest.kt` | NEW. Shape scale values. |
+| `androidApp/src/test/java/.../ui/theme/ArchivoAssetTest.kt` | NEW. Font files present and named as `VolleyaType` expects. |
 
 **iOS**
 
 | File | Responsibility |
 | --- | --- |
-| `iosApp/Sources/Theme/ShuttlPalette.swift` | NEW. Raw `UInt32` pairs, light and dark. |
-| `iosApp/Sources/Theme/ShuttlTheme.swift` | MODIFY. `Color` accessors derived from `ShuttlPalette`. Gains `onAccent`, `textMuted`. |
-| `iosApp/Sources/Theme/ShuttlRadius.swift` | NEW. Shape scale. |
-| `iosApp/Sources/Theme/ShuttlType.swift` | NEW. Archivo font styles mirroring `ShuttlType.kt`. |
+| `iosApp/Sources/Theme/VolleyaPalette.swift` | NEW. Raw `UInt32` pairs, light and dark. |
+| `iosApp/Sources/Theme/VolleyaTheme.swift` | MODIFY. `Color` accessors derived from `VolleyaPalette`. Gains `onAccent`, `textMuted`. |
+| `iosApp/Sources/Theme/VolleyaRadius.swift` | NEW. Shape scale. |
+| `iosApp/Sources/Theme/VolleyaType.swift` | NEW. Archivo font styles mirroring `VolleyaType.kt`. |
 | `iosApp/Resources/Fonts/` | NEW. Four static Archivo TTFs plus `OFL.txt`. |
 | `iosApp/project.yml` | MODIFY. `Resources` added to sources, `UIAppFonts` added to `info.properties`. |
-| `iosApp/Tests/ShuttlPaletteTests.swift` | NEW. Contrast rules. |
-| `iosApp/Tests/ShuttlRadiusTests.swift` | NEW. Shape scale values. |
+| `iosApp/Tests/VolleyaPaletteTests.swift` | NEW. Contrast rules. |
+| `iosApp/Tests/VolleyaRadiusTests.swift` | NEW. Shape scale values. |
 | `iosApp/Tests/ArchivoFontTests.swift` | NEW. Every weight resolves by PostScript name at runtime. |
 
 **Call sites routed through tokens** (no layout change): `PrimaryButtonStyle.swift`,
 `PointsFacet.swift`, `MatchView.swift`, `ClipListView.swift`, `LocalVideoSection.swift`,
 `AddAnnotationSheet.swift`, `PlaybackControlBar.swift`, `CourtMarkingView.swift`,
-`SchematicCourtGuide.swift` on iOS; `ShuttlColors.kt`'s `onPrimary` on Android.
+`SchematicCourtGuide.swift` on iOS; `VolleyaColors.kt`'s `onPrimary` on Android.
 
 ---
 
@@ -231,17 +231,17 @@ the same commit, because a palette split that keeps the old values would be a
 refactor with no deliverable.
 
 **Files:**
-- Create: `iosApp/Sources/Theme/ShuttlPalette.swift`
-- Modify: `iosApp/Sources/Theme/ShuttlTheme.swift`
-- Test: `iosApp/Tests/ShuttlPaletteTests.swift`
+- Create: `iosApp/Sources/Theme/VolleyaPalette.swift`
+- Modify: `iosApp/Sources/Theme/VolleyaTheme.swift`
+- Test: `iosApp/Tests/VolleyaPaletteTests.swift`
 
 **Interfaces:**
 - Consumes: nothing.
-- Produces: `enum ShuttlPalette` with `static let <token>: (light: UInt32, dark: UInt32)` for every token in the Global Constants palette table. `Shuttl.<token>` keeps returning `Color` with the same names as today, plus `Shuttl.onAccent` and `Shuttl.textMuted`.
+- Produces: `enum VolleyaPalette` with `static let <token>: (light: UInt32, dark: UInt32)` for every token in the Global Constants palette table. `Volleya.<token>` keeps returning `Color` with the same names as today, plus `Volleya.onAccent` and `Volleya.textMuted`.
 
 - [ ] **Step 1: Write the failing test**
 
-Create `iosApp/Tests/ShuttlPaletteTests.swift`:
+Create `iosApp/Tests/VolleyaPaletteTests.swift`:
 
 ```swift
 import XCTest
@@ -250,7 +250,7 @@ import XCTest
 /// The palette's accessibility rules, asserted rather than trusted. The mock is
 /// dark-only, so the light values are a derivation and nothing but a test keeps
 /// that derivation honest as the palette is edited.
-final class ShuttlPaletteTests: XCTestCase {
+final class VolleyaPaletteTests: XCTestCase {
 
     // MARK: WCAG 2.1 relative luminance and contrast
 
@@ -282,7 +282,7 @@ final class ShuttlPaletteTests: XCTestCase {
     /// out of a token's pair. Both themes get every rule; a light palette that
     /// only ever gets eyeballed in dark is how the derivation goes wrong.
     private func eachTheme(
-        _ body: (_ name: String, _ pick: (ShuttlPalette.Pair) -> UInt32) -> Void
+        _ body: (_ name: String, _ pick: (VolleyaPalette.Pair) -> UInt32) -> Void
     ) {
         body("light") { $0.light }
         body("dark") { $0.dark }
@@ -291,15 +291,15 @@ final class ShuttlPaletteTests: XCTestCase {
     func testBodyTextClearsAAOnEverySurface() {
         eachTheme { theme, pick in
             let backgrounds = [
-                ("bg", pick(ShuttlPalette.bg)),
-                ("bgSecondary", pick(ShuttlPalette.bgSecondary)),
-                ("bgTertiary", pick(ShuttlPalette.bgTertiary)),
+                ("bg", pick(VolleyaPalette.bg)),
+                ("bgSecondary", pick(VolleyaPalette.bgSecondary)),
+                ("bgTertiary", pick(VolleyaPalette.bgTertiary)),
             ]
             let foregrounds = [
-                ("text", pick(ShuttlPalette.text)),
-                ("textHeading", pick(ShuttlPalette.textHeading)),
-                ("textSecondary", pick(ShuttlPalette.textSecondary)),
-                ("textTertiary", pick(ShuttlPalette.textTertiary)),
+                ("text", pick(VolleyaPalette.text)),
+                ("textHeading", pick(VolleyaPalette.textHeading)),
+                ("textSecondary", pick(VolleyaPalette.textSecondary)),
+                ("textTertiary", pick(VolleyaPalette.textTertiary)),
             ]
             for (fgName, fg) in foregrounds {
                 for (bgName, bg) in backgrounds {
@@ -314,7 +314,7 @@ final class ShuttlPaletteTests: XCTestCase {
 
     func testMutedTextClearsLargeTextThresholdOnly() {
         eachTheme { theme, pick in
-            let ratio = contrast(pick(ShuttlPalette.textMuted), pick(ShuttlPalette.bg))
+            let ratio = contrast(pick(VolleyaPalette.textMuted), pick(VolleyaPalette.bg))
             // Muted is the hero line and nothing else. It is allowed to sit below
             // the body threshold, which is precisely why it is a separate token
             // from textTertiary rather than the same grey used at two sizes.
@@ -326,7 +326,7 @@ final class ShuttlPaletteTests: XCTestCase {
     func testAccentCarriesOnAccentText() {
         eachTheme { theme, pick in
             XCTAssertGreaterThanOrEqual(
-                contrast(pick(ShuttlPalette.onAccent), pick(ShuttlPalette.accent)), 4.5,
+                contrast(pick(VolleyaPalette.onAccent), pick(VolleyaPalette.accent)), 4.5,
                 "\(theme) onAccent is unreadable on the accent fill"
             )
         }
@@ -337,12 +337,12 @@ final class ShuttlPaletteTests: XCTestCase {
         // brightens the light accent until it passes as text, this fails and they
         // have to decide deliberately rather than by accident.
         XCTAssertLessThan(
-            contrast(ShuttlPalette.accent.light, ShuttlPalette.bg.light), 4.5,
+            contrast(VolleyaPalette.accent.light, VolleyaPalette.bg.light), 4.5,
             "light accent now passes as text; the fill-only rule needs revisiting"
         )
         eachTheme { theme, pick in
             XCTAssertGreaterThanOrEqual(
-                contrast(pick(ShuttlPalette.accentDark), pick(ShuttlPalette.bg)), 4.5,
+                contrast(pick(VolleyaPalette.accentDark), pick(VolleyaPalette.bg)), 4.5,
                 "\(theme) accentDark must be readable as text"
             )
         }
@@ -351,10 +351,10 @@ final class ShuttlPaletteTests: XCTestCase {
     func testDarkPaletteMatchesTheMock() {
         // The dark values are lifted from Rally Home.dc.html. Pinning them stops
         // a well-meaning tweak from silently drifting away from the design.
-        XCTAssertEqual(ShuttlPalette.bg.dark, 0x0B0C0D)
-        XCTAssertEqual(ShuttlPalette.accent.dark, 0x3EE27C)
-        XCTAssertEqual(ShuttlPalette.onAccent.dark, 0x06210F)
-        XCTAssertEqual(ShuttlPalette.textMuted.dark, 0x5D6462)
+        XCTAssertEqual(VolleyaPalette.bg.dark, 0x0B0C0D)
+        XCTAssertEqual(VolleyaPalette.accent.dark, 0x3EE27C)
+        XCTAssertEqual(VolleyaPalette.onAccent.dark, 0x06210F)
+        XCTAssertEqual(VolleyaPalette.textMuted.dark, 0x5D6462)
     }
 }
 ```
@@ -367,28 +367,28 @@ xattr -cr iosApp
 xcodebuild test -project iosApp/iosApp.xcodeproj -scheme iosApp \
   -destination "platform=iOS Simulator,name=iPhone 17 Pro" \
   -derivedDataPath iosApp/build/DerivedData CODE_SIGNING_ALLOWED=NO \
-  -only-testing:iosAppTests/ShuttlPaletteTests
+  -only-testing:iosAppTests/VolleyaPaletteTests
 ```
 
-Expected: compile failure, `cannot find 'ShuttlPalette' in scope`.
+Expected: compile failure, `cannot find 'VolleyaPalette' in scope`.
 
 - [ ] **Step 3: Create the palette**
 
-Create `iosApp/Sources/Theme/ShuttlPalette.swift`:
+Create `iosApp/Sources/Theme/VolleyaPalette.swift`:
 
 ```swift
 import Foundation
 
 /// Every design token as a raw ARGB-less RGB integer, light and dark.
 ///
-/// Separate from `Shuttl`'s `Color` accessors on purpose: a `Color` cannot be
+/// Separate from `Volleya`'s `Color` accessors on purpose: a `Color` cannot be
 /// taken apart again on a device-independent basis, so contrast rules could not
 /// be asserted from a unit test if these values only existed inside one. Mirrors
-/// androidApp's ShuttlPalette.kt, which exists for the same reason.
+/// androidApp's VolleyaPalette.kt, which exists for the same reason.
 ///
 /// Dark is lifted from the badminton-design mock. Light is a derivation, not a
 /// recolour: the mock's `#3EE27C` is 1.6:1 on white and unusable there.
-enum ShuttlPalette {
+enum VolleyaPalette {
     typealias Pair = (light: UInt32, dark: UInt32)
 
     static let bg:              Pair = (0xFFFFFF, 0x0B0C0D)
@@ -402,7 +402,7 @@ enum ShuttlPalette {
     static let textSecondary:   Pair = (0x545C58, 0x8D938F)
     static let textTertiary:    Pair = (0x5F6763, 0x7F8682)
     /// The hero line, and nothing else. Below the 4.5:1 body threshold by
-    /// design; see ShuttlPaletteTests.testMutedTextClearsLargeTextThresholdOnly.
+    /// design; see VolleyaPaletteTests.testMutedTextClearsLargeTextThresholdOnly.
     static let textMuted:       Pair = (0x878E8A, 0x5D6462)
     /// A fill colour. Accent-coloured TEXT uses `accentDark`.
     static let accent:          Pair = (0x16A34A, 0x3EE27C)
@@ -419,57 +419,57 @@ enum ShuttlPalette {
 }
 ```
 
-- [ ] **Step 4: Rewrite the Shuttl accessors on top of it**
+- [ ] **Step 4: Rewrite the Volleya accessors on top of it**
 
-Replace the token block in `iosApp/Sources/Theme/ShuttlTheme.swift`. Keep the
+Replace the token block in `iosApp/Sources/Theme/VolleyaTheme.swift`. Keep the
 `UIColor`/`Color` convenience initialisers at the top of the file exactly as they
-are; only the `enum Shuttl` token list changes. Replace the stale
+are; only the `enum Volleya` token list changes. Replace the stale
 "Sharp corners everywhere" doc comment, which Task 3 makes false.
 
 ```swift
 /// The design tokens, resolved for the current interface style.
 ///
-/// Values live in `ShuttlPalette`; this is the SwiftUI-facing view of them.
-/// Ported from androidApp's ui/theme/ShuttlColors.kt, which mirrors this file
-/// token for token. Radii live in `ShuttlRadius`, type in `ShuttlType`.
-enum Shuttl {
-    private static func token(_ pair: ShuttlPalette.Pair) -> Color {
+/// Values live in `VolleyaPalette`; this is the SwiftUI-facing view of them.
+/// Ported from androidApp's ui/theme/VolleyaColors.kt, which mirrors this file
+/// token for token. Radii live in `VolleyaRadius`, type in `VolleyaType`.
+enum Volleya {
+    private static func token(_ pair: VolleyaPalette.Pair) -> Color {
         Color(light: pair.light, dark: pair.dark)
     }
 
-    static let bg              = token(ShuttlPalette.bg)
-    static let bgSecondary     = token(ShuttlPalette.bgSecondary)
-    static let bgTertiary      = token(ShuttlPalette.bgTertiary)
-    static let bgInput         = token(ShuttlPalette.bgInput)
-    static let border          = token(ShuttlPalette.border)
-    static let borderSecondary = token(ShuttlPalette.borderSecondary)
-    static let textHeading     = token(ShuttlPalette.textHeading)
-    static let text            = token(ShuttlPalette.text)
-    static let textSecondary   = token(ShuttlPalette.textSecondary)
-    static let textTertiary    = token(ShuttlPalette.textTertiary)
-    static let textMuted       = token(ShuttlPalette.textMuted)
-    static let accent          = token(ShuttlPalette.accent)
-    static let onAccent        = token(ShuttlPalette.onAccent)
-    static let accentDark      = token(ShuttlPalette.accentDark)
-    static let error           = token(ShuttlPalette.error)
-    static let warning         = token(ShuttlPalette.warning)
-    static let info            = token(ShuttlPalette.info)
+    static let bg              = token(VolleyaPalette.bg)
+    static let bgSecondary     = token(VolleyaPalette.bgSecondary)
+    static let bgTertiary      = token(VolleyaPalette.bgTertiary)
+    static let bgInput         = token(VolleyaPalette.bgInput)
+    static let border          = token(VolleyaPalette.border)
+    static let borderSecondary = token(VolleyaPalette.borderSecondary)
+    static let textHeading     = token(VolleyaPalette.textHeading)
+    static let text            = token(VolleyaPalette.text)
+    static let textSecondary   = token(VolleyaPalette.textSecondary)
+    static let textTertiary    = token(VolleyaPalette.textTertiary)
+    static let textMuted       = token(VolleyaPalette.textMuted)
+    static let accent          = token(VolleyaPalette.accent)
+    static let onAccent        = token(VolleyaPalette.onAccent)
+    static let accentDark      = token(VolleyaPalette.accentDark)
+    static let error           = token(VolleyaPalette.error)
+    static let warning         = token(VolleyaPalette.warning)
+    static let info            = token(VolleyaPalette.info)
 
     // The two sides of the scoreboard. Deliberately not the accent green and the
     // info blue: those are interface colours sized for a chip, and these are
     // full-bleed halves carrying white numerals, so they are picked for contrast
     // against white first and family resemblance second. Deeper in dark, where a
     // lit-up half at arm's length in a dim hall is the thing to avoid. Mirrors
-    // androidApp's ShuttlExtendedColors.sideHome / sideAway.
-    static let sideHome        = token(ShuttlPalette.sideHome)
-    static let sideAway        = token(ShuttlPalette.sideAway)
+    // androidApp's VolleyaExtendedColors.sideHome / sideAway.
+    static let sideHome        = token(VolleyaPalette.sideHome)
+    static let sideAway        = token(VolleyaPalette.sideAway)
 
     /// Tiny uppercase tracked label - matches Android labelSmall (11sp, medium, 0.05em).
     static func sectionLabel(_ text: String) -> some View {
         Text(text.uppercased())
             .font(.system(size: 11, weight: .medium))
             .kerning(0.55)
-            .foregroundStyle(Shuttl.textSecondary)
+            .foregroundStyle(Volleya.textSecondary)
     }
 }
 ```
@@ -485,7 +485,7 @@ xattr -cr iosApp
 xcodebuild test -project iosApp/iosApp.xcodeproj -scheme iosApp \
   -destination "platform=iOS Simulator,name=iPhone 17 Pro" \
   -derivedDataPath iosApp/build/DerivedData CODE_SIGNING_ALLOWED=NO \
-  -only-testing:iosAppTests/ShuttlPaletteTests
+  -only-testing:iosAppTests/VolleyaPaletteTests
 ```
 
 Expected: all six tests pass.
@@ -499,15 +499,15 @@ commit, not after it.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add iosApp/Sources/Theme/ShuttlPalette.swift \
-        iosApp/Sources/Theme/ShuttlTheme.swift \
-        iosApp/Tests/ShuttlPaletteTests.swift
+git add iosApp/Sources/Theme/VolleyaPalette.swift \
+        iosApp/Sources/Theme/VolleyaTheme.swift \
+        iosApp/Tests/VolleyaPaletteTests.swift
 git commit -m "feat(ios): new palette, with its accessibility rules under test
 
 Dark values come from the badminton-design mock. Light is a derivation
 rather than a recolour, because the mock's accent is 1.6:1 on white.
 
-Raw values move into ShuttlPalette so the contrast rules can be asserted
+Raw values move into VolleyaPalette so the contrast rules can be asserted
 from a unit test: that every text token clears 4.5:1 on all three
 surfaces, that textMuted is allowed below it because it is the hero line
 only, and that the accent stays a fill colour with accentDark carrying
@@ -523,17 +523,17 @@ the raw integers out: the unit test source set has no Robolectric, so a test tha
 needed a Compose `Color` at runtime could not run in CI.
 
 **Files:**
-- Create: `androidApp/src/main/java/com/badmintontracker/android/ui/theme/ShuttlPalette.kt`
-- Modify: `androidApp/src/main/java/com/badmintontracker/android/ui/theme/ShuttlColors.kt`
-- Test: `androidApp/src/test/java/com/badmintontracker/android/ui/theme/ShuttlPaletteTest.kt`
+- Create: `androidApp/src/main/java/com/badmintontracker/android/ui/theme/VolleyaPalette.kt`
+- Modify: `androidApp/src/main/java/com/badmintontracker/android/ui/theme/VolleyaColors.kt`
+- Test: `androidApp/src/test/java/com/badmintontracker/android/ui/theme/VolleyaPaletteTest.kt`
 
 **Interfaces:**
 - Consumes: nothing.
-- Produces: `internal object ShuttlPalette` exposing `data class Pair(val light: Long, val dark: Long)` per token, with the same token names as `ShuttlPalette.swift`. `ShuttlExtendedColors` gains `onAccent: Color` and `textMuted: Color`.
+- Produces: `internal object VolleyaPalette` exposing `data class Pair(val light: Long, val dark: Long)` per token, with the same token names as `VolleyaPalette.swift`. `VolleyaExtendedColors` gains `onAccent: Color` and `textMuted: Color`.
 
 - [ ] **Step 1: Write the failing test**
 
-Create `androidApp/src/test/java/com/badmintontracker/android/ui/theme/ShuttlPaletteTest.kt`:
+Create `androidApp/src/test/java/com/badmintontracker/android/ui/theme/VolleyaPaletteTest.kt`:
 
 ```kotlin
 package com.badmintontracker.android.ui.theme
@@ -547,11 +547,11 @@ import kotlin.test.Test
 /**
  * The palette's accessibility rules, asserted rather than trusted.
  *
- * The mirror of iosApp's ShuttlPaletteTests.swift. Reads raw Longs rather than
+ * The mirror of iosApp's VolleyaPaletteTests.swift. Reads raw Longs rather than
  * Compose Colors on purpose: this source set has no Robolectric, so anything
  * needing an Android runtime could not run here.
  */
-class ShuttlPaletteTest {
+class VolleyaPaletteTest {
 
     private fun channel(c: Long): Double {
         val v = c / 255.0
@@ -568,7 +568,7 @@ class ShuttlPaletteTest {
         return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
     }
 
-    private val themes = listOf<Pair<String, (ShuttlPalette.Tone) -> Long>>(
+    private val themes = listOf<Pair<String, (VolleyaPalette.Tone) -> Long>>(
         "light" to { it.light },
         "dark" to { it.dark },
     )
@@ -583,15 +583,15 @@ class ShuttlPaletteTest {
     fun body_text_clears_aa_on_every_surface() {
         for ((theme, pick) in themes) {
             val backgrounds = listOf(
-                "bg" to pick(ShuttlPalette.bg),
-                "bgSecondary" to pick(ShuttlPalette.bgSecondary),
-                "bgTertiary" to pick(ShuttlPalette.bgTertiary),
+                "bg" to pick(VolleyaPalette.bg),
+                "bgSecondary" to pick(VolleyaPalette.bgSecondary),
+                "bgTertiary" to pick(VolleyaPalette.bgTertiary),
             )
             val foregrounds = listOf(
-                "text" to pick(ShuttlPalette.text),
-                "textHeading" to pick(ShuttlPalette.textHeading),
-                "textSecondary" to pick(ShuttlPalette.textSecondary),
-                "textTertiary" to pick(ShuttlPalette.textTertiary),
+                "text" to pick(VolleyaPalette.text),
+                "textHeading" to pick(VolleyaPalette.textHeading),
+                "textSecondary" to pick(VolleyaPalette.textSecondary),
+                "textTertiary" to pick(VolleyaPalette.textTertiary),
             )
             for ((fgName, fg) in foregrounds) {
                 for ((bgName, bg) in backgrounds) {
@@ -606,7 +606,7 @@ class ShuttlPaletteTest {
     @Test
     fun muted_text_clears_large_text_threshold_only() {
         for ((theme, pick) in themes) {
-            val ratio = contrast(pick(ShuttlPalette.textMuted), pick(ShuttlPalette.bg))
+            val ratio = contrast(pick(VolleyaPalette.textMuted), pick(VolleyaPalette.bg))
             withClue("$theme textMuted") {
                 ratio.shouldBeGreaterThanOrEqual(3.0)
                 // Below the body threshold by design. It is the hero line and
@@ -621,7 +621,7 @@ class ShuttlPaletteTest {
     fun accent_carries_on_accent_text() {
         for ((theme, pick) in themes) {
             withClue("$theme onAccent on accent") {
-                contrast(pick(ShuttlPalette.onAccent), pick(ShuttlPalette.accent))
+                contrast(pick(VolleyaPalette.onAccent), pick(VolleyaPalette.accent))
                     .shouldBeGreaterThanOrEqual(4.5)
             }
         }
@@ -629,10 +629,10 @@ class ShuttlPaletteTest {
 
     @Test
     fun accent_is_a_fill_colour_not_a_text_colour() {
-        contrast(ShuttlPalette.accent.light, ShuttlPalette.bg.light).shouldBeLessThan(4.5)
+        contrast(VolleyaPalette.accent.light, VolleyaPalette.bg.light).shouldBeLessThan(4.5)
         for ((theme, pick) in themes) {
             withClue("$theme accentDark as text") {
-                contrast(pick(ShuttlPalette.accentDark), pick(ShuttlPalette.bg))
+                contrast(pick(VolleyaPalette.accentDark), pick(VolleyaPalette.bg))
                     .shouldBeGreaterThanOrEqual(4.5)
             }
         }
@@ -640,10 +640,10 @@ class ShuttlPaletteTest {
 
     @Test
     fun dark_palette_matches_the_mock() {
-        ShuttlPalette.bg.dark shouldBe 0x0B0C0DL
-        ShuttlPalette.accent.dark shouldBe 0x3EE27CL
-        ShuttlPalette.onAccent.dark shouldBe 0x06210FL
-        ShuttlPalette.textMuted.dark shouldBe 0x5D6462L
+        VolleyaPalette.bg.dark shouldBe 0x0B0C0DL
+        VolleyaPalette.accent.dark shouldBe 0x3EE27CL
+        VolleyaPalette.onAccent.dark shouldBe 0x06210FL
+        VolleyaPalette.textMuted.dark shouldBe 0x5D6462L
     }
 }
 ```
@@ -654,14 +654,14 @@ Add `import io.kotest.assertions.withClue` at the top; it is part of
 - [ ] **Step 2: Run the test and watch it fail**
 
 ```bash
-./gradlew :androidApp:testDebugUnitTest --tests '*ShuttlPaletteTest*'
+./gradlew :androidApp:testDebugUnitTest --tests '*VolleyaPaletteTest*'
 ```
 
-Expected: compile failure, `Unresolved reference: ShuttlPalette`.
+Expected: compile failure, `Unresolved reference: VolleyaPalette`.
 
 - [ ] **Step 3: Create the palette**
 
-Create `androidApp/src/main/java/com/badmintontracker/android/ui/theme/ShuttlPalette.kt`:
+Create `androidApp/src/main/java/com/badmintontracker/android/ui/theme/VolleyaPalette.kt`:
 
 ```kotlin
 package com.badmintontracker.android.ui.theme
@@ -671,13 +671,13 @@ package com.badmintontracker.android.ui.theme
  *
  * Separate from the Compose ColorScheme on purpose: the unit test source set has
  * no Robolectric, so contrast rules could only be asserted against plain values.
- * Mirrors iosApp's ShuttlPalette.swift, which exists for the same reason and
+ * Mirrors iosApp's VolleyaPalette.swift, which exists for the same reason and
  * carries the same token names.
  *
  * Dark is lifted from the badminton-design mock. Light is a derivation, not a
  * recolour: the mock's 0x3EE27C is 1.6:1 on white and unusable there.
  */
-internal object ShuttlPalette {
+internal object VolleyaPalette {
     data class Tone(val light: Long, val dark: Long)
 
     val bg              = Tone(0xFFFFFF, 0x0B0C0D)
@@ -693,7 +693,7 @@ internal object ShuttlPalette {
 
     /**
      * The hero line, and nothing else. Below the 4.5:1 body threshold by design;
-     * see ShuttlPaletteTest.muted_text_clears_large_text_threshold_only.
+     * see VolleyaPaletteTest.muted_text_clears_large_text_threshold_only.
      */
     val textMuted       = Tone(0x878E8A, 0x5D6462)
 
@@ -715,58 +715,58 @@ internal object ShuttlPalette {
 }
 ```
 
-- [ ] **Step 4: Rewrite ShuttlColors.kt on top of it**
+- [ ] **Step 4: Rewrite VolleyaColors.kt on top of it**
 
-Replace the whole body of `ShuttlColors.kt` below the imports. The private
-`Color` vals at the top of the file go away; `ShuttlExtendedColors` gains
+Replace the whole body of `VolleyaColors.kt` below the imports. The private
+`Color` vals at the top of the file go away; `VolleyaExtendedColors` gains
 `onAccent` and `textMuted`; `onPrimary` stops being `Color.Black` and becomes the
 `onAccent` token.
 
 ```kotlin
 private fun Long.toColor(): Color = Color(0xFF000000L or this)
 
-private val ShuttlPalette.Tone.lightColor: Color get() = light.toColor()
-private val ShuttlPalette.Tone.darkColor: Color get() = dark.toColor()
+private val VolleyaPalette.Tone.lightColor: Color get() = light.toColor()
+private val VolleyaPalette.Tone.darkColor: Color get() = dark.toColor()
 
-internal val ShuttlLightColorScheme = lightColorScheme(
-    primary          = ShuttlPalette.accent.lightColor,
-    onPrimary        = ShuttlPalette.onAccent.lightColor,
-    background       = ShuttlPalette.bg.lightColor,
-    onBackground     = ShuttlPalette.textHeading.lightColor,
-    surface          = ShuttlPalette.bg.lightColor,
-    onSurface        = ShuttlPalette.text.lightColor,
-    surfaceVariant   = ShuttlPalette.bgSecondary.lightColor,
-    onSurfaceVariant = ShuttlPalette.textSecondary.lightColor,
-    outline          = ShuttlPalette.borderSecondary.lightColor,
-    outlineVariant   = ShuttlPalette.border.lightColor,
-    error            = ShuttlPalette.error.lightColor,
+internal val VolleyaLightColorScheme = lightColorScheme(
+    primary          = VolleyaPalette.accent.lightColor,
+    onPrimary        = VolleyaPalette.onAccent.lightColor,
+    background       = VolleyaPalette.bg.lightColor,
+    onBackground     = VolleyaPalette.textHeading.lightColor,
+    surface          = VolleyaPalette.bg.lightColor,
+    onSurface        = VolleyaPalette.text.lightColor,
+    surfaceVariant   = VolleyaPalette.bgSecondary.lightColor,
+    onSurfaceVariant = VolleyaPalette.textSecondary.lightColor,
+    outline          = VolleyaPalette.borderSecondary.lightColor,
+    outlineVariant   = VolleyaPalette.border.lightColor,
+    error            = VolleyaPalette.error.lightColor,
     onError          = Color.White,
 )
 
-internal val ShuttlDarkColorScheme = darkColorScheme(
-    primary          = ShuttlPalette.accent.darkColor,
-    onPrimary        = ShuttlPalette.onAccent.darkColor,
-    background       = ShuttlPalette.bg.darkColor,
-    onBackground     = ShuttlPalette.textHeading.darkColor,
-    surface          = ShuttlPalette.bg.darkColor,
-    onSurface        = ShuttlPalette.text.darkColor,
-    surfaceVariant   = ShuttlPalette.bgSecondary.darkColor,
-    onSurfaceVariant = ShuttlPalette.textSecondary.darkColor,
-    outline          = ShuttlPalette.borderSecondary.darkColor,
-    outlineVariant   = ShuttlPalette.border.darkColor,
-    error            = ShuttlPalette.error.darkColor,
+internal val VolleyaDarkColorScheme = darkColorScheme(
+    primary          = VolleyaPalette.accent.darkColor,
+    onPrimary        = VolleyaPalette.onAccent.darkColor,
+    background       = VolleyaPalette.bg.darkColor,
+    onBackground     = VolleyaPalette.textHeading.darkColor,
+    surface          = VolleyaPalette.bg.darkColor,
+    onSurface        = VolleyaPalette.text.darkColor,
+    surfaceVariant   = VolleyaPalette.bgSecondary.darkColor,
+    onSurfaceVariant = VolleyaPalette.textSecondary.darkColor,
+    outline          = VolleyaPalette.borderSecondary.darkColor,
+    outlineVariant   = VolleyaPalette.border.darkColor,
+    error            = VolleyaPalette.error.darkColor,
     onError          = Color.White,
 )
 
 /** Extended palette beyond M3's ColorScheme. */
 @Immutable
-data class ShuttlExtendedColors(
+data class VolleyaExtendedColors(
     val accentDark:   Color,
     val onAccent:     Color,
     val bgInput:      Color,
     val bgTertiary:   Color,
     val textTertiary: Color,
-    /** Display sizes only. See ShuttlPalette.textMuted. */
+    /** Display sizes only. See VolleyaPalette.textMuted. */
     val textMuted:    Color,
     val warning:      Color,
     val info:         Color,
@@ -775,50 +775,50 @@ data class ShuttlExtendedColors(
     val sideAway:     Color,
 )
 
-internal val ShuttlLightExtended = ShuttlExtendedColors(
-    accentDark   = ShuttlPalette.accentDark.lightColor,
-    onAccent     = ShuttlPalette.onAccent.lightColor,
-    bgInput      = ShuttlPalette.bgInput.lightColor,
-    bgTertiary   = ShuttlPalette.bgTertiary.lightColor,
-    textTertiary = ShuttlPalette.textTertiary.lightColor,
-    textMuted    = ShuttlPalette.textMuted.lightColor,
-    warning      = ShuttlPalette.warning.lightColor,
-    info         = ShuttlPalette.info.lightColor,
-    sideHome     = ShuttlPalette.sideHome.lightColor,
-    sideAway     = ShuttlPalette.sideAway.lightColor,
+internal val VolleyaLightExtended = VolleyaExtendedColors(
+    accentDark   = VolleyaPalette.accentDark.lightColor,
+    onAccent     = VolleyaPalette.onAccent.lightColor,
+    bgInput      = VolleyaPalette.bgInput.lightColor,
+    bgTertiary   = VolleyaPalette.bgTertiary.lightColor,
+    textTertiary = VolleyaPalette.textTertiary.lightColor,
+    textMuted    = VolleyaPalette.textMuted.lightColor,
+    warning      = VolleyaPalette.warning.lightColor,
+    info         = VolleyaPalette.info.lightColor,
+    sideHome     = VolleyaPalette.sideHome.lightColor,
+    sideAway     = VolleyaPalette.sideAway.lightColor,
 )
 
-internal val ShuttlDarkExtended = ShuttlExtendedColors(
-    accentDark   = ShuttlPalette.accentDark.darkColor,
-    onAccent     = ShuttlPalette.onAccent.darkColor,
-    bgInput      = ShuttlPalette.bgInput.darkColor,
-    bgTertiary   = ShuttlPalette.bgTertiary.darkColor,
-    textTertiary = ShuttlPalette.textTertiary.darkColor,
-    textMuted    = ShuttlPalette.textMuted.darkColor,
-    warning      = ShuttlPalette.warning.darkColor,
-    info         = ShuttlPalette.info.darkColor,
-    sideHome     = ShuttlPalette.sideHome.darkColor,
-    sideAway     = ShuttlPalette.sideAway.darkColor,
+internal val VolleyaDarkExtended = VolleyaExtendedColors(
+    accentDark   = VolleyaPalette.accentDark.darkColor,
+    onAccent     = VolleyaPalette.onAccent.darkColor,
+    bgInput      = VolleyaPalette.bgInput.darkColor,
+    bgTertiary   = VolleyaPalette.bgTertiary.darkColor,
+    textTertiary = VolleyaPalette.textTertiary.darkColor,
+    textMuted    = VolleyaPalette.textMuted.darkColor,
+    warning      = VolleyaPalette.warning.darkColor,
+    info         = VolleyaPalette.info.darkColor,
+    sideHome     = VolleyaPalette.sideHome.darkColor,
+    sideAway     = VolleyaPalette.sideAway.darkColor,
 )
 
-val LocalShuttlColors = staticCompositionLocalOf { ShuttlLightExtended }
+val LocalVolleyaColors = staticCompositionLocalOf { VolleyaLightExtended }
 
-object ShuttlTheme {
-    val extended: ShuttlExtendedColors
+object VolleyaTheme {
+    val extended: VolleyaExtendedColors
         @Composable @ReadOnlyComposable
-        get() = LocalShuttlColors.current
+        get() = LocalVolleyaColors.current
 }
 ```
 
 Keep the file's existing imports and add nothing beyond what the compiler asks
 for. The `// Web tokens (badminton-tracker/src/app.css) -> Compose colors.`
 comment at the top is now false and is replaced with a pointer to
-`ShuttlPalette.kt`.
+`VolleyaPalette.kt`.
 
 - [ ] **Step 5: Run the test and watch it pass**
 
 ```bash
-./gradlew :androidApp:testDebugUnitTest --tests '*ShuttlPaletteTest*'
+./gradlew :androidApp:testDebugUnitTest --tests '*VolleyaPaletteTest*'
 ```
 
 Expected: six tests pass.
@@ -830,14 +830,14 @@ Expected: six tests pass.
 ```
 
 Expected: PASS. Then `./gradlew :androidApp:assembleDebug` to catch any caller of
-`ShuttlExtendedColors`' constructor that the two new fields broke.
+`VolleyaExtendedColors`' constructor that the two new fields broke.
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add androidApp/src/main/java/com/badmintontracker/android/ui/theme/ShuttlPalette.kt \
-        androidApp/src/main/java/com/badmintontracker/android/ui/theme/ShuttlColors.kt \
-        androidApp/src/test/java/com/badmintontracker/android/ui/theme/ShuttlPaletteTest.kt
+git add androidApp/src/main/java/com/badmintontracker/android/ui/theme/VolleyaPalette.kt \
+        androidApp/src/main/java/com/badmintontracker/android/ui/theme/VolleyaColors.kt \
+        androidApp/src/test/java/com/badmintontracker/android/ui/theme/VolleyaPaletteTest.kt
 git commit -m "feat(android): new palette, with its accessibility rules under test
 
 The mirror of the iOS change: same values, same rules, raw Longs split
@@ -852,24 +852,24 @@ light."
 
 ## Task 3: Shape scale on both platforms
 
-`ShuttlShapes` is currently all `0.dp`, and both theme files carry a doc comment
+`VolleyaShapes` is currently all `0.dp`, and both theme files carry a doc comment
 asserting sharp corners everywhere. The mock reverses that. The comments are
 rewritten, not left contradicting the code.
 
 **Files:**
-- Modify: `androidApp/src/main/java/com/badmintontracker/android/ui/theme/ShuttlShapes.kt`
-- Create: `androidApp/src/main/java/com/badmintontracker/android/ui/theme/ShuttlRadius.kt`
-- Create: `iosApp/Sources/Theme/ShuttlRadius.swift`
-- Test: `androidApp/src/test/java/com/badmintontracker/android/ui/theme/ShuttlShapesTest.kt`
-- Test: `iosApp/Tests/ShuttlRadiusTests.swift`
+- Modify: `androidApp/src/main/java/com/badmintontracker/android/ui/theme/VolleyaShapes.kt`
+- Create: `androidApp/src/main/java/com/badmintontracker/android/ui/theme/VolleyaRadius.kt`
+- Create: `iosApp/Sources/Theme/VolleyaRadius.swift`
+- Test: `androidApp/src/test/java/com/badmintontracker/android/ui/theme/VolleyaShapesTest.kt`
+- Test: `iosApp/Tests/VolleyaRadiusTests.swift`
 
 **Interfaces:**
 - Consumes: nothing.
-- Produces: `ShuttlRadius.pill/extraLarge/large/medium/small/extraSmall` as `Dp` on Android and `CGFloat` on iOS, with identical numbers. `ShuttlShapes` keeps its `Shapes` type and its `MaterialTheme` wiring.
+- Produces: `VolleyaRadius.pill/extraLarge/large/medium/small/extraSmall` as `Dp` on Android and `CGFloat` on iOS, with identical numbers. `VolleyaShapes` keeps its `Shapes` type and its `MaterialTheme` wiring.
 
 - [ ] **Step 1: Write the failing tests**
 
-Create `androidApp/src/test/java/com/badmintontracker/android/ui/theme/ShuttlShapesTest.kt`:
+Create `androidApp/src/test/java/com/badmintontracker/android/ui/theme/VolleyaShapesTest.kt`:
 
 ```kotlin
 package com.badmintontracker.android.ui.theme
@@ -879,47 +879,47 @@ import io.kotest.matchers.shouldBe
 import kotlin.test.Test
 
 /**
- * The shape scale, pinned so it cannot drift from iosApp's ShuttlRadiusTests.
+ * The shape scale, pinned so it cannot drift from iosApp's VolleyaRadiusTests.
  * Two clients rendering the same design at different radii is the exact kind of
  * divergence nobody notices until the screenshots sit side by side.
  */
-class ShuttlShapesTest {
+class VolleyaShapesTest {
     @Test
     fun radius_scale_matches_the_design() {
-        ShuttlRadius.extraSmall shouldBe 8.dp
-        ShuttlRadius.small shouldBe 12.dp
-        ShuttlRadius.medium shouldBe 16.dp
-        ShuttlRadius.large shouldBe 20.dp
-        ShuttlRadius.extraLarge shouldBe 28.dp
-        ShuttlRadius.pill shouldBe 999.dp
+        VolleyaRadius.extraSmall shouldBe 8.dp
+        VolleyaRadius.small shouldBe 12.dp
+        VolleyaRadius.medium shouldBe 16.dp
+        VolleyaRadius.large shouldBe 20.dp
+        VolleyaRadius.extraLarge shouldBe 28.dp
+        VolleyaRadius.pill shouldBe 999.dp
     }
 
     @Test
     fun material_shapes_are_no_longer_square() {
         // Guards the reversal itself: this scale replaced an all-0dp one, and a
         // revert would silently un-round every card in the app.
-        ShuttlShapes.large shouldBe androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
-        ShuttlShapes.medium shouldBe androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+        VolleyaShapes.large shouldBe androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+        VolleyaShapes.medium shouldBe androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
     }
 }
 ```
 
-Create `iosApp/Tests/ShuttlRadiusTests.swift`:
+Create `iosApp/Tests/VolleyaRadiusTests.swift`:
 
 ```swift
 import XCTest
 @testable import iosApp
 
-/// The mirror of androidApp's ShuttlShapesTest. Same numbers, asserted on both
+/// The mirror of androidApp's VolleyaShapesTest. Same numbers, asserted on both
 /// sides so the two clients cannot drift apart unnoticed.
-final class ShuttlRadiusTests: XCTestCase {
+final class VolleyaRadiusTests: XCTestCase {
     func testRadiusScaleMatchesTheDesign() {
-        XCTAssertEqual(ShuttlRadius.extraSmall, 8)
-        XCTAssertEqual(ShuttlRadius.small, 12)
-        XCTAssertEqual(ShuttlRadius.medium, 16)
-        XCTAssertEqual(ShuttlRadius.large, 20)
-        XCTAssertEqual(ShuttlRadius.extraLarge, 28)
-        XCTAssertEqual(ShuttlRadius.pill, 999)
+        XCTAssertEqual(VolleyaRadius.extraSmall, 8)
+        XCTAssertEqual(VolleyaRadius.small, 12)
+        XCTAssertEqual(VolleyaRadius.medium, 16)
+        XCTAssertEqual(VolleyaRadius.large, 20)
+        XCTAssertEqual(VolleyaRadius.extraLarge, 28)
+        XCTAssertEqual(VolleyaRadius.pill, 999)
     }
 }
 ```
@@ -927,9 +927,9 @@ final class ShuttlRadiusTests: XCTestCase {
 - [ ] **Step 2: Run both and watch them fail**
 
 ```bash
-./gradlew :androidApp:testDebugUnitTest --tests '*ShuttlShapesTest*'
+./gradlew :androidApp:testDebugUnitTest --tests '*VolleyaShapesTest*'
 ```
-Expected: `Unresolved reference: ShuttlRadius`.
+Expected: `Unresolved reference: VolleyaRadius`.
 
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -937,13 +937,13 @@ xattr -cr iosApp
 xcodebuild test -project iosApp/iosApp.xcodeproj -scheme iosApp \
   -destination "platform=iOS Simulator,name=iPhone 17 Pro" \
   -derivedDataPath iosApp/build/DerivedData CODE_SIGNING_ALLOWED=NO \
-  -only-testing:iosAppTests/ShuttlRadiusTests
+  -only-testing:iosAppTests/VolleyaRadiusTests
 ```
-Expected: `cannot find 'ShuttlRadius' in scope`.
+Expected: `cannot find 'VolleyaRadius' in scope`.
 
 - [ ] **Step 3: Implement on Android**
 
-Create `androidApp/src/main/java/com/badmintontracker/android/ui/theme/ShuttlRadius.kt`:
+Create `androidApp/src/main/java/com/badmintontracker/android/ui/theme/VolleyaRadius.kt`:
 
 ```kotlin
 package com.badmintontracker.android.ui.theme
@@ -954,10 +954,10 @@ import androidx.compose.ui.unit.dp
  * The shape scale, as raw radii.
  *
  * [pill] has no slot in M3's [androidx.compose.material3.Shapes], which is why
- * this object exists alongside ShuttlShapes rather than inside it. Mirrors
- * iosApp's ShuttlRadius.swift number for number.
+ * this object exists alongside VolleyaShapes rather than inside it. Mirrors
+ * iosApp's VolleyaRadius.swift number for number.
  */
-object ShuttlRadius {
+object VolleyaRadius {
     val extraSmall = 8.dp
     val small      = 12.dp
     val medium     = 16.dp
@@ -969,7 +969,7 @@ object ShuttlRadius {
 }
 ```
 
-Replace `ShuttlShapes.kt` in full:
+Replace `VolleyaShapes.kt` in full:
 
 ```kotlin
 package com.badmintontracker.android.ui.theme
@@ -982,31 +982,31 @@ import androidx.compose.material3.Shapes
  *
  * This replaced an all-0dp scale ported from the web app's flat aesthetic. The
  * two are not reconcilable and the mock wins on mobile, so the web tokens and
- * these have deliberately forked. Radii live in [ShuttlRadius]; this maps them
+ * these have deliberately forked. Radii live in [VolleyaRadius]; this maps them
  * onto M3's slots.
  */
-internal val ShuttlShapes = Shapes(
-    extraSmall = RoundedCornerShape(ShuttlRadius.extraSmall),
-    small      = RoundedCornerShape(ShuttlRadius.small),
-    medium     = RoundedCornerShape(ShuttlRadius.medium),
-    large      = RoundedCornerShape(ShuttlRadius.large),
-    extraLarge = RoundedCornerShape(ShuttlRadius.extraLarge),
+internal val VolleyaShapes = Shapes(
+    extraSmall = RoundedCornerShape(VolleyaRadius.extraSmall),
+    small      = RoundedCornerShape(VolleyaRadius.small),
+    medium     = RoundedCornerShape(VolleyaRadius.medium),
+    large      = RoundedCornerShape(VolleyaRadius.large),
+    extraLarge = RoundedCornerShape(VolleyaRadius.extraLarge),
 )
 ```
 
 - [ ] **Step 4: Implement on iOS**
 
-Create `iosApp/Sources/Theme/ShuttlRadius.swift`:
+Create `iosApp/Sources/Theme/VolleyaRadius.swift`:
 
 ```swift
 import CoreGraphics
 
 /// The shape scale, as raw radii.
 ///
-/// Mirrors androidApp's ShuttlRadius.kt number for number. Use with
-/// `.clipShape(RoundedRectangle(cornerRadius: ShuttlRadius.large))`, or
+/// Mirrors androidApp's VolleyaRadius.kt number for number. Use with
+/// `.clipShape(RoundedRectangle(cornerRadius: VolleyaRadius.large))`, or
 /// `Capsule()` where Android would use `pill`.
-enum ShuttlRadius {
+enum VolleyaRadius {
     static let extraSmall: CGFloat = 8
     static let small: CGFloat = 12
     static let medium: CGFloat = 16
@@ -1034,11 +1034,11 @@ and the iOS `xcodebuild test` without `-only-testing`. Expected: PASS.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add androidApp/src/main/java/com/badmintontracker/android/ui/theme/ShuttlShapes.kt \
-        androidApp/src/main/java/com/badmintontracker/android/ui/theme/ShuttlRadius.kt \
-        androidApp/src/test/java/com/badmintontracker/android/ui/theme/ShuttlShapesTest.kt \
-        iosApp/Sources/Theme/ShuttlRadius.swift \
-        iosApp/Tests/ShuttlRadiusTests.swift
+git add androidApp/src/main/java/com/badmintontracker/android/ui/theme/VolleyaShapes.kt \
+        androidApp/src/main/java/com/badmintontracker/android/ui/theme/VolleyaRadius.kt \
+        androidApp/src/test/java/com/badmintontracker/android/ui/theme/VolleyaShapesTest.kt \
+        iosApp/Sources/Theme/VolleyaRadius.swift \
+        iosApp/Tests/VolleyaRadiusTests.swift
 git commit -m "feat: rounded shape scale on both clients
 
 Reverses the all-0dp scale ported from the web app's flat aesthetic. The
@@ -1278,7 +1278,7 @@ import kotlin.test.Test
  *
  * This source set has no Robolectric, so R.font cannot be resolved here and a
  * real "does the family load" test is not available. What can be checked cheaply
- * is that the four files exist under the exact resource names ShuttlType.kt
+ * is that the four files exist under the exact resource names VolleyaType.kt
  * references, which is the failure that would otherwise surface as every screen
  * silently rendering in the system font. The wiring itself is covered by the
  * visual sweep in Task 9.
@@ -1289,7 +1289,7 @@ class ArchivoAssetTest {
     private val fontDir = File("src/main/res/font")
 
     @Test
-    fun every_weight_referenced_by_shuttl_type_is_present() {
+    fun every_weight_referenced_by_volleya_type_is_present() {
         val required = listOf(
             "archivo_regular.ttf",
             "archivo_medium.ttf",
@@ -1342,7 +1342,7 @@ The same four static instances as iOS, renamed to satisfy Android's
 lowercase resource naming. OFL.txt goes under assets because res/font
 rejects a non-font file.
 
-ArchivoAssetTest guards the filenames ShuttlType.kt is about to
+ArchivoAssetTest guards the filenames VolleyaType.kt is about to
 reference. It cannot check that the family loads, since this source set
 has no Robolectric; the visual sweep covers that."
 ```
@@ -1352,51 +1352,51 @@ has no Robolectric; the visual sweep covers that."
 ## Task 6: Typography scale on both platforms
 
 **Files:**
-- Modify: `androidApp/src/main/java/com/badmintontracker/android/ui/theme/ShuttlType.kt`
-- Create: `iosApp/Sources/Theme/ShuttlType.swift`
-- Modify: `iosApp/Sources/Theme/ShuttlTheme.swift` (`sectionLabel` moves onto Archivo)
-- Test: `iosApp/Tests/ShuttlTypeTests.swift`
-- Test: `androidApp/src/test/java/com/badmintontracker/android/ui/theme/ShuttlTypeTest.kt`
+- Modify: `androidApp/src/main/java/com/badmintontracker/android/ui/theme/VolleyaType.kt`
+- Create: `iosApp/Sources/Theme/VolleyaType.swift`
+- Modify: `iosApp/Sources/Theme/VolleyaTheme.swift` (`sectionLabel` moves onto Archivo)
+- Test: `iosApp/Tests/VolleyaTypeTests.swift`
+- Test: `androidApp/src/test/java/com/badmintontracker/android/ui/theme/VolleyaTypeTest.kt`
 
 **Interfaces:**
 - Consumes: `R.font.archivo_*` (Task 5), PostScript names `Archivo-*` (Task 4).
-- Produces: on iOS, `enum ShuttlType` holding a `Role` per name in the type scale table (`ShuttlType.display`, `.headlineLarge`, `.headlineMedium`, `.statNumber`, `.titleLarge`, `.titleMedium`, `.bodyLarge`, `.bodyMedium`, `.bodySmall`, `.labelSmall`), each exposing `size: CGFloat`, `weight: ShuttlType.Weight`, `trackingEm: CGFloat`, `kerning: CGFloat`, `font: Font`; plus `ShuttlType.allRoles` and the `View.shuttlType(_:)` modifier, which is how callers apply one. On Android, `internal object ShuttlScale` holding the same roles as `ShuttlScale.Role(sizeSp, weight, trackingEm, lineHeightMultiple)` with a derived `trackingSp`; `ShuttlTypography` built from it; and `ShuttlTypeExtras.display` / `.statNumber` for the two roles M3's `Typography` has no slot for.
+- Produces: on iOS, `enum VolleyaType` holding a `Role` per name in the type scale table (`VolleyaType.display`, `.headlineLarge`, `.headlineMedium`, `.statNumber`, `.titleLarge`, `.titleMedium`, `.bodyLarge`, `.bodyMedium`, `.bodySmall`, `.labelSmall`), each exposing `size: CGFloat`, `weight: VolleyaType.Weight`, `trackingEm: CGFloat`, `kerning: CGFloat`, `font: Font`; plus `VolleyaType.allRoles` and the `View.volleyaType(_:)` modifier, which is how callers apply one. On Android, `internal object VolleyaScale` holding the same roles as `VolleyaScale.Role(sizeSp, weight, trackingEm, lineHeightMultiple)` with a derived `trackingSp`; `VolleyaTypography` built from it; and `VolleyaTypeExtras.display` / `.statNumber` for the two roles M3's `Typography` has no slot for.
 
 - [ ] **Step 1: Write the failing tests**
 
-Create `iosApp/Tests/ShuttlTypeTests.swift`:
+Create `iosApp/Tests/VolleyaTypeTests.swift`:
 
 ```swift
 import XCTest
 @testable import iosApp
 
-/// The type scale's numbers, pinned against androidApp's ShuttlTypeTest.
+/// The type scale's numbers, pinned against androidApp's VolleyaTypeTest.
 ///
 /// Font objects are opaque, so what is asserted here is the scale table the
 /// styles are built from. That is the part that drifts between platforms.
-final class ShuttlTypeTests: XCTestCase {
+final class VolleyaTypeTests: XCTestCase {
     func testScaleMatchesTheDesign() {
-        XCTAssertEqual(ShuttlType.display.size, 40)
-        XCTAssertEqual(ShuttlType.display.weight, .medium)
-        XCTAssertEqual(ShuttlType.display.trackingEm, -0.035, accuracy: 0.0001)
+        XCTAssertEqual(VolleyaType.display.size, 40)
+        XCTAssertEqual(VolleyaType.display.weight, .medium)
+        XCTAssertEqual(VolleyaType.display.trackingEm, -0.035, accuracy: 0.0001)
 
-        XCTAssertEqual(ShuttlType.headlineLarge.size, 28)
-        XCTAssertEqual(ShuttlType.headlineMedium.size, 22)
-        XCTAssertEqual(ShuttlType.statNumber.size, 26)
-        XCTAssertEqual(ShuttlType.titleLarge.size, 16)
-        XCTAssertEqual(ShuttlType.titleMedium.size, 15)
-        XCTAssertEqual(ShuttlType.bodyLarge.size, 16)
-        XCTAssertEqual(ShuttlType.bodyMedium.size, 14)
-        XCTAssertEqual(ShuttlType.bodySmall.size, 12)
-        XCTAssertEqual(ShuttlType.labelSmall.size, 11)
-        XCTAssertEqual(ShuttlType.labelSmall.trackingEm, 0.05, accuracy: 0.0001)
+        XCTAssertEqual(VolleyaType.headlineLarge.size, 28)
+        XCTAssertEqual(VolleyaType.headlineMedium.size, 22)
+        XCTAssertEqual(VolleyaType.statNumber.size, 26)
+        XCTAssertEqual(VolleyaType.titleLarge.size, 16)
+        XCTAssertEqual(VolleyaType.titleMedium.size, 15)
+        XCTAssertEqual(VolleyaType.bodyLarge.size, 16)
+        XCTAssertEqual(VolleyaType.bodyMedium.size, 14)
+        XCTAssertEqual(VolleyaType.bodySmall.size, 12)
+        XCTAssertEqual(VolleyaType.labelSmall.size, 11)
+        XCTAssertEqual(VolleyaType.labelSmall.trackingEm, 0.05, accuracy: 0.0001)
     }
 
     func testTrackingIsConvertedToPoints() {
         // -0.035em at 40pt is -1.4pt. The conversion is the thing that gets got
         // wrong when the scale is edited, so it is asserted rather than assumed.
-        XCTAssertEqual(ShuttlType.display.kerning, -1.4, accuracy: 0.001)
-        XCTAssertEqual(ShuttlType.labelSmall.kerning, 0.55, accuracy: 0.001)
+        XCTAssertEqual(VolleyaType.display.kerning, -1.4, accuracy: 0.001)
+        XCTAssertEqual(VolleyaType.labelSmall.kerning, 0.55, accuracy: 0.001)
     }
 
     func testEveryRoleAsksForAFontThatIsActuallyInTheBundle() {
@@ -1406,7 +1406,7 @@ final class ShuttlTypeTests: XCTestCase {
         let declared = Bundle.main.object(forInfoDictionaryKey: "UIAppFonts") as? [String] ?? []
         XCTAssertFalse(declared.isEmpty, "UIAppFonts is missing from the built Info.plist")
         let bundledNames = Set(declared.map { ($0 as NSString).deletingPathExtension })
-        for role in ShuttlType.allRoles {
+        for role in VolleyaType.allRoles {
             XCTAssertTrue(
                 bundledNames.contains(role.weight.rawValue),
                 "\(role.name) asks for \(role.weight.rawValue), which is not in UIAppFonts"
@@ -1417,22 +1417,22 @@ final class ShuttlTypeTests: XCTestCase {
     func testLineHeightsMatchAndroid() {
         // Stored on both platforms, so it is asserted on both. Android applies
         // it as `lineHeight`; what iOS does with it is documented on
-        // `View.shuttlType(_:)`.
-        XCTAssertEqual(ShuttlType.display.lineHeightMultiple, 1.08, accuracy: 0.001)
-        XCTAssertEqual(ShuttlType.headlineLarge.lineHeightMultiple, 1.15, accuracy: 0.001)
-        XCTAssertEqual(ShuttlType.headlineMedium.lineHeightMultiple, 1.20, accuracy: 0.001)
-        XCTAssertEqual(ShuttlType.statNumber.lineHeightMultiple, 1.15, accuracy: 0.001)
-        XCTAssertEqual(ShuttlType.titleLarge.lineHeightMultiple, 1.30, accuracy: 0.001)
-        XCTAssertEqual(ShuttlType.titleMedium.lineHeightMultiple, 1.30, accuracy: 0.001)
-        XCTAssertEqual(ShuttlType.bodyLarge.lineHeightMultiple, 1.45, accuracy: 0.001)
-        XCTAssertEqual(ShuttlType.bodyMedium.lineHeightMultiple, 1.45, accuracy: 0.001)
-        XCTAssertEqual(ShuttlType.bodySmall.lineHeightMultiple, 1.40, accuracy: 0.001)
-        XCTAssertEqual(ShuttlType.labelSmall.lineHeightMultiple, 1.30, accuracy: 0.001)
+        // `View.volleyaType(_:)`.
+        XCTAssertEqual(VolleyaType.display.lineHeightMultiple, 1.08, accuracy: 0.001)
+        XCTAssertEqual(VolleyaType.headlineLarge.lineHeightMultiple, 1.15, accuracy: 0.001)
+        XCTAssertEqual(VolleyaType.headlineMedium.lineHeightMultiple, 1.20, accuracy: 0.001)
+        XCTAssertEqual(VolleyaType.statNumber.lineHeightMultiple, 1.15, accuracy: 0.001)
+        XCTAssertEqual(VolleyaType.titleLarge.lineHeightMultiple, 1.30, accuracy: 0.001)
+        XCTAssertEqual(VolleyaType.titleMedium.lineHeightMultiple, 1.30, accuracy: 0.001)
+        XCTAssertEqual(VolleyaType.bodyLarge.lineHeightMultiple, 1.45, accuracy: 0.001)
+        XCTAssertEqual(VolleyaType.bodyMedium.lineHeightMultiple, 1.45, accuracy: 0.001)
+        XCTAssertEqual(VolleyaType.bodySmall.lineHeightMultiple, 1.40, accuracy: 0.001)
+        XCTAssertEqual(VolleyaType.labelSmall.lineHeightMultiple, 1.30, accuracy: 0.001)
     }
 }
 ```
 
-Create `androidApp/src/test/java/com/badmintontracker/android/ui/theme/ShuttlTypeTest.kt`:
+Create `androidApp/src/test/java/com/badmintontracker/android/ui/theme/VolleyaTypeTest.kt`:
 
 ```kotlin
 package com.badmintontracker.android.ui.theme
@@ -1441,32 +1441,32 @@ import io.kotest.matchers.shouldBe
 import kotlin.test.Test
 
 /**
- * The mirror of iosApp's ShuttlTypeTests. Asserts the scale table rather than
+ * The mirror of iosApp's VolleyaTypeTests. Asserts the scale table rather than
  * the built TextStyles, which need a font resource this source set cannot load.
  */
-class ShuttlTypeTest {
+class VolleyaTypeTest {
     @Test
     fun scale_matches_the_design() {
-        ShuttlScale.display.sizeSp shouldBe 40f
-        ShuttlScale.display.trackingEm shouldBe -0.035f
-        ShuttlScale.headlineLarge.sizeSp shouldBe 28f
-        ShuttlScale.headlineMedium.sizeSp shouldBe 22f
-        ShuttlScale.statNumber.sizeSp shouldBe 26f
-        ShuttlScale.titleLarge.sizeSp shouldBe 16f
-        ShuttlScale.titleMedium.sizeSp shouldBe 15f
-        ShuttlScale.bodyLarge.sizeSp shouldBe 16f
-        ShuttlScale.bodyMedium.sizeSp shouldBe 14f
-        ShuttlScale.bodySmall.sizeSp shouldBe 12f
-        ShuttlScale.labelSmall.sizeSp shouldBe 11f
-        ShuttlScale.labelSmall.trackingEm shouldBe 0.05f
+        VolleyaScale.display.sizeSp shouldBe 40f
+        VolleyaScale.display.trackingEm shouldBe -0.035f
+        VolleyaScale.headlineLarge.sizeSp shouldBe 28f
+        VolleyaScale.headlineMedium.sizeSp shouldBe 22f
+        VolleyaScale.statNumber.sizeSp shouldBe 26f
+        VolleyaScale.titleLarge.sizeSp shouldBe 16f
+        VolleyaScale.titleMedium.sizeSp shouldBe 15f
+        VolleyaScale.bodyLarge.sizeSp shouldBe 16f
+        VolleyaScale.bodyMedium.sizeSp shouldBe 14f
+        VolleyaScale.bodySmall.sizeSp shouldBe 12f
+        VolleyaScale.labelSmall.sizeSp shouldBe 11f
+        VolleyaScale.labelSmall.trackingEm shouldBe 0.05f
     }
 
     @Test
     fun tracking_converts_to_sp() {
         // -0.035em at 40sp is -1.4sp. Same arithmetic as iOS's kerning, and the
         // same thing that gets got wrong when the scale is edited.
-        ShuttlScale.display.trackingSp shouldBe (-1.4f plusOrMinus 0.001f)
-        ShuttlScale.labelSmall.trackingSp shouldBe (0.55f plusOrMinus 0.001f)
+        VolleyaScale.display.trackingSp shouldBe (-1.4f plusOrMinus 0.001f)
+        VolleyaScale.labelSmall.trackingSp shouldBe (0.55f plusOrMinus 0.001f)
     }
 }
 ```
@@ -1476,9 +1476,9 @@ Add `import io.kotest.matchers.floats.plusOrMinus`.
 - [ ] **Step 2: Run both and watch them fail**
 
 ```bash
-./gradlew :androidApp:testDebugUnitTest --tests '*ShuttlTypeTest*'
+./gradlew :androidApp:testDebugUnitTest --tests '*VolleyaTypeTest*'
 ```
-Expected: `Unresolved reference: ShuttlScale`.
+Expected: `Unresolved reference: VolleyaScale`.
 
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -1486,13 +1486,13 @@ xattr -cr iosApp
 xcodebuild test -project iosApp/iosApp.xcodeproj -scheme iosApp \
   -destination "platform=iOS Simulator,name=iPhone 17 Pro" \
   -derivedDataPath iosApp/build/DerivedData CODE_SIGNING_ALLOWED=NO \
-  -only-testing:iosAppTests/ShuttlTypeTests
+  -only-testing:iosAppTests/VolleyaTypeTests
 ```
-Expected: `cannot find 'ShuttlType' in scope`.
+Expected: `cannot find 'VolleyaType' in scope`.
 
 - [ ] **Step 3: Implement on iOS**
 
-Create `iosApp/Sources/Theme/ShuttlType.swift`:
+Create `iosApp/Sources/Theme/VolleyaType.swift`:
 
 ```swift
 import SwiftUI
@@ -1501,14 +1501,14 @@ import UIKit
 /// The type scale, in Archivo.
 ///
 /// Roles carry their raw numbers so the scale can be asserted from a unit test,
-/// which a built `Font` cannot be. Mirrors androidApp's ShuttlScale number for
-/// number; the two are checked against each other by ShuttlTypeTests and
-/// ShuttlTypeTest.
+/// which a built `Font` cannot be. Mirrors androidApp's VolleyaScale number for
+/// number; the two are checked against each other by VolleyaTypeTests and
+/// VolleyaTypeTest.
 ///
 /// Tracking is stored in em, the unit the design is expressed in, and converted
 /// to points on the way out. Storing points would mean re-deriving the
 /// conversion by hand every time a size changes.
-enum ShuttlType {
+enum VolleyaType {
     enum Weight: String, Hashable {
         case regular  = "Archivo-Regular"
         case medium   = "Archivo-Medium"
@@ -1530,7 +1530,7 @@ enum ShuttlType {
         ///
         /// Clamped at zero: `.lineSpacing` adds to the font's natural line
         /// height and cannot subtract from it, so a target tighter than Archivo's
-        /// own leading is unreachable this way. See `View.shuttlType(_:)`.
+        /// own leading is unreachable this way. See `View.volleyaType(_:)`.
         var lineSpacing: CGFloat {
             let natural = UIFont(name: weight.rawValue, size: size)?.lineHeight
                 ?? UIFont.systemFont(ofSize: size).lineHeight
@@ -1575,7 +1575,7 @@ extension View {
     /// where that difference is visible, and phase 2 draws it as two separate
     /// `Text` views in a `VStack` with explicit spacing, which sidesteps
     /// leading entirely and hits 1.08 exactly.
-    func shuttlType(_ role: ShuttlType.Role) -> some View {
+    func volleyaType(_ role: VolleyaType.Role) -> some View {
         self.font(role.font)
             .kerning(role.kerning)
             .lineSpacing(role.lineSpacing)
@@ -1583,20 +1583,20 @@ extension View {
 }
 ```
 
-Then update `sectionLabel` in `ShuttlTheme.swift` to use it:
+Then update `sectionLabel` in `VolleyaTheme.swift` to use it:
 
 ```swift
     /// Tiny uppercase tracked label - matches Android labelSmall.
     static func sectionLabel(_ text: String) -> some View {
         Text(text.uppercased())
-            .shuttlType(ShuttlType.labelSmall)
-            .foregroundStyle(Shuttl.textSecondary)
+            .volleyaType(VolleyaType.labelSmall)
+            .foregroundStyle(Volleya.textSecondary)
     }
 ```
 
 - [ ] **Step 4: Implement on Android**
 
-Replace `ShuttlType.kt` in full:
+Replace `VolleyaType.kt` in full:
 
 ```kotlin
 package com.badmintontracker.android.ui.theme
@@ -1613,14 +1613,14 @@ import com.badmintontracker.android.R
  * The type scale as raw numbers.
  *
  * Split out from the TextStyles so it can be asserted from a unit test with no
- * font resource and no Android runtime. Mirrors iosApp's ShuttlType.Role number
+ * font resource and no Android runtime. Mirrors iosApp's VolleyaType.Role number
  * for number.
  *
  * Tracking is stored in em, the unit the design is expressed in, and converted
  * on the way out; storing sp would mean re-deriving it by hand on every size
  * change.
  */
-internal object ShuttlScale {
+internal object VolleyaScale {
     data class Role(
         val sizeSp: Float,
         val weight: FontWeight,
@@ -1649,7 +1649,7 @@ internal val Archivo = FontFamily(
     Font(R.font.archivo_bold, FontWeight.Bold),
 )
 
-private fun ShuttlScale.Role.toTextStyle() = TextStyle(
+private fun VolleyaScale.Role.toTextStyle() = TextStyle(
     fontFamily    = Archivo,
     fontWeight    = weight,
     fontSize      = sizeSp.sp,
@@ -1657,26 +1657,26 @@ private fun ShuttlScale.Role.toTextStyle() = TextStyle(
     letterSpacing = trackingSp.sp,
 )
 
-internal val ShuttlTypography = Typography(
-    headlineLarge  = ShuttlScale.headlineLarge.toTextStyle(),
-    headlineMedium = ShuttlScale.headlineMedium.toTextStyle(),
-    titleLarge     = ShuttlScale.titleLarge.toTextStyle(),
-    titleMedium    = ShuttlScale.titleMedium.toTextStyle(),
-    bodyLarge      = ShuttlScale.bodyLarge.toTextStyle(),
-    bodyMedium     = ShuttlScale.bodyMedium.toTextStyle(),
-    bodySmall      = ShuttlScale.bodySmall.toTextStyle(),
+internal val VolleyaTypography = Typography(
+    headlineLarge  = VolleyaScale.headlineLarge.toTextStyle(),
+    headlineMedium = VolleyaScale.headlineMedium.toTextStyle(),
+    titleLarge     = VolleyaScale.titleLarge.toTextStyle(),
+    titleMedium    = VolleyaScale.titleMedium.toTextStyle(),
+    bodyLarge      = VolleyaScale.bodyLarge.toTextStyle(),
+    bodyMedium     = VolleyaScale.bodyMedium.toTextStyle(),
+    bodySmall      = VolleyaScale.bodySmall.toTextStyle(),
     // Tiny uppercase tracked label. The uppercasing is the caller's job, the
     // tracking is this style's.
-    labelSmall     = ShuttlScale.labelSmall.toTextStyle(),
+    labelSmall     = VolleyaScale.labelSmall.toTextStyle(),
 )
 
 /**
  * The two roles M3's [Typography] has no slot for. Phase 2's hero uses
  * [display]; phase 3's stat tiles use [statNumber].
  */
-internal object ShuttlTypeExtras {
-    val display    = ShuttlScale.display.toTextStyle()
-    val statNumber = ShuttlScale.statNumber.toTextStyle()
+internal object VolleyaTypeExtras {
+    val display    = VolleyaScale.display.toTextStyle()
+    val statNumber = VolleyaScale.statNumber.toTextStyle()
 }
 ```
 
@@ -1694,11 +1694,11 @@ and the iOS `xcodebuild test` without `-only-testing`. Expected: PASS.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add androidApp/src/main/java/com/badmintontracker/android/ui/theme/ShuttlType.kt \
-        androidApp/src/test/java/com/badmintontracker/android/ui/theme/ShuttlTypeTest.kt \
-        iosApp/Sources/Theme/ShuttlType.swift \
-        iosApp/Sources/Theme/ShuttlTheme.swift \
-        iosApp/Tests/ShuttlTypeTests.swift
+git add androidApp/src/main/java/com/badmintontracker/android/ui/theme/VolleyaType.kt \
+        androidApp/src/test/java/com/badmintontracker/android/ui/theme/VolleyaTypeTest.kt \
+        iosApp/Sources/Theme/VolleyaType.swift \
+        iosApp/Sources/Theme/VolleyaTheme.swift \
+        iosApp/Tests/VolleyaTypeTests.swift
 git commit -m "feat: Archivo type scale on both clients
 
 The scale table is split from the built styles so it can be asserted
@@ -1733,7 +1733,7 @@ silently.
 - Modify: `iosApp/Sources/LocalVideo/LocalVideoSection.swift:62`
 
 **Interfaces:**
-- Consumes: `Shuttl.onAccent` (Task 1).
+- Consumes: `Volleya.onAccent` (Task 1).
 - Produces: nothing new.
 
 - [ ] **Step 1: Find every site**
@@ -1744,7 +1744,7 @@ grep -rn "foregroundStyle(\.black)\|foregroundStyle(Color\.black)\|: \.black" io
 
 Check each hit. Three kinds come back and only the first is in scope:
 
-1. **On an accent fill** - becomes `Shuttl.onAccent`. These are the nine files in
+1. **On an accent fill** - becomes `Volleya.onAccent`. These are the nine files in
    the Files list.
 2. **On a white fill** - `ScoringView.swift`'s `servePill` is black text on
    `Color.white`. Nothing to do with the accent. Leave it.
@@ -1764,7 +1764,7 @@ representative case:
 // before
             .foregroundStyle(.black)
 // after
-            .foregroundStyle(Shuttl.onAccent)
+            .foregroundStyle(Volleya.onAccent)
 ```
 
 In `AddAnnotationSheet.swift:55` and `PlaybackControlBar.swift:172` the literal
@@ -1772,44 +1772,44 @@ is inside a ternary already selecting on the accent fill:
 
 ```swift
 // before
-                .foregroundStyle(isSelected ? .black : Shuttl.text)
+                .foregroundStyle(isSelected ? .black : Volleya.text)
 // after
-                .foregroundStyle(isSelected ? Shuttl.onAccent : Shuttl.text)
+                .foregroundStyle(isSelected ? Volleya.onAccent : Volleya.text)
 ```
 
 - [ ] **Step 3: Route the court guide off its hardcoded accent**
 
 `CourtMarkingView.swift:183,184,217` and `SchematicCourtGuide.swift:52` hardcode
 `0x22C55E`, which was the old dark accent and is now `accentDark`. The guide is a
-line drawn over a video frame in a dark context, so it takes `Shuttl.accent`:
+line drawn over a video frame in a dark context, so it takes `Volleya.accent`:
 
 ```swift
 // CourtMarkingView.swift:183-184, before
         let guideGreen = Color(red: 0x22/255, green: 0xC5/255, blue: 0x5E/255).opacity(0.2)
         let connectGreen = Color(red: 0x22/255, green: 0xC5/255, blue: 0x5E/255).opacity(0.6)
 // after
-        let guideGreen = Shuttl.accent.opacity(0.2)
-        let connectGreen = Shuttl.accent.opacity(0.6)
+        let guideGreen = Volleya.accent.opacity(0.2)
+        let connectGreen = Volleya.accent.opacity(0.6)
 ```
 
 ```swift
 // CourtMarkingView.swift:217, before
         context.stroke(path, with: .color(Color(rgb: 0x22C55E).opacity(0.6)), style: ...)
 // after
-        context.stroke(path, with: .color(Shuttl.accent.opacity(0.6)), style: ...)
+        context.stroke(path, with: .color(Volleya.accent.opacity(0.6)), style: ...)
 ```
 
 ```swift
 // SchematicCourtGuide.swift:52, before
             let line = Color(rgb: 0x22C55E)
 // after
-            let line = Shuttl.accent
+            let line = Volleya.accent
 ```
 
 - [ ] **Step 4: Confirm nothing is left**
 
 ```bash
-grep -rn "0x22C55E\|0x16A34A" iosApp/Sources | grep -v Theme/ShuttlPalette.swift
+grep -rn "0x22C55E\|0x16A34A" iosApp/Sources | grep -v Theme/VolleyaPalette.swift
 ```
 
 Expected: no output.
@@ -1853,7 +1853,7 @@ still look right under the new palette, which is why they are worth
 fixing now: the next palette edit would break them silently.
 
 The court guide's hardcoded 0x22C55E, which was the old dark accent, now
-reads Shuttl.accent. The .black behind video stays a literal, because a
+reads Volleya.accent. The .black behind video stays a literal, because a
 letterbox is not a token."
 ```
 
@@ -1944,7 +1944,7 @@ what the phase 2 Home work gets compared against."
 - [ ] `./gradlew :androidApp:testDebugUnitTest` passes.
 - [ ] `./gradlew :androidApp:assembleDebug` passes.
 - [ ] The iOS suite passes on the simulator.
-- [ ] `grep -rn "0x22C55E\|0x16A34A" iosApp/Sources | grep -v ShuttlPalette` is empty.
+- [ ] `grep -rn "0x22C55E\|0x16A34A" iosApp/Sources | grep -v VolleyaPalette` is empty.
 - [ ] `grep -rn "foregroundStyle(\.black)\|foregroundStyle(Color\.black)" iosApp/Sources` returns exactly one line: `ScoringView.swift`'s `servePill`, which is black on a white pill and has nothing to do with the accent. The `.background(Color.black)` letterboxes in `LocalPlayerView.swift` and `ClipDetailView.swift` do not match this pattern and also stay as they are.
 - [ ] Every screen has a before and after screenshot in both themes on both platforms.
 - [ ] No file outside `ui/theme/`, `Sources/Theme/`, the font directories and the Task 7 call-site list has a layout change.

@@ -164,10 +164,10 @@ In `SignInView.swift`:
             } label: {
                 Image(systemName: themeMode == .dark ? "sun.max" : "moon")
                     .font(.system(size: 15))
-                    .foregroundStyle(Shuttl.text)
+                    .foregroundStyle(Volleya.text)
                     .frame(width: 36, height: 36)
-                    .background(Shuttl.bgSecondary)
-                    .overlay(Rectangle().stroke(Shuttl.border, lineWidth: 1))
+                    .background(Volleya.bgSecondary)
+                    .overlay(Rectangle().stroke(Volleya.border, lineWidth: 1))
             }
             .accessibilityLabel(themeMode == .dark ? "Switch to light mode" : "Switch to dark mode")
             .padding(.trailing, 16)
@@ -181,7 +181,7 @@ In `SignInView.swift`:
             }
         }
 ```
-(The `.background(Shuttl.bg)` modifier stays on the ScrollView or moves to the ZStack — either compiles; keep it on the outermost so the whole screen is themed.)
+(The `.background(Volleya.bg)` modifier stays on the ScrollView or moves to the ZStack — either compiles; keep it on the outermost so the whole screen is themed.)
 
 - [ ] **Step 3: Verify**
 
@@ -333,7 +333,7 @@ Write this script to the scratchpad and run it with `/usr/bin/python3` (PIL is a
 from PIL import Image, ImageDraw
 
 S = 1024
-img = Image.new("RGB", (S, S), "#16A34A")   # Shuttl accent green
+img = Image.new("RGB", (S, S), "#16A34A")   # Volleya accent green
 d = ImageDraw.Draw(img)
 W = "#FFFFFF"
 
@@ -396,13 +396,13 @@ Then `cd iosApp && xcodegen generate && cd ..`.
 - [ ] **Step 4: Verify**
 
 Run: `xattr -cr iosApp` then the standard xcodebuild test command → `** TEST SUCCEEDED **`.
-Then build+install, go to the simulator home screen (`osascript -e 'tell application "Simulator" to activate' -e 'tell application "System Events" to keystroke "h" using {command down, shift down}'`), screenshot, and Read it — the Shuttl icon must appear on the app tile. Relaunch the app afterwards (`xcrun simctl launch booted com.badmintontracker.ios`).
+Then build+install, go to the simulator home screen (`osascript -e 'tell application "Simulator" to activate' -e 'tell application "System Events" to keystroke "h" using {command down, shift down}'`), screenshot, and Read it — the Volleya icon must appear on the app tile. Relaunch the app afterwards (`xcrun simctl launch booted com.badmintontracker.ios`).
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add iosApp/Assets.xcassets iosApp/project.yml iosApp/iosApp.xcodeproj
-git commit -m "feat(ios): generated Shuttl app icon"
+git commit -m "feat(ios): generated Volleya app icon"
 ```
 
 ---

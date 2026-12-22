@@ -78,7 +78,10 @@ internal class AnchoredTemplates(reference: List<GreyImage>, val points: List<Pa
             val fxs = taps.fx
             val gfxs = taps.gfx
             for (i in points.indices) {
-                taps.place(px[i] * scale, py[i] * scale, img.width, img.height)
+                if (!taps.place(px[i] * scale, py[i] * scale, img.width, img.height)) {
+                    usable[level][i] = false
+                    continue
+                }
                 val v = values[level][i]
                 val gxw = gxs[level][i]
                 val gyw = gys[level][i]
@@ -111,7 +114,7 @@ internal class AnchoredTemplates(reference: List<GreyImage>, val points: List<Pa
                 tensor[level][3 * i + 1] = b
                 tensor[level][3 * i + 2] = c
                 val minEig = ((a + c) - sqrt((a - c) * (a - c) + 4 * b * b)) / 2.0 / WINDOW
-                usable[level][i] = minEig >= LK_MIN_EIGEN
+                usable[level][i] = minEig.isFinite() && minEig >= LK_MIN_EIGEN
             }
         }
     }
@@ -156,7 +159,7 @@ internal class AnchoredTemplates(reference: List<GreyImage>, val points: List<Pa
                 val b = tensor[level][3 * i + 1]
                 val c = tensor[level][3 * i + 2]
                 val det = a * c - b * b
-                if (det <= 1e-12) { failed = true; break }
+                if (!det.isFinite() || !(det > 1e-12)) { failed = true; break }
                 var vx = 0.0
                 var vy = 0.0
                 val t = values[level][i]
@@ -168,7 +171,7 @@ internal class AnchoredTemplates(reference: List<GreyImage>, val points: List<Pa
                     var k = 0
                     val ox = cx + gx + vx
                     val oy = cy + gy + vy
-                    taps.place(ox, oy, img.width, img.height)
+                    if (!taps.place(ox, oy, img.width, img.height)) { failed = true; break }
                     var top = upper
                     var bottom = lower
                     for (wy in 0 until SIDE) {
@@ -194,10 +197,12 @@ internal class AnchoredTemplates(reference: List<GreyImage>, val points: List<Pa
                     }
                     val ex = (c * bx - b * by) / det
                     val ey = (a * by - b * bx) / det
+                    if (!ex.isFinite() || !ey.isFinite()) { failed = true; break }
                     vx += ex
                     vy += ey
                     if (ex * ex + ey * ey <= LK_EPSILON * LK_EPSILON) break
                 }
+                if (failed) break
                 if (level > 0) {
                     gx = 2 * (gx + vx)
                     gy = 2 * (gy + vy)
@@ -209,7 +214,7 @@ internal class AnchoredTemplates(reference: List<GreyImage>, val points: List<Pa
             val x = x0 + dx
             val y = y0 + dy
             val base = target[0]
-            if (failed || x.isNaN() || y.isNaN() || x < 0 || y < 0 || x > base.width - 1 || y > base.height - 1) {
+            if (failed || !x.isFinite() || !y.isFinite() || x < 0 || y < 0 || x > base.width - 1 || y > base.height - 1) {
                 ok[i] = false
             } else {
                 out[2 * i] = x
@@ -240,21 +245,23 @@ private class WindowTaps {
     val fy = DoubleArray(SIDE)
     val gfy = DoubleArray(SIDE)
 
-    fun place(cx: Double, cy: Double, width: Int, height: Int) {
+    fun place(cx: Double, cy: Double, width: Int, height: Int): Boolean {
+        if (!cx.isFinite() || !cy.isFinite()) return false
         for (j in 0 until SIDE) {
             val x = (cx + (j - LK_WINDOW_HALF)).coerceIn(0.0, (width - 1).toDouble())
-            val x0 = floor(x).toInt().coerceAtMost(width - 1)
+            val x0 = floor(x).toInt().coerceIn(0, width - 1)
             col0[j] = x0
             col1[j] = (x0 + 1).coerceAtMost(width - 1)
             fx[j] = x - x0
             gfx[j] = 1 - fx[j]
             val y = (cy + (j - LK_WINDOW_HALF)).coerceIn(0.0, (height - 1).toDouble())
-            val y0 = floor(y).toInt().coerceAtMost(height - 1)
+            val y0 = floor(y).toInt().coerceIn(0, height - 1)
             row0[j] = y0 * width
             row1[j] = (y0 + 1).coerceAtMost(height - 1) * width
             fy[j] = y - y0
             gfy[j] = 1 - fy[j]
         }
+        return true
     }
 }
 

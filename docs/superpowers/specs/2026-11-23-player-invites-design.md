@@ -11,18 +11,18 @@
 
 ## 1. Intent & Why
 
-Today every player profile (`public.players`) lives strictly inside the coach's account: the coach films, scores, annotates, and analyses matches on that profile, and the player cannot see any of it on their own phone without ad-hoc per-video `match_shares` (which require an existing Shuttl account and expose only clips and annotations — not the profile, score logs, or cloud analysis).
+Today every player profile (`public.players`) lives strictly inside the coach's account: the coach films, scores, annotates, and analyses matches on that profile, and the player cannot see any of it on their own phone without ad-hoc per-video `match_shares` (which require an existing Volleya account and expose only clips and annotations — not the profile, score logs, or cloud analysis).
 
 The goal is to close the loop between coach and player without transferring data ownership:
 - The **coach** keeps owning every player row, video, clip, annotation, score log, and storage file (`owner_id` never moves).
 - From an existing player's Profile tab, the coach generates a **single-use shareable invite code** (plus a scannable QR code for courtside handoff and native Share sheet text for WhatsApp/Messages).
-- The **player** opens Shuttl, taps **"I have an invite code"** on the Sign-in screen, enters or scans the code, sees a confirmation of their profile and coach, and creates an email + password login (or signs into an existing Shuttl account to link it) — while public registration stays closed to uninvited strangers.
+- The **player** opens Volleya, taps **"I have an invite code"** on the Sign-in screen, enters or scans the code, sees a confirmation of their profile and coach, and creates an email + password login (or signs into an existing Volleya account to link it) — while public registration stays closed to uninvited strangers.
 - Once signed in, an invited player lands in a **focused Player view** straight on their own `Profile | Matches | Drills` page: everything from the coach (profile details, cloud matches, scores/points, rally clips, coach annotations, and track-driven cloud analysis: **Heatmap, Base, and Drills**) is read-only, while the **Drills** tab is interactive and **syncs completed workout sessions back to Supabase** so the coach sees what the player has been practising.
 
 ### Goals
 - Coach can generate, view, copy, share (text + QR), regenerate, and cancel a single-use invite code for any unlinked player, and revoke an active player's access at any time without deleting the player profile, matches, or drill history.
 - Uninvited users still cannot self-register; a valid invite code gates account creation atomically server-side without requiring SMTP/email infrastructure or Universal Links.
-- An existing Shuttl user (including a player invited by a second coach) can link a new coach profile using an invite code without creating a duplicate account.
+- An existing Volleya user (including a player invited by a second coach) can link a new coach profile using an invite code without creating a duplicate account.
 - Invited players (`account_role = 'player'`) are enforced read-only server-side across coach tables and the `videos` storage bucket (outside `drill_session_logs`) so they cannot log into the web app or API to create matches or trigger paid GPU analysis jobs.
 - Invited players land straight on their own profile (`Profile | Matches | Drills`), with a header switcher when linked to 2+ coaches and a clean recovery screen if access is revoked.
 - Linked players see all **cloud** matches assigned to them — including score-only matches, video-only matches, bound matches, rally clips, coach annotations, and on-demand downloaded cloud pose analysis (**Heatmap, Base, Drills**) — strictly read-only.
@@ -95,7 +95,7 @@ Verified on `feat/exercise-suggestions` (`4766058d`):
 ### 4.1 Schema Additions (`supabase/migrations/20261123000000_player_invites.sql`)
 
 #### `public.player_logins`
-Links a coach's player profile to a Shuttl login. At most one login per player profile; one login can link to many profiles across different coaches.
+Links a coach's player profile to a Volleya login. At most one login per player profile; one login can link to many profiles across different coaches.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -273,10 +273,10 @@ New package `shared/.../invites/`:
   - `enum class InviteErrorKind { INVALID_OR_EXPIRED, ALREADY_LINKED, EMAIL_EXISTS, WEAK_PASSWORD, INVALID_EMAIL, CANNOT_INVITE_SELF, RATE_LIMITED, NETWORK, UNKNOWN }`
   - `class InviteException(val kind: InviteErrorKind, message: String)`
 - `InviteCodeFormat.kt`:
-  - `normalizeInviteCode(raw: String): String` — strips spaces, hyphens, and optional `shuttl-invite:` QR prefix; uppercases; validates 8-char Crockford alphabet.
+  - `normalizeInviteCode(raw: String): String` — strips spaces, hyphens, and optional `volleya-invite:` QR prefix; uppercases; validates 8-char Crockford alphabet.
   - `formatInviteCode(code: String): String` — formats `"K7M4QP9R"` → `"K7M4-QP9R"`.
-  - `qrPayloadForCode(code: String): String` — returns `"shuttl-invite:${normalizeInviteCode(code)}"`.
-  - `parseQrInvitePayload(raw: String): String?` — accepts `"shuttl-invite:XXXXXXXX"` (or bare formatted 8-char code) and rejects unrelated QR strings.
+  - `qrPayloadForCode(code: String): String` — returns `"volleya-invite:${normalizeInviteCode(code)}"`.
+  - `parseQrInvitePayload(raw: String): String?` — accepts `"volleya-invite:XXXXXXXX"` (or bare formatted 8-char code) and rejects unrelated QR strings.
 - `PlayerAccessRepository.kt` (wired on `RallyApp.playerAccess`):
   - `val accessByPlayerId: StateFlow<Map<String, PlayerAccessState>>` (coach side, owner-scoped cache).
   - `val linkedProfiles: StateFlow<List<LinkedPlayerProfile>>` (player side, owner-scoped cache, `loaded: StateFlow<Boolean>` so cold start doesn't flash the unlinked empty screen before first refresh settles).
@@ -320,7 +320,7 @@ Fixes the security/data-isolation hazard noted in `2026-10-31-player-profiles-de
 
 ## 6. Android & iOS UX & Navigation
 
-Both platforms follow `PlayerInviteCopy` and existing `Shuttl` design tokens (light, dark, and accessibility large text).
+Both platforms follow `PlayerInviteCopy` and existing `Volleya` design tokens (light, dark, and accessibility large text).
 
 ### 6.1 Coach Side
 - **Players list (`PlayersScreen`):**
@@ -328,14 +328,14 @@ Both platforms follow `PlayerInviteCopy` and existing `Shuttl` design tokens (li
   - **Dual-role edge case:** If a `COACH` account has also redeemed an invite from another coach (`linkedProfiles.isNotEmpty()`), render a compact **"My profile"** card above the coach's players list that opens their linked profile in read-only player view. *(My call.)*
 - **Player page — Profile tab (`PlayerScreen` / `PlayerView`):**
   - Directly below the 3 stat tiles (Option A), render a **`Player access`** card (`bgSecondary`, matching Settings cards):
-    - `UNINVITED`: *"Invite [Name] to Shuttl"* + short explanation + primary **`Invite [Name]`** button.
+    - `UNINVITED`: *"Invite [Name] to Volleya"* + short explanation + primary **`Invite [Name]`** button.
     - `PENDING`: amber `Invite pending` badge + formatted code `K7M4-QP9R` + `"Expires [date]"` + **`Show / Share code`** button + subtle `Cancel` action.
     - `LINKED`: green `● Connected` badge + `linkedEmail` + `"Linked [date]"` + destructive **`Remove access`** button (with confirmation dialog explaining Marco's profile and matches stay untouched).
 - **Invite Bottom Sheet (`PlayerInviteSheet`):**
   - Opens when tapping `Invite [Name]` (auto-creates a code if none active) or `Show / Share code` (reuses active code).
   - Shows:
     1. Large monospace code box (`K7M4-QP9R`, tap to copy → toast `"Code copied"`).
-    2. Scannable QR code (`shuttl-invite:K7M4QP9R`) — iOS `CoreImage` `CIQRCodeGenerator` scaled cleanly with `nearest` interpolation on a white quiet-zone card; Android `com.google.zxing:core` `QRCodeWriter` rendered to an `ImageBitmap`.
+    2. Scannable QR code (`volleya-invite:K7M4QP9R`) — iOS `CoreImage` `CIQRCodeGenerator` scaled cleanly with `nearest` interpolation on a white quiet-zone card; Android `com.google.zxing:core` `QRCodeWriter` rendered to an `ImageBitmap`.
     3. Expiry caption: `"Single-use · expires in X days"`.
     4. Primary **`Share invite`** button opening the native share sheet (`UIActivityViewController` / `Intent.ACTION_SEND`) with prefilled WhatsApp/Messages text.
     5. Secondary **`Generate new code`** button (replaces the active code immediately) and subtle **`Cancel invite`** action.
@@ -364,7 +364,7 @@ Both platforms follow `PlayerInviteCopy` and existing `Shuttl` design tokens (li
   - `AccountRole.PLAYER` → `PlayerHomeScreen` / `PlayerHomeView`:
     - While initial `linkedProfiles` haven't settled and cache is empty → centered spinner (never flashes the unlinked screen).
     - **≥ 1 linked profile:**
-      - Top bar: `SHUTTL.` wordmark + Settings gear `⚙` (no coach background-work indicator, no `+` FAB, no overflow Rename/Hand/Delete menu).
+      - Top bar: `Volleya.` wordmark + Settings gear `⚙` (no coach background-work indicator, no `+` FAB, no overflow Rename/Hand/Delete menu).
       - Header row: `PlayerAvatar` + Player name + `"Coach · coach@..."` subtitle. When `linkedProfiles.size > 1`, tapping this row opens a profile switcher menu (`Marco · coach1@...`, `Marco · coach2@...`) using the same switcher pattern as `PlayerView`.
       - Pill tabs: **`Profile | Matches | Drills`**:
         - **Profile:** Playing hand (if set), 3 stat tiles (`Matches`, `Rallies`, `Last match`), plus a subtle `"Coached by coach@..."` info row. Pull-to-refresh syncs profiles, matches, clips, score logs, and drill logs.
@@ -401,7 +401,7 @@ Both platforms follow `PlayerInviteCopy` and existing `Shuttl` design tokens (li
 2. **Edge Function (`supabase/functions/redeem-player-invite/`):**
    - Deno unit tests for `preview` and `redeem` (invalid format, expired, rate-limited, `email_exists` does not consume code, happy path creates user with `account_role: 'player'` and links profile, rollback deletes auth user if claim fails).
 3. **Shared Kotlin (`./gradlew :shared:jvmTest`):**
-   - `InviteCodeFormatTest`: normalization, hyphen formatting, Crockford validation, QR payload parsing & rejection of non-Shuttl QR codes.
+   - `InviteCodeFormatTest`: normalization, hyphen formatting, Crockford validation, QR payload parsing & rejection of non-Volleya QR codes.
    - `PlayerAccessRepositoryTest` (MockEngine): coach states, create/revoke/unlink, preview/redeem error mapping (`email_exists`, `invalid_or_expired`, `rate_limited`, `already_linked`), owner-scoped cache across account switches.
    - `MatchListBuilderTest`: coached score-only, video-only, and bound matches land in `coached` with `isOwned = false`, `delete = NONE`, correct `forPlayer(id)` & `playerSummary`, and ad-hoc `match_shares` unchanged.
    - `DrillProgressRepositoryTest`: offline logging, dirty push, pending delete, remote merge, legacy-key one-time migration, and strict owner isolation on account switch.
@@ -420,7 +420,7 @@ Both platforms follow `PlayerInviteCopy` and existing `Shuttl` design tokens (li
 Decisions filled in to keep the design complete — any of these can be overridden before planning:
 
 1. **8-character Crockford invite code (`XXXX-XXXX`, e.g. `K7M4-QP9R`), 7-day expiry, single-use:** Avoids ambiguous `0/O/1/I/L` characters, gives ~40 bits of entropy against guessing (paired with IP rate-limiting), and stays easy to type courtside.
-2. **QR payload prefix (`shuttl-invite:K7M4QP9R`):** Lets the in-app scanner cleanly ignore random QR codes while still accepting a bare 8-char code if typed/pasted.
+2. **QR payload prefix (`volleya-invite:K7M4QP9R`):** Lets the in-app scanner cleanly ignore random QR codes while still accepting a bare 8-char code if typed/pasted.
 3. **Narrow RPCs for `score_logs` (`list_linked_score_logs()`) and pose artifacts (`get_cloud_pose_artifact()`), keeping raw `score_logs` and `videos` SELECT owner-only:** Resolves opponent names without ever leaking another player's UUID, `storage_path`, or `player_labels`, and guarantees `ScoreLogsRepository`'s offline upsert queue can never accidentally mutate a coach's score log.
 4. **On-demand auto-download for cloud pose artifacts (`poses.raw`) when opening `Analysis`:** `list_match_metadata()` exposes `has_cloud_pose` so the Analysis tab appears up front without eager downloads; opening `Analysis` downloads and caches the track once with a progress bar + retry (also unlocking cloud analysis for coaches on a second phone).
 5. **Dual-role fallback for coaches who also redeem a player invite:** A coach keeps Coach Home and gets a compact `"My profile"` card above their Players list so they are never locked out of either role.
@@ -433,7 +433,7 @@ Decisions filled in to keep the design complete — any of these can be overridd
 
 ## 9. Left to the Builder
 
-- Exact Compose / SwiftUI spacing, elevation, and icon choices for the `Player access` card, Invite bottom sheet, Join screen, and Unlinked screen using existing `Shuttl` theme tokens.
+- Exact Compose / SwiftUI spacing, elevation, and icon choices for the `Player access` card, Invite bottom sheet, Join screen, and Unlinked screen using existing `Volleya` theme tokens.
 - Exact copy polish inside `PlayerInviteCopy.kt` matching the app's concise, direct tone.
 - Whether `PlayerHomeScreen` / `PlayerHomeView` shares subviews (`ProfileTab`, `MatchesList`, `PlayerDrillsTab`) via extracted components or an `isPlayerMode` flag on `PlayerScreen` / `PlayerView` (as long as no coach-only affordance can render in player mode).
 - Exact structure of the Edge Function's internal helper modules and Deno test runner invocation.

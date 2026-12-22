@@ -1,8 +1,11 @@
 package com.badmintontracker.shared.repo
 
 import com.badmintontracker.shared.model.CourtKeypoints
+import com.badmintontracker.shared.util.runSuspendCatching
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
+import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.rpc
 import io.github.jan.supabase.storage.storage
 import io.ktor.client.plugins.onDownload
@@ -28,16 +31,25 @@ data class CloudPoseArtifact(
     val keypoints: CourtKeypoints,
 )
 
+/** Source seconds of an existing clip. Replay must never move an annotation. */
+@Serializable
+data class CloudClipTiming(
+    @SerialName("start_timestamp") val start: Double,
+    @SerialName("end_timestamp") val end: Double,
+)
+
 /**
  * The cloud's per-frame pose output for one video.
  *
- * Two calls rather than one because they cost very different things: the
+ * Split the lookup from installation because they cost very different things: the
  * lookup is a single row read a list screen can afford, and the download is
  * tens of megabytes a list screen must never start.
  */
 interface CloudPoseRepository {
     /** Null when Phase 2 has not run, or ran and could not upload its artifact. */
     suspend fun artifact(videoId: String): Result<CloudPoseArtifact?>
+
+    suspend fun clipTimings(videoId: String): Result<List<CloudClipTiming>>
 
     /** @param onProgress fraction in [0, 1) of the transfer. Completion is the caller's to report. */
     suspend fun download(artifact: CloudPoseArtifact, onProgress: (Float) -> Unit): Result<ByteArray>
@@ -55,16 +67,16 @@ class CloudPoseRepositoryImpl(private val client: SupabaseClient) : CloudPoseRep
         @SerialName("manual_court_keypoints") val keypoints: CourtKeypoints? = null,
     )
 
-    override suspend fun artifact(videoId: String): Result<CloudPoseArtifact?> = runCatching {
+    override suspend fun artifact(videoId: String): Result<CloudPoseArtifact?> = runSuspendCatching {
         // Narrow SECURITY DEFINER RPC keeps raw public.videos SELECT owner-only
         // while granting linked players pose metadata without exposing opponent IDs.
         val row = client.postgrest
             .rpc("get_cloud_pose_artifact", ArtifactArgs(videoId))
             .decodeList<ArtifactRow>()
             .firstOrNull()
-            ?: return@runCatching null
-        val path = row.storagePath?.takeIf { it.isNotBlank() } ?: return@runCatching null
-        val keypoints = row.keypoints ?: return@runCatching null
+            ?: return@runSuspendCatching null
+        val path = row.storagePath?.takeIf(::isSafeStoragePath) ?: return@runSuspendCatching null
+        val keypoints = row.keypoints ?: return@runSuspendCatching null
         CloudPoseArtifact(
             videoId = videoId,
             storagePath = path,
@@ -73,11 +85,21 @@ class CloudPoseRepositoryImpl(private val client: SupabaseClient) : CloudPoseRep
         )
     }.annotateHttpStatus()
 
+    override suspend fun clipTimings(videoId: String): Result<List<CloudClipTiming>> = runSuspendCatching {
+        client.postgrest.from("rally_clips")
+            .selectAllPages<CloudClipTiming>(Columns.list("start_timestamp", "end_timestamp")) {
+                filter { eq("video_id", videoId) }
+                order("start_timestamp", Order.ASCENDING)
+                order("id", Order.ASCENDING)
+            }
+    }.annotateHttpStatus()
+
     override suspend fun download(
         artifact: CloudPoseArtifact,
         onProgress: (Float) -> Unit,
-    ): Result<ByteArray> = runCatching {
-        client.storage.from("results")
+    ): Result<ByteArray> = runSuspendCatching {
+        require(isSafeStoragePath(artifact.storagePath)) { "Invalid pose artifact path" }
+        val bytes = client.storage.from("results")
             .downloadAuthenticated(artifact.storagePath) {
                 // supabase-kt 3.5.0's DownloadOptionBuilder has no progress
                 // hook of its own - only `transform` and `httpOverride`, which
@@ -85,6 +107,11 @@ class CloudPoseRepositoryImpl(private val client: SupabaseClient) : CloudPoseRep
                 // comes off ktor directly.
                 httpOverride {
                     onDownload { transferred, total ->
+                        if (transferred > MAX_POSE_ARTIFACT_BYTES ||
+                            (total != null && total > MAX_POSE_ARTIFACT_BYTES)
+                        ) {
+                            throw IllegalStateException("Pose artifact exceeds size limit")
+                        }
                         // Clamped below 1: completion belongs to the
                         // coordinator, after the decode and the selection that
                         // follow the transfer, not to the moment bytes land.
@@ -96,5 +123,17 @@ class CloudPoseRepositoryImpl(private val client: SupabaseClient) : CloudPoseRep
                     }
                 }
             }
+        check(bytes.size.toLong() <= MAX_POSE_ARTIFACT_BYTES) { "Pose artifact exceeds size limit" }
+        bytes
     }.annotateHttpStatus()
+
+    companion object {
+        const val MAX_POSE_ARTIFACT_BYTES: Long = 100L * 1024 * 1024
+
+        internal fun isSafeStoragePath(path: String): Boolean {
+            if (path.isBlank()) return false
+            if (path.startsWith("/") || '\\' in path || '\u0000' in path) return false
+            return path.split('/').none { it.isEmpty() || it == "." || it == ".." }
+        }
+    }
 }

@@ -69,14 +69,14 @@ class MatchListSortTest {
     @Test
     fun a_cloud_match_counts_its_clips_and_every_note_on_them() {
         val item = build(clips = clips("v1", 8, 5, 2, 0)).mine.single()
-        item.rallyCount shouldBe 3
+        item.clipCount shouldBe 3
         item.noteCount shouldBe 7
     }
 
     @Test
     fun a_match_cut_only_on_this_phone_counts_the_device_rallies_and_no_notes() {
         val item = build(entries = listOf(entry("e1", 8)), deviceClips = mapOf("e1" to 4)).mine.single()
-        item.rallyCount shouldBe 4
+        item.clipCount shouldBe 4
         item.noteCount shouldBe 0
     }
 
@@ -87,8 +87,8 @@ class MatchListSortTest {
             clips = clips("v1", 8, 1, 1),
             deviceClips = mapOf("v1" to 9),
         ).mine.single()
-        item.detail shouldBe "2 rallies · Sep 8, 2026"
-        item.rallyCount shouldBe 2
+        item.detail shouldBe "2 clips · Sep 8, 2026"
+        item.clipCount shouldBe 2
         item.noteCount shouldBe 2
     }
 
@@ -101,10 +101,10 @@ class MatchListSortTest {
             deviceClips = mapOf("e2" to 6),
         )
         val bound = list.mine.single { it.key == "score-l1" }
-        bound.rallyCount shouldBe 3
+        bound.clipCount shouldBe 3
         bound.noteCount shouldBe 4
         val onDevice = list.mine.single { it.key == "score-l2" }
-        onDevice.rallyCount shouldBe 6
+        onDevice.clipCount shouldBe 6
         onDevice.noteCount shouldBe 0
     }
 
@@ -157,7 +157,7 @@ class MatchListSortTest {
     fun a_match_with_nothing_cut_counts_nothing() {
         val list = build(logs = listOf(log("l1", 8)), entries = listOf(entry("e1", 9)))
         list.mine.forEach {
-            it.rallyCount shouldBe 0
+            it.clipCount shouldBe 0
             it.noteCount shouldBe 0
         }
     }
@@ -169,7 +169,7 @@ class MatchListSortTest {
         // order the shared section by.
         val item = build(clips = clips("s1", 8, 2, 3, owner = OTHER), sharers = mapOf("s1" to "coach@club.es"))
             .shared.single()
-        item.rallyCount shouldBe 2
+        item.clipCount shouldBe 2
         item.noteCount shouldBe 5
     }
 
@@ -250,7 +250,7 @@ class MatchListSortTest {
     @Test
     fun the_button_names_the_current_order_and_the_menu_lists_all_four_in_order() {
         MatchListSort.entries.map { MatchListCopy.sortLabel(it) } shouldBe
-            listOf("Newest", "Oldest", "Most rallies", "Most notes")
+            listOf("Newest", "Oldest", "Most clips", "Most notes")
         MatchListCopy.sortDescription(MatchListSort.MOST_NOTES) shouldBe "Sort matches, Most notes"
     }
 }

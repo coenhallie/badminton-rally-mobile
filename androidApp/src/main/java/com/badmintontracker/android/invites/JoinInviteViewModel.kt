@@ -13,6 +13,7 @@ import com.badmintontracker.shared.invites.formatInviteInput
 import com.badmintontracker.shared.invites.normalizeInviteCode
 import com.badmintontracker.shared.invites.parseQrInvitePayload
 import com.badmintontracker.shared.repo.AuthRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -39,6 +40,7 @@ data class JoinInviteUiState(
 
 sealed interface JoinInviteEvent {
     data object Completed : JoinInviteEvent
+    data object Cancelled : JoinInviteEvent
 }
 
 class JoinInviteViewModel(
@@ -51,6 +53,14 @@ class JoinInviteViewModel(
 
     private val _events = MutableSharedFlow<JoinInviteEvent>(extraBufferCapacity = 1)
     val events: SharedFlow<JoinInviteEvent> = _events.asSharedFlow()
+
+    /**
+     * True once [JoinAuthMode.SIGN_IN] signs into an existing account inside
+     * this flow. Cleared once invite redemption succeeds; if the user cancels
+     * after a failed link, [cancel] signs out cleanly so no stranded session
+     * stays active.
+     */
+    private var signedInByThisFlow = false
 
     fun onCodeChange(raw: String) {
         val formatted = formatInviteInput(raw)
@@ -165,6 +175,7 @@ class JoinInviteViewModel(
                 JoinAuthMode.CREATE_ACCOUNT -> {
                     playerAccess.redeemInviteNewAccount(code, email, password)
                         .onSuccess {
+                            signedInByThisFlow = false
                             _state.update { it.copy(isSubmitting = false) }
                             _events.tryEmit(JoinInviteEvent.Completed)
                         }
@@ -195,9 +206,11 @@ class JoinInviteViewModel(
                             }
                             return@launch
                         }
+                        signedInByThisFlow = true
                     }
                     playerAccess.redeemInviteExistingAccount(code)
                         .onSuccess {
+                            signedInByThisFlow = false
                             _state.update { it.copy(isSubmitting = false) }
                             _events.tryEmit(JoinInviteEvent.Completed)
                         }
@@ -211,6 +224,33 @@ class JoinInviteViewModel(
                         }
                 }
             }
+        }
+    }
+
+    /**
+     * Handles Back / Cancel navigation. Ignored while a submission is in
+     * flight; if [JoinAuthMode.SIGN_IN] signed into an account whose invite
+     * redemption subsequently failed, signs out cleanly before emitting
+     * [JoinInviteEvent.Cancelled].
+     */
+    fun cancel() {
+        if (_state.value.isSubmitting) return
+        if (!signedInByThisFlow) {
+            _events.tryEmit(JoinInviteEvent.Cancelled)
+            return
+        }
+        _state.update { it.copy(isSubmitting = true) }
+        viewModelScope.launch {
+            try {
+                auth.signOut()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                // AuthGate's onBack safety net still routes authenticated users to Home.
+            }
+            signedInByThisFlow = false
+            _state.update { it.copy(isSubmitting = false) }
+            _events.tryEmit(JoinInviteEvent.Cancelled)
         }
     }
 }

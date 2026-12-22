@@ -59,7 +59,7 @@ class ShareSheetViewModelTest {
         vm.onEmailChange("ghost@example.com")
         vm.onShareClicked()
         advanceUntilIdle()
-        vm.state.value.error shouldBe "No Shuttl user found with that email."
+        vm.state.value.error shouldBe "No Volleya user found with that email."
     }
 
     @Test

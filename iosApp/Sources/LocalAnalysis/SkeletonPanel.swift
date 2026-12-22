@@ -37,10 +37,6 @@ final class SkeletonPanelModel {
         /// pose's camera.
         let homography: [[KotlinDouble]]?
         let courtFit: CourtFit
-        /// One entry per pose, in pose order, for the graph - per side, because
-        /// a cloud analysis carries both players and the graph belongs to
-        /// whichever one the toggle is showing.
-        let seriesBySide: [CourtSide: [MetricSample]]
         /// Pure-Swift cached poses per side for O(log N) lookup and zero-bridge
         /// skeleton rendering.
         let cachedPosesBySide: [CourtSide: [CachedPose]]
@@ -48,11 +44,42 @@ final class SkeletonPanelModel {
         let cachedSeriesBySide: [CourtSide: [CachedMetricSample]]
         /// Precomputed pose match tolerance matching `PoseLookupKt.poseToleranceS`.
         let poseToleranceS: Double
+
+        /// Computed on demand so production does not retain a redundant Kotlin
+        /// `[CourtSide: [MetricSample]]` graph alongside `cachedSeriesBySide`.
+        var seriesBySide: [CourtSide: [MetricSample]] {
+            cachedPosesBySide.mapValues { poses in
+                poses.map { MetricSample(timestamp: $0.timestamp, metrics: $0.metrics) }
+            }
+        }
     }
 
     /// The side on screen. Held by side rather than by index so a reload that
     /// reordered or dropped one cannot silently swap which player is drawn.
     private(set) var side: CourtSide = .near
+    private var followedPlayerId: String?
+    private var followedEnd: CourtSide?
+    private var following: Bool { followedPlayerId != nil || followedEnd != nil }
+
+    // A change of ends swaps the starting and current court coordinates.
+    // The same swap converts a tap on the video back to the starting end.
+    func translateEnd(_ end: CourtSide) -> CourtSide {
+        guard study?.reversedAt(seconds: Double(position.positionMs) / 1000) == true else { return end }
+        return end == .near ? .far : .near
+    }
+    private var identityMissing = false
+
+    /// A recorded end change can move the selected player to a different
+    /// physical pose track. Do not use the other person's data to fill gaps.
+    func follow(playerId: String?, startingEnd: CourtSide? = nil) {
+        followedEnd = startingEnd
+        followedPlayerId = playerId
+        resolvePose()
+    }
+
+    var missingPlayerPose: Bool {
+        identityMissing || (following && !drawableSides.contains(side))
+    }
 
     /// The sides this file has joints for, in file order.
     var drawableSides: [CourtSide] {
@@ -62,29 +89,38 @@ final class SkeletonPanelModel {
 
     /// The shown side's joints. Not `stored.poses`, which is always near.
     var shownPoses: [PlayerPose] {
-        guard case .loaded(let l) = load, let stored = l.stored else { return [] }
+        guard !identityMissing, case .loaded(let l) = load, let stored = l.stored else { return [] }
         let drawable = stored.tracks.filter { !$0.poses.isEmpty }
-        return (drawable.first { $0.side == side } ?? drawable.first)?.poses ?? []
+        let selected = shownSide
+        return drawable.first { $0.side == selected }?.poses ?? []
     }
 
     var shownCachedPoses: [CachedPose] {
-        guard case .loaded(let l) = load else { return [] }
+        guard !identityMissing, case .loaded(let l) = load else { return [] }
         return l.cachedPosesBySide[shownSide] ?? []
     }
 
     var shownSeries: [MetricSample] {
-        guard case .loaded(let l) = load else { return [] }
-        return l.seriesBySide[shownSide] ?? []
+        guard !identityMissing, case .loaded(let l) = load else { return [] }
+        return (l.cachedPosesBySide[shownSide] ?? []).map {
+            MetricSample(timestamp: $0.timestamp, metrics: $0.metrics)
+        }
     }
 
     var shownCachedSeries: [CachedMetricSample] {
-        guard case .loaded(let l) = load else { return [] }
+        guard !identityMissing, case .loaded(let l) = load else { return [] }
         return l.cachedSeriesBySide[shownSide] ?? []
     }
 
-    var shownSide: CourtSide { drawableSides.contains(side) ? side : (drawableSides.first ?? .near) }
+    var shownSide: CourtSide {
+        if following || drawableSides.contains(side) { return side }
+        return drawableSides.first ?? .near
+    }
 
     func setSide(_ next: CourtSide) {
+        if followedPlayerId != nil {
+            followedPlayerId = CourtSideNamesKt.profilePlayerId(side: next, names: currentNames)
+        }
         guard next != side else { return }
         side = next
         resolvedFrame = nil
@@ -111,9 +147,13 @@ final class SkeletonPanelModel {
     /// Set by the panel as the match says it, not at init: this model outlives
     /// the panel's own redraws.
     var sideNames: CourtSideNames?
+    var study: CourtAnalysis?
+    var currentNames: CourtSideNames? {
+        sideNames?.atTime(study: study, seconds: Double(position.positionMs) / 1000)
+    }
 
     /// The playing hand of the profile on the side shown, when it has one set.
-    var profileArm: RacketArm? { CourtSideNamesKt.profileArm(side: shownSide, names: sideNames) }
+    var profileArm: RacketArm? { CourtSideNamesKt.profileArm(side: shownSide, names: currentNames) }
 
     /// The arm the metrics are read for. The shown player's profile hand wins
     /// over the per-video choice: it is the one answer for that person on every
@@ -138,6 +178,7 @@ final class SkeletonPanelModel {
     private struct LoadKey: Equatable {
         let entryId: String
         let videoRelativePath: String?
+        let source: TrackSource?
     }
 
     let entryId: String
@@ -162,7 +203,7 @@ final class SkeletonPanelModel {
     /// gate is dropped rather than turned into a stance in metres that is metres
     /// wrong.
     func loadSkeleton(videoRelativePath: String?, source: TrackSource? = nil) async {
-        let key = LoadKey(entryId: entryId, videoRelativePath: videoRelativePath)
+        let key = LoadKey(entryId: entryId, videoRelativePath: videoRelativePath, source: source)
         if case .loaded = load, loadedKey == key { return }
         let entryId = self.entryId
         let runner = self.runner
@@ -182,14 +223,11 @@ final class SkeletonPanelModel {
             // through its own frame's fit: the gate above judged the marks on
             // the frame they were placed on, and a pose from a frame the camera
             // had moved in reaches the court through its camera.
-            var seriesBySide: [CourtSide: [MetricSample]] = [:]
             var cachedPosesBySide: [CourtSide: [CachedPose]] = [:]
             var cachedSeriesBySide: [CourtSide: [CachedMetricSample]] = [:]
             for track in stored?.tracks ?? [] {
-                var samples: [MetricSample] = []
                 var cachedPoses: [CachedPose] = []
                 var cachedSamples: [CachedMetricSample] = []
-                samples.reserveCapacity(track.poses.count)
                 cachedPoses.reserveCapacity(track.poses.count)
                 cachedSamples.reserveCapacity(track.poses.count)
                 for pose in track.poses {
@@ -197,9 +235,9 @@ final class SkeletonPanelModel {
                         keypoints: pose.keypoints,
                         confidence: pose.confidence,
                         homography: PoseMetricsKt.poseCourtFit(h: homography, pose: pose),
-                        minConfidence: NearPlayerSelector.companion.MIN_KEYPOINT_CONFIDENCE
+                        minConfidence: NearPlayerSelector.companion.MIN_KEYPOINT_CONFIDENCE,
+                        side: track.side
                     )
-                    samples.append(MetricSample(timestamp: pose.timestamp, metrics: measured))
                     cachedPoses.append(CachedPose(
                         frame: pose.frame,
                         timestamp: pose.timestamp,
@@ -210,7 +248,6 @@ final class SkeletonPanelModel {
                     ))
                     cachedSamples.append(CachedMetricSample(timestamp: pose.timestamp, metrics: measured))
                 }
-                seriesBySide[track.side] = samples
                 cachedPosesBySide[track.side] = cachedPoses
                 cachedSeriesBySide[track.side] = cachedSamples
             }
@@ -220,7 +257,6 @@ final class SkeletonPanelModel {
                 scene: stored?.replayScene(),
                 homography: homography,
                 courtFit: courtFit,
-                seriesBySide: seriesBySide,
                 cachedPosesBySide: cachedPosesBySide,
                 cachedSeriesBySide: cachedSeriesBySide,
                 poseToleranceS: tolerance
@@ -318,6 +354,24 @@ final class SkeletonPanelModel {
 
     private func resolvePose() {
         guard case .loaded(let loaded) = load, loaded.stored != nil else { return }
+        if let id = followedPlayerId {
+            guard let physical = AnalysisFocus.side(for: id, names: currentNames) else {
+                if !identityMissing {
+                    identityMissing = true
+                    resolvedFrame = nil
+                    resolvedSide = nil
+                    cachedPose = nil
+                    pose = nil
+                    metrics = nil
+                }
+                return
+            }
+            if physical != side { side = physical }
+        } else if let followedEnd {
+            let physical = translateEnd(followedEnd)
+            if physical != side { side = physical }
+        }
+        if identityMissing { identityMissing = false }
         let activeSide = shownSide
         let found = Self.nearestPose(
             in: loaded.cachedPosesBySide[activeSide] ?? [],
@@ -347,7 +401,7 @@ final class SkeletonPanelModel {
     /// kind with no tile. Derived rather than written back, so the choice itself
     /// is kept and putting the arm back brings the tile back selected.
     var selected: MetricKind {
-        let visible = MetricsFormatKt.visibleKinds(hasCourt: hasCourt, racketArm: shownArm)
+        let visible = MetricsFormatKt.visibleKinds(hasCourt: hasCourt, racketArm: shownArm, side: drawableSides.isEmpty ? nil : shownSide)
         return visible.contains(chosen) ? chosen : (visible.first ?? .elbowRight)
     }
 
@@ -391,6 +445,26 @@ final class SkeletonPanelModel {
     }
 }
 
+enum ReplayDisplay: Int, CaseIterable {
+    case court, skeleton, combined, video
+
+    // Preserve the court's usual shape when it fits. On a short screen
+    // reserve room for the actual measured video, timeline and controls.
+    static func courtHeight(viewport: CGFloat, player: CGSize) -> CGFloat {
+        let ideal = (player.width - 2 * VolleyaGutter.page) / 1.25
+        return max(150, min(ideal, viewport - player.height - 20))
+    }
+
+    var title: String {
+        switch self {
+        case .court: "3D court"
+        case .skeleton: "Skeleton"
+        case .combined: "Court + video"
+        case .video: "Video"
+        }
+    }
+}
+
 /// The near player's skeleton over the video it was measured on.
 ///
 /// Two things have to exist: the poses a run kept (only when the skeleton metric
@@ -419,7 +493,17 @@ struct SkeletonPanel: View {
 
     let replay: CourtReplay?
     let replaySource: TrackSource?
-    @State private var mode: Int
+    let initialTime: Double?
+    @Environment(\.matchReview) private var review
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var playerSize = CGSize.zero
+    @State private var localMode: ReplayDisplay
+    private var mode: ReplayDisplay {
+        if replay != nil, let review { return review.mode }
+        return localMode
+    }
+    @Environment(\.courtStudy) private var study
+    @Environment(\.focusedAnalysisPlayer) private var focusedPlayerId
     @State private var model: SkeletonPanelModel
 
     init(
@@ -430,11 +514,13 @@ struct SkeletonPanel: View {
         racketArmPrefs: RacketArmPreferenceRepository,
         sideNames: CourtSideNames?,
         replay: CourtReplay? = nil,
-        replaySource: TrackSource? = nil
+        replaySource: TrackSource? = nil,
+        initialTime: Double? = nil
     ) {
+        self.initialTime = initialTime
         self.replay = replay
         self.replaySource = replaySource
-        _mode = State(initialValue: replay == nil ? 1 : 0)
+        _localMode = State(initialValue: replay == nil ? .skeleton : .court)
         self.entryId = entryId
         self.videoRelativePath = videoRelativePath
         self.runner = runner
@@ -446,13 +532,32 @@ struct SkeletonPanel: View {
         _model = State(initialValue: model)
     }
 
+    private struct LoadTaskKey: Equatable {
+        let videoRelativePath: String?
+        let replaySource: TrackSource?
+    }
+
     var body: some View {
         content
-            .onChange(of: sideNames) { _, names in model.sideNames = names }
-            .onDisappear { model.player?.pause() }
-            .task(id: videoRelativePath) {
+            .onChange(of: study.map { ObjectIdentifier($0) }, initial: true) { _, _ in
+                model.study = study
+                model.follow(playerId: focusedPlayerId, startingEnd: review?.end)
+            }
+            .onChange(of: sideNames) { _, names in
+                model.sideNames = names
+                model.follow(playerId: focusedPlayerId, startingEnd: review?.end)
+            }
+            .onChange(of: focusedPlayerId) { _, id in model.follow(playerId: id, startingEnd: review?.end) }
+            .onChange(of: review?.end) { _, end in model.follow(playerId: focusedPlayerId, startingEnd: end) }
+            .onDisappear {
+                model.player?.pause()
+                if let player = model.player, model.playbackError == nil {
+                    review?.remember(seconds: player.currentTime().seconds, video: entryId)
+                }
+            }
+            .task(id: LoadTaskKey(videoRelativePath: videoRelativePath, replaySource: replaySource)) {
                 await model.loadSkeleton(videoRelativePath: videoRelativePath, source: replaySource)
-                if let replay, !Task.isCancelled { model.seek(toSeconds: replay.openingTime) }
+                if let time = initialTime ?? replay?.openingTime, !Task.isCancelled { model.seek(toSeconds: time) }
             }
             .task {
                 for await value in prefs.metricsExpanded {
@@ -468,7 +573,7 @@ struct SkeletonPanel: View {
             PanelMessage(text: replay == nil ? "Loading skeleton" : "Loading replay")
         case .loaded(let loaded):
             if let replay, loaded.stored == nil || model.player == nil || model.playbackError != nil {
-                StandaloneReplay(replay: replay, scene: loaded.scene)
+                StandaloneReplay(replay: replay, scene: loaded.scene, initialTime: initialTime, videoId: entryId)
             } else if let stored = loaded.stored {
                 if stored.videoWidth <= 0 || stored.videoHeight <= 0 {
                     // Guards the aspect ratio below, which a non-positive size
@@ -497,20 +602,34 @@ struct SkeletonPanel: View {
     private func player(stored: SkeletonStore.Stored, loaded: SkeletonPanelModel.Loaded) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let replay, let scene = loaded.scene {
-                ShuttlPillTabs(
-                    labels: ["3D court", "Skeleton", "Both"], selectedIndex: mode,
-                    onSelect: { mode = $0 }, accessibilityLabel: "Replay view", secondary: true
-                )
-                .padding(.horizontal, ShuttlGutter.page)
-                .padding(.bottom, 12)
-                if mode == 2 {
-                    SyncedCourt(model: model, scene: scene, replay: replay)
-                        .aspectRatio(1.25, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                        .padding(.horizontal, ShuttlGutter.page)
+                if review == nil {
+                    VolleyaPillTabs(
+                        labels: ["3D court", "Skeleton", "Both"], selectedIndex: mode.rawValue,
+                        onSelect: { localMode = ReplayDisplay.allCases[$0] }, accessibilityLabel: "Replay view", secondary: true
+                    )
+                    .padding(.horizontal, VolleyaGutter.page)
+                    .padding(.bottom, 12)
+                }
+                if mode == .combined {
+                    let court = SyncedCourt(model: model, scene: scene, replay: replay)
+                    let combinedMaxWidth: CGFloat = verticalSizeClass == .compact ? 325 : 520
+                    Group {
+                        if review != nil, playerSize != .zero {
+                            court.containerRelativeFrame(.vertical) { height, _ in
+                                ReplayDisplay.courtHeight(viewport: height, player: playerSize)
+                            }
+                        } else {
+                            court
+                                .aspectRatio(1.25, contentMode: .fit)
+                                .frame(maxWidth: combinedMaxWidth)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, VolleyaGutter.page)
                 }
             }
-            ShuttlPlayer(
+            VolleyaPlayer(
                 player: model.player,
                 prefs: prefs,
                 step: { delta in
@@ -522,12 +641,17 @@ struct SkeletonPanel: View {
                 // The video's own stored ratio, so the player fills the card
                 // edge to edge and the overlay's letterbox arithmetic reduces to
                 // the identity.
-                aspectRatio: mode == 0 ? 1 : Double(stored.videoWidth) / Double(stored.videoHeight),
+                aspectRatio: mode == .court ? 1 : Double(stored.videoWidth) / Double(stored.videoHeight),
+                maxCardWidth: mode == .court ? (verticalSizeClass == .compact ? 280 : 480) : nil,
                 onPosition: { model.setPosition($0) },
                 overlay: {
-                    if mode == 0, let scene = loaded.scene, let replay {
+                    if mode == .court, let scene = loaded.scene, let replay {
                         SyncedCourt(model: model, scene: scene, replay: replay)
-                    } else if mode == 1 {
+                    } else if mode == .combined, let replay {
+                        SyncedReplay(model: model) { seconds in
+                            VideoShuttleRing(mark: replay.videoShuttle(seconds: seconds))
+                        }
+                    } else if mode == .skeleton {
                         SkeletonOverlayHost(
                             model: model,
                             videoWidth: Int(stored.videoWidth),
@@ -541,14 +665,19 @@ struct SkeletonPanel: View {
                     }
                 }
             )
+            .onGeometryChange(for: CGSize.self, of: { $0.size }) { size in
+                if review != nil, mode == .combined { playerSize = size }
+            }
             // The frame is the one fact read per frame. Isolated in a leaf view
-            // so `ShuttlPlayer`, `ShuttlTransportBar`, `SideToggle`, and
+            // so `VolleyaPlayer`, `VolleyaTransportBar`, `SideToggle`, and
             // `MetricsStrip` do not re-evaluate on every frame tick.
-            if let replay, mode != 1 {
+            if let replay, mode != .skeleton {
                 SyncedStatus(model: model, replay: replay)
+            } else if model.missingPlayerPose {
+                PanelMessage(text: "No pose measurements for this player at this end.")
             } else {
                 SkeletonFooterRow(model: model)
-                    .padding(.horizontal, ShuttlGutter.page)
+                    .padding(.horizontal, VolleyaGutter.page)
                     .padding(.top, 22)
                 // With the strip rather than above it, so one row of controls does
                 // not become two. Absent on a device run, which only has the near
@@ -557,10 +686,13 @@ struct SkeletonPanel: View {
                     SideToggle(
                         sides: model.drawableSides,
                         selected: model.shownSide,
-                        onSelect: { model.setSide($0) },
-                        names: model.sideNames
+                        onSelect: { side in
+                            if let review { review.select(model.translateEnd(side), names: sideNames) }
+                            else { model.setSide(side) }
+                        },
+                        names: model.currentNames
                     )
-                    .padding(.horizontal, ShuttlGutter.page)
+                    .padding(.horizontal, VolleyaGutter.page)
                     .padding(.vertical, 8)
                 }
                 SkeletonMetricsHost(model: model, loaded: loaded, prefs: prefs)
@@ -572,26 +704,88 @@ struct SkeletonPanel: View {
                 // to learn why it is not there.
                 if let warning = SkeletonSummaryKt.courtWarning(courtFit: loaded.courtFit) {
                     Text(warning)
-                        .shuttlType(ShuttlType.bodySmall)
-                        .foregroundStyle(Shuttl.textTertiary)
-                        .padding(.horizontal, ShuttlGutter.page)
+                        .volleyaType(VolleyaType.bodySmall)
+                        .foregroundStyle(Volleya.textTertiary)
+                        .padding(.horizontal, VolleyaGutter.page)
                         .padding(.vertical, 12)
                 }
             }
-            Spacer(minLength: ShuttlGutter.page)
+            Spacer(minLength: VolleyaGutter.page)
+        }
+        .overlay(alignment: .top) {
+            if let review, replay != nil, loaded.scene != nil {
+                CourtsideMenu(
+                    options: ReplayDisplay.allCases, selected: review.mode,
+                    name: "Replay view", identifier: "replay.mode",
+                    title: { $0.title }, select: { review.mode = $0 }
+                ) {
+                    HStack(spacing: 8) {
+                        Text(review.mode.title)
+                        Image(systemName: "chevron.down")
+                    }
+                    .volleyaType(VolleyaType.tab)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 36)
+                    .background(Color(rgb: 0x171721).opacity(0.94), in: Capsule())
+                    .overlay { Capsule().stroke(.white.opacity(0.18), lineWidth: 1) }
+                    .frame(minHeight: 44)
+                }
+                .padding(.top, 2)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            }
         }
     }
 }
 
-/// Leaf view that observes `model.cachedPose` and `model.selected` for the
-/// skeleton overlay without invalidating `ShuttlPlayer` or `ShuttlTransportBar`.
+/// The 30 Hz media observer can skip shuttle frames in 50/60 fps video and only
+/// updates 7–8 times a second at quarter speed. Sample the player on display ticks.
+private struct SyncedReplay<Content: View>: View {
+    let model: SkeletonPanelModel
+    let content: (Double) -> Content
+    @State private var playing = false
+
+    var body: some View {
+        if let player = model.player {
+            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !playing)) { _ in
+                // A paused seek still invalidates the view through the playhead.
+                let time = playing ? player.currentTime() : .invalid
+                let seconds = time.isNumeric ? time.seconds : Double(model.position.positionMs) / 1000
+                content(seconds)
+            }
+            .onReceive(player.publisher(for: \.timeControlStatus)) { playing = $0 == .playing }
+        } else {
+            content(Double(model.position.positionMs) / 1000)
+        }
+    }
+}
+
 private struct SyncedCourt: View {
     let model: SkeletonPanelModel
     let scene: ReplayScene
     let replay: CourtReplay
 
     var body: some View {
-        ReplayCourt(scene: scene, replay: replay, seconds: Double(model.position.positionMs) / 1000)
+        SyncedReplay(model: model) { seconds in
+            ReplayCourt(scene: scene, replay: replay, seconds: seconds)
+        }
+    }
+}
+
+/// Transparent centre keeps the detected shuttle visible against the court or crowd.
+struct VideoShuttleRing: View {
+    let mark: VideoShuttle?
+
+    var body: some View {
+        Canvas { context, size in
+            guard let mark else { return }
+            let rect = CGRect(x: size.width * mark.x - 9, y: size.height * mark.y - 9, width: 18, height: 18)
+            let circle = Path(ellipseIn: rect)
+            context.stroke(circle, with: .color(.black.opacity(0.65)), lineWidth: 3.5)
+            context.stroke(circle, with: .color(Color(rgb: 0xffdc66)), lineWidth: 2)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -631,8 +825,8 @@ private struct SkeletonFooterRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(SkeletonSummaryKt.skeletonFooter(frame: model.cachedPose.map { KotlinInt(int: $0.frame) }))
-                .shuttlType(ShuttlType.bodySmall)
-                .foregroundStyle(Shuttl.textTertiary)
+                .volleyaType(VolleyaType.bodySmall)
+                .foregroundStyle(Volleya.textTertiary)
             Spacer(minLength: 8)
         }
     }
@@ -647,6 +841,7 @@ private struct SkeletonMetricsHost: View {
     var body: some View {
         MetricsStrip(
             metrics: model.metrics,
+            side: model.drawableSides.isEmpty ? nil : model.shownSide,
             hasCourt: model.hasCourt,
             racketArm: model.shownArm,
             onRacketArm: { model.setRacketArm($0) },

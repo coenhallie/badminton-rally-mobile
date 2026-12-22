@@ -19,10 +19,12 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 
 class PlayerAccessRepositoryTest {
 
@@ -258,5 +260,100 @@ class PlayerAccessRepositoryTest {
         val repo2 = PlayerAccessRepositoryImpl(client, settings)
         repo2.linkedProfiles.value.shouldBeEmpty()
         repo2.linkedProfilesLoaded.value shouldBe true
+    }
+
+    @Test
+    fun redeemInviteExistingAccount_maps_returned_error_code_rows_without_raising() = runTest {
+        val cases = listOf(
+            "rate_limited" to InviteErrorKind.RATE_LIMITED,
+            "invalid_or_expired" to InviteErrorKind.INVALID_OR_EXPIRED,
+            "cannot_invite_self" to InviteErrorKind.CANNOT_INVITE_SELF,
+            "already_linked" to InviteErrorKind.ALREADY_LINKED,
+        )
+        for ((errorCode, expectedKind) in cases) {
+            val client = signedIn("player1", "player") { req ->
+                if (req.url.encodedPath.endsWith("/rpc/redeem_player_invite_authenticated")) {
+                    jsonResponse(
+                        """[{"player_id":null,"player_name":null,"racket_arm":null,"coach_email":null,"error_code":"$errorCode"}]"""
+                    )
+                } else {
+                    jsonResponse("[]")
+                }
+            }
+            val repo = PlayerAccessRepositoryImpl(client, MapSettings())
+            val err = repo.redeemInviteExistingAccount("K7M4-QP9R").exceptionOrNull() as InviteException
+            err.kind shouldBe expectedKind
+        }
+    }
+
+    @Test
+    fun redeemInviteExistingAccount_rejects_null_player_fields_when_error_code_absent() = runTest {
+        val client = signedIn("player1", "player") { req ->
+            if (req.url.encodedPath.endsWith("/rpc/redeem_player_invite_authenticated")) {
+                jsonResponse(
+                    """[{"player_id":null,"player_name":null,"racket_arm":null,"coach_email":null,"error_code":null}]"""
+                )
+            } else {
+                jsonResponse("[]")
+            }
+        }
+        val repo = PlayerAccessRepositoryImpl(client, MapSettings())
+        val err = repo.redeemInviteExistingAccount("K7M4-QP9R").exceptionOrNull() as InviteException
+        err.kind shouldBe InviteErrorKind.INVALID_OR_EXPIRED
+    }
+
+    @Test
+    fun redeemInviteNewAccount_rejects_passwords_exceeding_max_length() = runTest {
+        val client = TestSupabase.client { error("should fail locally before network") }
+        val repo = PlayerAccessRepositoryImpl(client, MapSettings())
+        val err = repo.redeemInviteNewAccount("K7M4-QP9R", "marco@club.nl", "a".repeat(129))
+            .exceptionOrNull() as InviteException
+        err.kind shouldBe InviteErrorKind.WEAK_PASSWORD
+    }
+
+    @Test
+    fun pending_invite_codes_stay_in_memory_only_and_are_never_persisted_to_settings() = runTest {
+        val settings = MapSettings()
+        val client = signedIn("coach1", settings = settings) { req ->
+            when {
+                req.url.encodedPath.endsWith("/rpc/list_player_access_states") -> jsonResponse(
+                    """[{"player_id":"p1","status":"pending","linked_email":null,"linked_at":null,"pending_code":"K7M4QP9R","pending_expires_at":"2026-11-30T10:00:00Z"}]"""
+                )
+                req.url.encodedPath.endsWith("/rpc/create_player_invite") -> jsonResponse(
+                    """[{"invite_id":"inv1","code":"W9X2YZ34","expires_at":"2026-11-30T10:00:00Z"}]"""
+                )
+                else -> jsonResponse("[]")
+            }
+        }
+        val repo = PlayerAccessRepositoryImpl(client, settings)
+        repo.refreshAccessStates().isSuccess shouldBe true
+        repo.accessByPlayerId.value["p1"]?.pendingCode shouldBe "K7M4QP9R"
+        val cachedAfterRefresh = settings.getStringOrNull("player_access_cache_v1").orEmpty()
+        cachedAfterRefresh.contains("K7M4QP9R") shouldBe false
+
+        repo.createInvite("p2").isSuccess shouldBe true
+        repo.accessByPlayerId.value["p2"]?.pendingCode shouldBe "W9X2YZ34"
+        val cachedAfterCreate = settings.getStringOrNull("player_access_cache_v1").orEmpty()
+        cachedAfterCreate.contains("W9X2YZ34") shouldBe false
+        cachedAfterCreate.contains("K7M4QP9R") shouldBe false
+
+        // clear() scrubs persisted access and profiles caches too.
+        repo.clear()
+        settings.getStringOrNull("player_access_cache_v1") shouldBe null
+        settings.getStringOrNull("linked_player_profiles_cache_v1") shouldBe null
+    }
+
+    @Test
+    fun cancellation_propagates_out_of_player_access_suspending_calls() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val client = signedIn("coach1") {
+            gate.await()
+            jsonResponse("[]")
+        }
+        val repo = PlayerAccessRepositoryImpl(client, MapSettings())
+        val job = async { repo.refreshAccessStates() }
+        testScheduler.runCurrent()
+        job.cancel(CancellationException("stop"))
+        assertFailsWith<CancellationException> { job.await() }
     }
 }

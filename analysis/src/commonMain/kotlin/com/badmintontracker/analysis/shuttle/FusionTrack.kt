@@ -39,13 +39,16 @@ fun buildFusionTrack(
     courtCorners: List<Point>?,
     totalFrames: Int,
 ): Map<Int, ShuttleSample> {
-    val fpsScale = if (fps > 0) 30.0 / fps else 1.0
+    require(totalFrames >= 0) { "totalFrames must be non-negative: $totalFrames" }
+    val fpsScale = if (fps.isFinite() && fps > 0.0) 30.0 / fps else 1.0
     val longEdge = max(videoWidth, videoHeight).toDouble()
     // Same truncated thresholds as the filtered track: the worker computes
     // both with int().
     val minMove = max(2, (0.007 * longEdge * fpsScale).toInt())
 
-    val roi = courtCorners?.let { shuttleRoi(it) }
+    val roi = courtCorners
+        ?.takeIf { it.size >= 3 && it.all { p -> p.x.isFinite() && p.y.isFinite() } }
+        ?.let { shuttleRoi(it) }
     fun inCourt(x: Double, y: Double) = roi == null || roi.containsPoint(Point(x, y))
 
     val out = LinkedHashMap<Int, ShuttleSample>(totalFrames)
@@ -56,9 +59,9 @@ fun buildFusionTrack(
 
         // TrackNet first.
         val tn = trackNet[frame]
-        if (tn != null && tn.visible && inCourt(tn.x, tn.y)) {
+        if (tn != null && tn.visible && tn.x.isFinite() && tn.y.isFinite() && inCourt(tn.x, tn.y)) {
             val last = prev
-            if (last == null || dist(tn.x, tn.y, last) >= minMove) {
+            if (last == null || dist(tn.x, tn.y, last).let { it.isFinite() && it >= minMove }) {
                 accepted = Point(tn.x, tn.y)
             }
         }
@@ -66,9 +69,10 @@ fun buildFusionTrack(
         // YOLO only if TrackNet gave nothing, and highest confidence first.
         if (accepted == null) {
             for (d in detections[frame].orEmpty().sortedByDescending { it.confidence }) {
+                if (!d.x.isFinite() || !d.y.isFinite() || !d.confidence.isFinite()) continue
                 if (!inCourt(d.x, d.y)) continue
                 val last = prev
-                if (last != null && dist(d.x, d.y, last) < minMove) continue
+                if (last != null && !dist(d.x, d.y, last).let { it.isFinite() && it >= minMove }) continue
                 accepted = Point(d.x, d.y)
                 break
             }
@@ -90,6 +94,7 @@ fun buildFusionTrack(
  * pixels at each stage, as the worker's `astype(np.int32)` does.
  */
 private fun shuttleRoi(corners: List<Point>): List<Point> {
+    if (corners.isEmpty()) return emptyList()
     // The 2% court margin first, exactly as _compute_court_polygon.
     val cx0 = corners.sumOf { it.x } / corners.size
     val cy0 = corners.sumOf { it.y } / corners.size

@@ -3,10 +3,9 @@ package com.badmintontracker.shared.localvideo
 import com.badmintontracker.shared.RallyApp
 import com.badmintontracker.shared.invites.PlayerInviteCopy
 import com.badmintontracker.shared.local.CloudPoseOutcome
+import com.badmintontracker.shared.local.cloudPoseError
 import kotlinx.cinterop.BetaInteropApi
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import platform.Foundation.NSString
 import platform.Foundation.create
@@ -34,35 +33,81 @@ internal fun resolveDocumentsVideoPath(documentsPath: String, uri: String): Stri
 }
 
 /**
+ * Backwards-compatible 3-argument iOS composition helper (suppresses stdout logging).
+ */
+fun createIosAnalyzeCoordinator(
+    rally: RallyApp,
+    documentsPath: String,
+    saveCloudAnalysis: (entryId: String, outcome: CloudPoseOutcome) -> Boolean,
+): AnalyzeCoordinator = createIosAnalyzeCoordinator(
+    rally = rally,
+    documentsPath = documentsPath,
+    debugLog = false,
+    saveCloudAnalysis = saveCloudAnalysis,
+)
+
+/**
  * iOS composition helper: wires the shared AnalyzeCoordinator with a
  * file-streaming channel (entry.uri is a Documents-relative path on iOS).
  */
 fun createIosAnalyzeCoordinator(
     rally: RallyApp,
     documentsPath: String,
-    /**
-     * Swift's sink for a fetched cloud analysis: the stores are Swift types,
-     * so the platform decides where an artifact lands. Throwing from here is
-     * caught by the coordinator and logged - a heatmap that could not be
-     * stored is not a Phase 1 failure.
-     */
-    saveCloudAnalysis: (entryId: String, outcome: CloudPoseOutcome) -> Unit = { _, _ -> },
+    debugLog: Boolean,
+    saveCloudAnalysis: (entryId: String, outcome: CloudPoseOutcome) -> Boolean,
+): AnalyzeCoordinator = createIosAnalyzeCoordinatorWithOwner(
+    rally = rally,
+    documentsPath = documentsPath,
+    debugLog = debugLog,
+    saveCloudAnalysis = { _, entryId, outcome -> saveCloudAnalysis(entryId, outcome) },
+)
+
+/**
+ * Owner-aware iOS composition helper so Swift can route cloud pose writes directly
+ * to the verified [ownerId]'s directory instead of relying on mutable global state.
+ */
+fun createIosAnalyzeCoordinatorWithOwner(
+    rally: RallyApp,
+    documentsPath: String,
+    debugLog: Boolean,
+    saveCloudAnalysis: (ownerId: String, entryId: String, outcome: CloudPoseOutcome) -> Boolean,
 ): AnalyzeCoordinator =
     rally.analyzeCoordinator(
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        scope = rally.sessionScope,
         openChannel = { uri, offset ->
-            openLocalVideoChannel(resolveDocumentsVideoPath(documentsPath, uri), offset)
+            openLocalVideoChannel(
+                absolutePath = resolveDocumentsVideoPath(documentsPath, uri),
+                offset = offset,
+                scope = rally.sessionScope,
+            )
         },
-        log = { println("AnalyzeCoordinator: $it") },
+        log = { msg -> if (debugLog) println("AnalyzeCoordinator: $msg") },
         installCloudPoses = { videoId, onProgress ->
-            // Already on Dispatchers.Default via the scope above, so the
-            // decode and the selection are off the main thread as the design
-            // requires.
-            rally.cloudPoseCoordinator(log = { println("CloudPose: $it") })
-                .install(videoId, onProgress) { outcome -> saveCloudAnalysis(videoId, outcome) }
-                .getOrThrow()
+            val owner = rally.auth.currentUserId()
+            rally.cloudPoseCoordinator(log = { msg -> if (debugLog) println("CloudPose: $msg") })
+                .installChecked(videoId, onProgress) { outcome ->
+                    owner != null &&
+                        owner == rally.auth.currentUserId() &&
+                        saveCloudAnalysis(owner, videoId, outcome)
+                }.getOrThrow()
         },
     )
+
+/**
+ * Backwards-compatible 4-argument on-demand cloud pose downloader (suppresses stdout logging).
+ */
+suspend fun installCloudPoseOrMessage(
+    rally: RallyApp,
+    videoId: String,
+    onProgress: (Float) -> Unit,
+    saveCloudAnalysis: (entryId: String, outcome: CloudPoseOutcome) -> Boolean,
+): String? = installCloudPoseOrMessage(
+    rally = rally,
+    videoId = videoId,
+    debugLog = false,
+    onProgress = onProgress,
+    saveCloudAnalysis = saveCloudAnalysis,
+)
 
 /**
  * On-demand cloud pose downloader for iOS `AnalysisSection` (linked players and
@@ -72,12 +117,38 @@ fun createIosAnalyzeCoordinator(
 suspend fun installCloudPoseOrMessage(
     rally: RallyApp,
     videoId: String,
+    debugLog: Boolean,
     onProgress: (Float) -> Unit,
-    saveCloudAnalysis: (entryId: String, outcome: CloudPoseOutcome) -> Unit,
+    saveCloudAnalysis: (entryId: String, outcome: CloudPoseOutcome) -> Boolean,
+): String? = installCloudPoseWithOwnerOrMessage(
+    rally = rally,
+    videoId = videoId,
+    debugLog = debugLog,
+    onProgress = onProgress,
+    saveCloudAnalysis = { _, entryId, outcome -> saveCloudAnalysis(entryId, outcome) },
+)
+
+/**
+ * Owner-aware on-demand cloud pose downloader for iOS `AnalysisSection`.
+ */
+suspend fun installCloudPoseWithOwnerOrMessage(
+    rally: RallyApp,
+    videoId: String,
+    debugLog: Boolean,
+    onProgress: (Float) -> Unit,
+    saveCloudAnalysis: (ownerId: String, entryId: String, outcome: CloudPoseOutcome) -> Boolean,
 ): String? {
     val result = withContext(Dispatchers.Default) {
-        rally.cloudPoseCoordinator(log = { println("CloudPose: $it") })
-            .install(videoId, onProgress) { outcome -> saveCloudAnalysis(videoId, outcome) }
+        val owner = rally.auth.currentUserId()
+        rally.cloudPoseCoordinator(log = { msg -> if (debugLog) println("CloudPose: $msg") })
+            .installChecked(videoId, onProgress) { outcome ->
+                owner != null &&
+                    owner == rally.auth.currentUserId() &&
+                    saveCloudAnalysis(owner, videoId, outcome)
+            }
     }
-    return result.exceptionOrNull()?.let { PlayerInviteCopy.ANALYSIS_DOWNLOAD_FAILED }
+    return result.fold(
+        onSuccess = { installed -> if (installed) null else PlayerInviteCopy.ANALYSIS_UNAVAILABLE },
+        onFailure = ::cloudPoseError,
+    )
 }

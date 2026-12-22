@@ -1,3 +1,17 @@
+-- A bare Postgres test container can lack GoTrue's JWT helper or later
+-- auth.users columns. Keep the real definitions whenever the image supplies them.
+do $stub$
+begin
+    if to_regprocedure('auth.jwt()') is null then
+        create function auth.jwt() returns jsonb language sql stable as $$
+            select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb)
+        $$;
+    end if;
+    if to_regclass('auth.users') is not null then
+        alter table auth.users add column if not exists deleted_at timestamptz;
+    end if;
+end $stub$;
+
 -- The supabase/postgres image ships the auth schema but not storage's tables:
 -- those are created by the storage-api service's own migrations. The policies
 -- under test only need the two tables and the one helper to exist.

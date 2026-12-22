@@ -130,7 +130,7 @@ to polling automatically since the backend job continued without us.
 ### Video intake
 
 - **Record**: `ACTION_VIDEO_CAPTURE` with `EXTRA_OUTPUT` pointing at an app-created
-  `MediaStore.Video` URI (`Movies/Shuttl`); app-created MediaStore items stay
+  `MediaStore.Video` URI (`Movies/Volleya`); app-created MediaStore items stay
   readable by the app. Falls back to gallery import if no camera app.
 - **Import**: `PickVisualMedia.VideoOnly` Photo Picker;
   `takePersistableUriPermission` on the result.

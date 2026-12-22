@@ -27,7 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.unit.dp
 import com.badmintontracker.android.home.HomeTopBar
-import com.badmintontracker.android.ui.theme.ShuttlTypeExtras
+import com.badmintontracker.android.ui.theme.VolleyaTypeExtras
 import com.badmintontracker.shared.signin.SignInCopy
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -75,6 +76,7 @@ import com.badmintontracker.android.invites.PlayerAccessViewModel
 import com.badmintontracker.android.invites.PlayerHomeScreen
 import com.badmintontracker.android.invites.RedeemInviteSheet
 import com.badmintontracker.android.settings.SettingsScreen
+import com.badmintontracker.android.match.MatchRoute
 import com.badmintontracker.android.match.MatchScreen
 import com.badmintontracker.android.match.MatchViewModel
 import com.badmintontracker.shared.invites.PlayerInviteCopy
@@ -143,6 +145,7 @@ fun AuthGate(
     throughput: DeviceThroughputRepository,
     localAnnotations: LocalAnnotationsRepository,
     installCloudPose: (suspend (String, (Float) -> Unit) -> Unit)? = null,
+    appScope: CoroutineScope? = null,
 ) {
     val auth by rally.authState.collectAsStateWithLifecycle(initialValue = AuthState.LOADING)
 
@@ -246,7 +249,7 @@ fun AuthGate(
             // instance rather than building their own: the match page finds its
             // match in that list (matchPageItem), and a second instance would be
             // a second, later copy of the same list.
-            val clipListVmFactory = remember(storedResults) {
+            val clipListVmFactory = remember(storedResults, appScope) {
                 viewModelFactory {
                     initializer {
                         ClipListViewModel(
@@ -256,6 +259,7 @@ fun AuthGate(
                             storedResults = storedResults,
                             playerAccess = rally.playerAccess,
                             drillProgress = rally.drillProgress,
+                            signOutScope = appScope,
                         )
                     }
                 }
@@ -545,7 +549,7 @@ fun AuthGate(
                         media = rally.media,
                         drillProgress = rally.drillProgress,
                         currentUserId = rally.auth.currentUserId(),
-                        onOpenMatch = { openMatch(it, null) },
+                        onOpenMatch = { nav.navigate(MatchRoute.forPlayer(args.playerId, it)) },
                         onBack = { nav.popBackStack() },
                     )
                 }
@@ -626,7 +630,10 @@ fun AuthGate(
                             nav.navigate(Route.Player(id)) { popUpTo<Route.Player> { inclusive = true } }
                         },
                         onGone = { nav.popBackStack<Route.Players>(inclusive = false) },
-                        onOpenMatch = { openMatch(it, null) },
+                        onOpenMatch = { nav.navigate(MatchRoute.forPlayer(args.playerId, it)) },
+                        onOpenMatchSection = { item, section ->
+                            nav.navigate(MatchRoute.forPlayer(args.playerId, item, section))
+                        },
                         onAnalyze = analyzeEntry,
                         // By the row's own entry id: see ClipListScreen.act.
                         onMarkCourt = { entryId -> nav.navigate(Route.CourtMarking(entryId)) },
@@ -816,6 +823,7 @@ fun AuthGate(
                         entryId = args.entryId,
                         entryExistsLocally = args.entryId?.let { localVideos.get(it) != null } == true,
                         initialSection = MatchPageSection.entries.firstOrNull { it.name == args.section },
+                        focusedPlayerId = args.focusedPlayerId,
                         attach = args.attach,
                         onBack = { nav.popBackStack() },
                         onClipClick = { nav.navigate(Route.ClipDetail(it.id)) },
@@ -851,13 +859,16 @@ fun AuthGate(
                                 onAnalyze = { analyzeEntry(e.id) },
                             )
                         },
-                        analysisSection = { id ->
+                        analysisSection = { id, isDoubles, onLinkPlayer ->
                             val isOwnedAnalysis = item?.isOwned != false
                             AnalysisSection(
                                 analysisId = id, localAnalysis = localAnalysis, localVideos = localVideos,
                                 playbackPrefs = rally.playbackPrefs, racketArmPrefs = rally.racketArmPrefs,
+                                rallyReviews = rally.rallyReviews,
                                 drillProgress = rally.drillProgress,
                                 cloudClips = cloudClips, sideNames = sideNames,
+                                focusedPlayerId = args.focusedPlayerId,
+                                isDoubles = isDoubles, onLinkPlayer = onLinkPlayer,
                                 hasCloudPose = item?.hasCloudPose == true,
                                 installCloudPose = installCloudPose,
                                 onCloudPoseInstalled = clipListVm::refreshStoredResults,
@@ -1032,7 +1043,7 @@ private fun storedResultsReader(localAnalysis: LocalAnalysisRunner) = StoredResu
  * sign-in screen and the Players screen, with the wordmark in the title's
  * slot, so the handover moves nothing: to sign-in the wordmark holds still, to
  * Players "Players" takes its place. A small indicator in the space below, drawn like
- * ShuttlButton's own (a 2dp stroke), not M3's 40dp default.
+ * VolleyaButton's own (a 2dp stroke), not M3's 40dp default.
  */
 @Composable
 private fun Splash() {
@@ -1042,7 +1053,7 @@ private fun Splash() {
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
     ) {
-        HomeTopBar(SignInCopy.WORDMARK, titleStyle = ShuttlTypeExtras.wordmark)
+        HomeTopBar(SignInCopy.WORDMARK, titleStyle = VolleyaTypeExtras.wordmark)
         Box(
             modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
             contentAlignment = Alignment.Center,

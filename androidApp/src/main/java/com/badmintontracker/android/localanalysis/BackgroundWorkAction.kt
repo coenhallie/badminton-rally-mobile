@@ -2,40 +2,45 @@ package com.badmintontracker.android.localanalysis
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.sp
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
 import com.badmintontracker.shared.localvideo.BackgroundWork
 import kotlinx.coroutines.flow.StateFlow
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Column
 
 /**
  * Ambient background-work flow, provided once around the NavHost.
@@ -109,7 +114,14 @@ private fun BackgroundWorkSheet(
         // value today): see AddMatchSheet for the full reasoning.
         containerColor = MaterialTheme.colorScheme.surfaceVariant,
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
+        Column(
+            Modifier
+                .courtsideContentWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = VolleyaSpacing.page)
+                .padding(bottom = 32.dp),
+        ) {
             Text("Working on", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.size(12.dp))
 
@@ -194,16 +206,19 @@ fun BackgroundWorkAction(
                     CircularProgressIndicator({ fraction }, modifier = ring, strokeWidth = STROKE)
                 }
                 if (fraction != null) {
-                    // Inside the ring, so the number and the arc it belongs to
-                    // are one object rather than two things to reconcile.
+                    // Inside the ring, sized relative to the fixed 26dp diameter so
+                    // digits never spill out of the arc at large accessibility scales.
+                    val badgeFontSize = with(LocalDensity.current) { (RING * 0.35f).toSp() }
                     Text(
                         text = "${(fraction * 100).toInt()}",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.sp,
+                            fontSize = badgeFontSize,
+                            lineHeight = badgeFontSize,
                             fontWeight = FontWeight.Medium,
                         ),
                         textAlign = TextAlign.Center,
                         maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 if (work.hasFailure) {

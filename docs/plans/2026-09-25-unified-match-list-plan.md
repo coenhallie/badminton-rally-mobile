@@ -63,7 +63,7 @@
 **Shared (modified):** `shared/.../repo/MediaRepository.kt` (signed thumbnail URL cache).
 
 **Android (new):** `androidApp/.../cliplist/MatchListRow.kt` (row + thumbnail), `androidApp/.../cliplist/MatchStatusLine.kt`, `androidApp/.../cliplist/MatchListSheets.kt` (legend + delete choice), `androidApp/.../cliplist/StoredResults.kt`.
-**Android (modified):** `ShuttlIcons.kt`, `ClipListViewModel.kt`, `ClipListScreen.kt`, `HomeScreen.kt`, `AuthGate.kt`, `analytics/AnalyticsRows.kt`, `analytics/AnalyticsScreen.kt`, `localanalysis/LocalAnalysisRunner.kt` (a `toDeviceRun` mapper).
+**Android (modified):** `VolleyaIcons.kt`, `ClipListViewModel.kt`, `ClipListScreen.kt`, `HomeScreen.kt`, `AuthGate.kt`, `analytics/AnalyticsRows.kt`, `analytics/AnalyticsScreen.kt`, `localanalysis/LocalAnalysisRunner.kt` (a `toDeviceRun` mapper).
 **Android (deleted when unused):** `cliplist/MatchRow.kt` and its test, `localvideo/LocalVideoSection.kt`'s `localVideoSection`/`LocalVideoRowItem` (keep `AnalyzeResultDialog`, move it if the file goes).
 
 **iOS (new):** `iosApp/Sources/ClipList/MatchStatusLine.swift`, `iosApp/Sources/ClipList/MatchListRowView.swift`.
@@ -1090,7 +1090,7 @@ Keep the existing comment about escaping exceptions on iOS.
 ### Task 3: Android drawer on the shared list
 
 **Files:**
-- Modify: `androidApp/.../ui/icons/ShuttlIcons.kt` (six glyphs)
+- Modify: `androidApp/.../ui/icons/VolleyaIcons.kt` (six glyphs)
 - Create: `androidApp/.../cliplist/StoredResults.kt`, `MatchStatusLine.kt`, `MatchListRow.kt`, `MatchListSheets.kt`
 - Modify: `androidApp/.../localanalysis/LocalAnalysisRunner.kt` (add `toDeviceRun`)
 - Modify: `androidApp/.../cliplist/ClipListViewModel.kt`, `ClipListScreen.kt`, `home/HomeScreen.kt`, `AuthGate.kt` (Route.Home block)
@@ -1103,7 +1103,7 @@ Keep the existing comment about escaping exceptions on iOS.
 
 - [ ] **Step 1: Glyphs**
 
-Add to `ShuttlIcons` six Lucide icons (Lucide 0.460.0, stroke 2, 24 viewport). Use Compose's SVG path parser rather than hand-translating arcs: `androidx.compose.ui.graphics.vector.addPathNodes(pathString)` inside `ImageVector.Builder.addPath(pathData = ..., fill = SolidColor(Color.Transparent), stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)`. Add one private helper `buildLucideSvg(name: String, vararg d: String)`. Keep the header comment's promise honest: say these came from lucide-static 0.460.0, not the web app.
+Add to `VolleyaIcons` six Lucide icons (Lucide 0.460.0, stroke 2, 24 viewport). Use Compose's SVG path parser rather than hand-translating arcs: `androidx.compose.ui.graphics.vector.addPathNodes(pathString)` inside `ImageVector.Builder.addPath(pathData = ..., fill = SolidColor(Color.Transparent), stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)`. Add one private helper `buildLucideSvg(name: String, vararg d: String)`. Keep the header comment's promise honest: say these came from lucide-static 0.460.0, not the web app.
 
 | Name | Lucide | Path strings (rects/lines/circles written as paths) |
 | --- | --- | --- |
@@ -1189,9 +1189,9 @@ fun MatchStatusLine(item: MatchListItem, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val whereIcons = when (item.where) {
-            MatchWhere.PHONE -> listOf(ShuttlIcons.Smartphone)
-            MatchWhere.CLOUD -> listOf(ShuttlIcons.Cloud)
-            MatchWhere.BOTH -> listOf(ShuttlIcons.Smartphone, ShuttlIcons.Cloud)
+            MatchWhere.PHONE -> listOf(VolleyaIcons.Smartphone)
+            MatchWhere.CLOUD -> listOf(VolleyaIcons.Cloud)
+            MatchWhere.BOTH -> listOf(VolleyaIcons.Smartphone, VolleyaIcons.Cloud)
             null -> emptyList()
         }
         whereIcons.forEachIndexed { i, icon ->
@@ -1199,7 +1199,7 @@ fun MatchStatusLine(item: MatchListItem, modifier: Modifier = Modifier) {
             Icon(icon, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (whereIcons.isNotEmpty() && (item.analyses.isNotEmpty() || item.statusText != null)) {
-            Box(Modifier.padding(horizontal = 6.dp).size(1.dp, 12.dp).background(ShuttlTheme.extended.borderSecondary))
+            Box(Modifier.padding(horizontal = 6.dp).size(1.dp, 12.dp).background(VolleyaTheme.extended.borderSecondary))
         }
         item.analyses.forEachIndexed { i, a ->
             if (i > 0) Spacer(Modifier.width(4.dp))
@@ -1222,25 +1222,25 @@ fun MatchStatusLine(item: MatchListItem, modifier: Modifier = Modifier) {
 }
 
 internal fun MatchAnalysis.icon(): ImageVector = when (this) {
-    MatchAnalysis.RALLIES -> ShuttlIcons.Film
-    MatchAnalysis.HEATMAP -> ShuttlIcons.Flame
-    MatchAnalysis.SKELETON -> ShuttlIcons.PersonStanding
-    MatchAnalysis.SCORE -> ShuttlIcons.Hash
+    MatchAnalysis.RALLIES -> VolleyaIcons.Film
+    MatchAnalysis.HEATMAP -> VolleyaIcons.Flame
+    MatchAnalysis.SKELETON -> VolleyaIcons.PersonStanding
+    MatchAnalysis.SCORE -> VolleyaIcons.Hash
 }
 ```
 
-Use the real token names (check `ShuttlTheme.extended` for `borderSecondary`; the accent is `colorScheme.primary` in this app, confirm in `Theme.kt`). The light theme accent is `#16A34A`: check the 16% chip still separates from `bgTertiary` on a raised card in light mode (known collision class, see `ShuttlPalette.kt`); if it does not, raise the alpha for light only through a token, not a literal.
+Use the real token names (check `VolleyaTheme.extended` for `borderSecondary`; the accent is `colorScheme.primary` in this app, confirm in `Theme.kt`). The light theme accent is `#16A34A`: check the 16% chip still separates from `bgTertiary` on a raised card in light mode (known collision class, see `VolleyaPalette.kt`); if it does not, raise the alpha for light only through a token, not a literal.
 
 - [ ] **Step 5: The row**
 
 `MatchListRow.kt`: `@Composable internal fun MatchListRow(item: MatchListItem, media: MediaRepository, onClick: () -> Unit, onAction: () -> Unit, menu: List<RowMenuItem>)` where `data class RowMenuItem(val label: String, val onClick: () -> Unit)`.
 
 Layout, reusing `DrawerList` metrics and the padding compensation `LocalVideoRowItem` already explains (copy its comments about the IconButton's 12dp):
-- `Row`: thumbnail 64x40 (`DrawerList.thumbWidth/thumbHeight`, `RoundedCornerShape(ShuttlRadius.small)`), gap, `Column(weight 1f)`: title (`titleMedium`, 1 line), detail (`bodySmall`, `onSurfaceVariant`, 1 line), players (if any, 1 line), sharedBy (if any), `MatchStatusLine` with 4dp top padding; trailing kebab `IconButton` + `DropdownMenu` when `menu` is not empty (menu shares a `Box` with its anchor).
+- `Row`: thumbnail 64x40 (`DrawerList.thumbWidth/thumbHeight`, `RoundedCornerShape(VolleyaRadius.small)`), gap, `Column(weight 1f)`: title (`titleMedium`, 1 line), detail (`bodySmall`, `onSurfaceVariant`, 1 line), players (if any, 1 line), sharedBy (if any), `MatchStatusLine` with 4dp top padding; trailing kebab `IconButton` + `DropdownMenu` when `menu` is not empty (menu shares a `Box` with its anchor).
 - Under the row, when `item.statusIsError`: the failure text, `bodySmall`, `colorScheme.error`, 2 lines, start-aligned with the text column (start padding = thumb + gap).
-- Under that, when the action is ANALYZE, RETRY or MARK_COURT: a full-width `ShuttlButton(variant = Primary, compact = true)` labelled "Analyze", "Retry" or "Mark court" (RETRY on an entry with `canResumeFailedAnalysis` is still "Retry"; the caller decides what it does), with the same end compensation `LocalVideoRowItem` uses.
-- Thumbnail source: `item.localUri` → `AsyncImage(model = uri)`; else `item.coverClip` → `produceState` of `media.signedThumbnailUrl(clip)` into an `AsyncImage` whose `ImageRequest` sets `memoryCacheKey` and `diskCacheKey` to `clip.thumbnailStoragePath` (the signed URL changes hourly; the path does not); else `item.scoreText` → a tile (`bgTertiary`, or `background` when the row is raised so it still reads as a tile; 1dp `borderSecondary`; the score in `titleSmall`, tabular figures); else a tile with `ShuttlIcons.Hash`. The empty slot behind a loading image is `outlineVariant`, as today.
-- Container: `DrawerRowContainer` with `RoundedCornerShape(ShuttlRadius.large)` + `bgTertiary` fill when `item.isRaised`, else `RoundedCornerShape(ShuttlRadius.medium)` + `colorScheme.background`. The swipe label and handler come from the caller.
+- Under that, when the action is ANALYZE, RETRY or MARK_COURT: a full-width `VolleyaButton(variant = Primary, compact = true)` labelled "Analyze", "Retry" or "Mark court" (RETRY on an entry with `canResumeFailedAnalysis` is still "Retry"; the caller decides what it does), with the same end compensation `LocalVideoRowItem` uses.
+- Thumbnail source: `item.localUri` → `AsyncImage(model = uri)`; else `item.coverClip` → `produceState` of `media.signedThumbnailUrl(clip)` into an `AsyncImage` whose `ImageRequest` sets `memoryCacheKey` and `diskCacheKey` to `clip.thumbnailStoragePath` (the signed URL changes hourly; the path does not); else `item.scoreText` → a tile (`bgTertiary`, or `background` when the row is raised so it still reads as a tile; 1dp `borderSecondary`; the score in `titleSmall`, tabular figures); else a tile with `VolleyaIcons.Hash`. The empty slot behind a loading image is `outlineVariant`, as today.
+- Container: `DrawerRowContainer` with `RoundedCornerShape(VolleyaRadius.large)` + `bgTertiary` fill when `item.isRaised`, else `RoundedCornerShape(VolleyaRadius.medium)` + `colorScheme.background`. The swipe label and handler come from the caller.
 
 - [ ] **Step 6: The sheets**
 
@@ -1254,7 +1254,7 @@ Layout, reusing `DrawerList` metrics and the padding compensation `LocalVideoRow
 Rewrite the list part of `ClipListScreen`:
 - Parameters: drop `onOpenHeatmap`/`hasHeatmap`/`onOpenLocalClips`/`localClipCount`/`localRows`-for-rendering; keep what the sheets and dialogs still need. New callbacks: `onOpenHeatmap: (String) -> Unit` (heatmap id), `onOpenLocalClips: (String) -> Unit` (entry id), `onAnalyze: (entryId: String) -> Unit`, `onMarkCourt: (scoreLogId: String) -> Unit`, `onRetryAttached: (scoreLogId: String) -> Unit`, `onLocalClick: (entryId: String) -> Unit`, plus the existing match/score click and removal callbacks. `HomeScreen` and `AuthGate` forward them, reusing the existing lambdas in `AuthGate`'s Route.Home block (court marking vs `canResumeFailedAnalysis` retry stays exactly as it is there).
 - State: `var filter by rememberSaveable { mutableStateOf(MatchListFilter.ALL) }`; `val mine = state.matchList.mine`; `LaunchedEffect(showsFilters(mine.size)) { if (!showsFilters(mine.size)) filter = MatchListFilter.ALL }`; `val applied = effectiveFilter(filter, mine.size)`; `val visible = mine.filter { it.passes(applied) }`.
-- `LazyColumn`: when `showsFilters(mine.size)`, a first item with three pill chips (`FILTER_ALL`, `FILTER_ON_THIS_PHONE`, `FILTER_NOT_ANALYZED`; selected = `onBackground` fill with `background` text; unselected = 1dp `borderSecondary` outline, `onSurfaceVariant` text; 12.5sp; `role = Role.RadioButton` semantics) and a trailing info `IconButton(ShuttlIcons.Info, contentDescription = MatchListCopy.LEGEND_BUTTON)` opening the legend. Keep the chip row on one line at 330dp (`horizontalScroll` if a larger font scale would wrap it). When the chips are hidden, keep the info button: put it at the end of a slim row with no chips.
+- `LazyColumn`: when `showsFilters(mine.size)`, a first item with three pill chips (`FILTER_ALL`, `FILTER_ON_THIS_PHONE`, `FILTER_NOT_ANALYZED`; selected = `onBackground` fill with `background` text; unselected = 1dp `borderSecondary` outline, `onSurfaceVariant` text; 12.5sp; `role = Role.RadioButton` semantics) and a trailing info `IconButton(VolleyaIcons.Info, contentDescription = MatchListCopy.LEGEND_BUTTON)` opening the legend. Keep the chip row on one line at 330dp (`horizontalScroll` if a larger font scale would wrap it). When the chips are hidden, keep the info button: put it at the end of a slim row with no chips.
 - Then `visible` rows, keyed by `item.key`; when `visible` is empty but `mine` is not, one line of text: `EMPTY_ON_THIS_PHONE` or `EMPTY_NOT_ANALYZED`.
 - Then, when `state.matchList.shared` is not empty, `DrawerSectionLabel(MatchListCopy.SHARED_SECTION)` and its rows (never filtered).
 - Tap: `item.opensLocalPlayer` → `onLocalClick(item.entryId!!)`; else `item.scoreLogId` → the score route; else `item.videoId` → the match route. Build the `MatchSummary`/`ScoreMatchCard` the existing callbacks need from `state.ownedMatches`/the score logs, or better, change those callbacks to take ids (the routes only take ids: `Route.Match(videoId=...)`, `Route.Match(scoreLogId=...)`).
@@ -1311,11 +1311,11 @@ Run: `./gradlew --offline :androidApp:testDebugUnitTest :androidApp:assembleDebu
 - [ ] **Step 1: Measure.** In the simulator (the iPhone 17 Pro, which holds a signed-in session per the project notes), measure the drawer's row text column width with the current build (a temporary `GeometryReader` overlay printing its width, reverted afterwards, or the view debugger). Record the number in the commit message. If it is under 127pt, shrink the where-glyphs to 12pt and the chips to 16pt, and say so.
 - [ ] **Step 2: Failing bridging test.** `MatchListBridgingTests`: construct a `MatchListInput` from Swift (an ANALYZED `LocalVideoEntry` and two `RallyClip`s with the same id, `currentUserId` set), call `MatchListBuilderKt.buildMatchList(input:)`, assert one `mine` item whose `where_` (or however SKIE names `where`, a Swift keyword) is `.both`. This pins the Swift-facing shape and fails until the model compiles against it.
 - [ ] **Step 3: Model.** `ClipListModel` gains `private(set) var matchList = MatchList(mine: [], shared: [])`, `private var deviceRuns: [String: DeviceRun] = [:]`, `private(set) var storedTrackIds: Set<String> = []`, `private var storedSkeletonIds: Set<String> = []`, `private var deviceClipCounts: [String: KotlinInt] = [:]`, and two setters the view calls: `func updateDeviceRuns(_ runs: [String: DeviceRun])` and `func updateStoredResults(tracks:skeletons:clipCounts:)`, each ending in `regroup()`. `regroup()` builds `MatchListInput` from `clips`, `rally.auth.currentUserId()`, `sharerByVideoId`, `metadataByVideoId`, `scoreLogs`, `localEntries`, `progressByEntryId` and the three stored sets, then calls the builder. Keep `owned`/`shared` (`MatchView` and `EditMatchDetailsSheet` read `MatchSummary`); delete `ownedRows`, `attachMap()` and `mergeMatchRows` once Task 6 no longer needs them (if Analytics still reads `ownedRows` at the end of this task, leave them for Task 6 to delete).
-  - Map iOS `LocalAnalysisState` to `DeviceRun` in one function next to the existing `LocalVideoStatus` logic: preparing/analysing/cutting → RUNNING with the phase, `.paused(reason)` → PAUSED with the reason text the row shows today ("Paused - keep Shuttl open" or whatever `LocalVideoStatus.rowStatus` produces), `.failed(message)` → FAILED, idle/done → absent. Unit-test it.
+  - Map iOS `LocalAnalysisState` to `DeviceRun` in one function next to the existing `LocalVideoStatus` logic: preparing/analysing/cutting → RUNNING with the phase, `.paused(reason)` → PAUSED with the reason text the row shows today ("Paused - keep Volleya open" or whatever `LocalVideoStatus.rowStatus` produces), `.failed(message)` → FAILED, idle/done → absent. Unit-test it.
   - Stored results: extend `refreshStoredResults` (currently in `ClipListView.swift:669-691`) to probe **entry ids plus every clip video id**, and to read skeletons too (`localAnalysis.storedSkeletonIds(among:)`; add it beside `storedTrackIds(among:)` if it does not exist, using the iOS skeleton store's header check), then call `model.updateStoredResults`. Trigger it on entry-id changes, on clip video-id changes, on settled runs, and on entry stage changes.
   - `deleteMatch(videoId:entryId:)`: on success, when `entryId != nil`, also `rally.localVideos.remove(id:)` and `rally.localAnnotations.removeAllFor(videoId:)` (review focus 4). Add `removeFromPhone(entryId:)` mirroring Android's (free the video, drop annotations), reusing whatever the current swipe-remove path calls.
-- [ ] **Step 4: Status line and row.** SF Symbols: phone `iphone`, cloud `cloud`, rallies `film`, heatmap `flame`, skeleton `figure.stand`, score `number`. Add each name to `SystemImageTests` (it validates symbol names). `MatchStatusLine`: bare where-symbols at 12pt in `Shuttl.textSecondary`, a 1x12 divider in the border token, analysis chips 18x18 with 6pt corner radius, `Shuttl.accent.opacity(0.16)` fill, 11pt symbol in `Shuttl.accent`; spinner for RUNNING; non-error status text in `.caption` secondary; `.accessibilityElement(children: .ignore).accessibilityLabel(item.accessibilityStatus)`. `MatchListRowView` mirrors Android's row: thumbnail (local via the existing `LocalThumbnails`, cloud via `AsyncImage` of `try? await rally.media.signedThumbnailUrl(clip:)`, score tile, placeholder tile), title, detail, players, sharedBy, status line, failure line, full-width action pill (reuse the existing pill button component the Analyze button uses), trailing `Menu` with the same items in the same order as Android.
-- [ ] **Step 5: The list.** In `MatchesList.content`, replace the "On this phone" and "My matches" sections with: the filter chips + info button row (when `showsFilters`), `@State var filter: MatchListFilter = .all` reset to `.all` in `.onChange(of: showsFilters)`, the filtered `mine` rows, the empty-filter line, then "Shared with me". Raised rows use `Shuttl.bgTertiary` with the large radius, quiet rows keep today's style. Swipe actions follow the same three-way rule as Android (choice via `.confirmationDialog` with the two choices and `choiceDeleteDetail` as its message; single-kind deletes keep today's dialogs and copy). The legend is a `.sheet` listing `MatchListCopy.shared.LEGEND` with glyphs. Tap routing: `opensLocalPlayer` → `onLocalPlayer`, else `onMatchTap(MatchRoute(scoreLogId:videoId:))`.
+- [ ] **Step 4: Status line and row.** SF Symbols: phone `iphone`, cloud `cloud`, rallies `film`, heatmap `flame`, skeleton `figure.stand`, score `number`. Add each name to `SystemImageTests` (it validates symbol names). `MatchStatusLine`: bare where-symbols at 12pt in `Volleya.textSecondary`, a 1x12 divider in the border token, analysis chips 18x18 with 6pt corner radius, `Volleya.accent.opacity(0.16)` fill, 11pt symbol in `Volleya.accent`; spinner for RUNNING; non-error status text in `.caption` secondary; `.accessibilityElement(children: .ignore).accessibilityLabel(item.accessibilityStatus)`. `MatchListRowView` mirrors Android's row: thumbnail (local via the existing `LocalThumbnails`, cloud via `AsyncImage` of `try? await rally.media.signedThumbnailUrl(clip:)`, score tile, placeholder tile), title, detail, players, sharedBy, status line, failure line, full-width action pill (reuse the existing pill button component the Analyze button uses), trailing `Menu` with the same items in the same order as Android.
+- [ ] **Step 5: The list.** In `MatchesList.content`, replace the "On this phone" and "My matches" sections with: the filter chips + info button row (when `showsFilters`), `@State var filter: MatchListFilter = .all` reset to `.all` in `.onChange(of: showsFilters)`, the filtered `mine` rows, the empty-filter line, then "Shared with me". Raised rows use `Volleya.bgTertiary` with the large radius, quiet rows keep today's style. Swipe actions follow the same three-way rule as Android (choice via `.confirmationDialog` with the two choices and `choiceDeleteDetail` as its message; single-kind deletes keep today's dialogs and copy). The legend is a `.sheet` listing `MatchListCopy.shared.LEGEND` with glyphs. Tap routing: `opensLocalPlayer` → `onLocalPlayer`, else `onMatchTap(MatchRoute(scoreLogId:videoId:))`.
 - [ ] **Step 6: Trim `MatchGrouping.swift`.** Remove what nothing references (`mergeMatchRows`, `MatchRow`, `ScoreRowContent`, and their tests) only after Task 6 compiles without them; in this task, remove only what the drawer alone used.
 - [ ] **Step 7: Build and test** with the Global Constraints recipe. Both suites green; report counts. Confirm the two new files' `.o` exist in the derived data.
 - [ ] **Step 8: Commit** `git commit -m "feat(ios): one match list in the drawer, with where each video is and what it has"` (body: measured width, delete behaviour change, dropped description line).

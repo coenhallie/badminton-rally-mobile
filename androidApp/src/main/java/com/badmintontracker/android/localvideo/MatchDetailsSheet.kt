@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -33,8 +34,10 @@ import androidx.compose.ui.unit.dp
 import com.badmintontracker.android.players.AddPlayer
 import com.badmintontracker.android.players.EndsDraftSaver
 import com.badmintontracker.android.players.WhoIsPlayingSection
-import com.badmintontracker.android.ui.components.ShuttlOutlinedTextField
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.components.VolleyaOutlinedTextField
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.components.courtsidePanel
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
 import com.badmintontracker.shared.localvideo.MAX_MATCH_DESCRIPTION_LENGTH
 import com.badmintontracker.shared.localvideo.MAX_MATCH_TITLE_LENGTH
 import com.badmintontracker.shared.players.EndsDraft
@@ -109,53 +112,60 @@ fun MatchDetailsSheet(
         // padding is clear space over the scrim, not a strip of sheet.
         modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
         sheetState = sheetState,
-        containerColor = ShuttlTheme.extended.bgDialog,
+        // Courtside canvas behind the elevated courtsidePanel() form card.
+        containerColor = MaterialTheme.colorScheme.background,
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .courtsideContentWidth()
                 // Before the scroll, so the scrolled area ends at the keyboard
-                // and a focused Description scrolls clear of it.
+                // and gesture bar and a focused Description scrolls clear of it.
                 .imePadding()
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = VolleyaSpacing.page)
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text("Match details", style = MaterialTheme.typography.titleLarge)
 
-            WhoIsPlayingSection(
-                draft = current,
-                players = roster,
-                onChange = { draft = it },
-                onAddPlayer = onAddPlayer,
-                uploading = !playersEditable,
-            )
-
-            if (detailsEditable) {
-                ShuttlOutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = "Match name",
-                    maxLength = MAX_MATCH_TITLE_LENGTH,
+            Column(
+                modifier = Modifier.courtsidePanel(),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                WhoIsPlayingSection(
+                    draft = current,
+                    players = roster,
+                    onChange = { draft = it },
+                    onAddPlayer = onAddPlayer,
+                    uploading = !playersEditable,
                 )
 
-                ShuttlOutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = "Description",
-                    singleLine = false,
-                    minLines = 3,
-                    maxLength = MAX_MATCH_DESCRIPTION_LENGTH,
-                )
-            }
+                if (detailsEditable) {
+                    VolleyaOutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = "Match name",
+                        maxLength = MAX_MATCH_TITLE_LENGTH,
+                    )
 
-            problem?.let {
-                Text(
-                    text = it,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                    VolleyaOutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        label = "Description",
+                        singleLine = false,
+                        minLines = 3,
+                        maxLength = MAX_MATCH_DESCRIPTION_LENGTH,
+                    )
+                }
+
+                problem?.let {
+                    Text(
+                        text = it,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

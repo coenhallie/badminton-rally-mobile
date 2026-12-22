@@ -1,14 +1,14 @@
 package com.badmintontracker.android.home
 
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
  * content the bottom inset only.
  *
  * The splash and the sign-in screen draw the same bar with the wordmark as
- * [title] in [titleStyle] (ShuttlTypeExtras.wordmark), so the title slot is
+ * [title] in [titleStyle] (VolleyaTypeExtras.wordmark), so the title slot is
  * one place across the launch: the wordmark holds still from the splash to
  * sign-in, and "Players" takes its place once signed in. The bar's fixed
  * height keeps a smaller title centred where the headline would be.

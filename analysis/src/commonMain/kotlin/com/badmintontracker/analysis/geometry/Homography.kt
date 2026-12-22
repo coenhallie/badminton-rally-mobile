@@ -94,6 +94,7 @@ internal class HomographySolver(capacity: Int) {
         if (!invert3x3Into(tDst, tDstInv)) return false
         multiply3x3Into(hn, tSrc, product)
         multiply3x3Into(tDstInv, product, out)
+        for (i in 0..8) if (!out[i].isFinite()) return false
         return true
     }
 
@@ -141,30 +142,36 @@ internal class HomographySolver(capacity: Int) {
                     aug[pivot * w + j] = tmp
                 }
             }
-            if (abs(aug[col * w + col]) < 1e-10) return false
+            val pivotVal = aug[col * w + col]
+            if (!pivotVal.isFinite() || !(abs(pivotVal) >= 1e-10)) return false
 
             for (r in col + 1 until n) {
-                val factor = aug[r * w + col] / aug[col * w + col]
+                val factor = aug[r * w + col] / pivotVal
                 for (j in col..n) aug[r * w + j] -= factor * aug[col * w + j]
             }
         }
         for (i in n - 1 downTo 0) {
             var v = aug[i * w + n]
             for (j in i + 1 until n) v -= aug[i * w + j] * h[j]
-            h[i] = v / aug[i * w + i]
+            val hi = v / aug[i * w + i]
+            if (!hi.isFinite()) return false
+            h[i] = hi
         }
         return true
     }
 }
 
+private fun Matrix3x3.isValid3x3(): Boolean = size == 3 && all { it.size == 3 }
+
 /** Apply a homography to a pixel. Returns null when the point projects to infinity. */
 fun Matrix3x3.apply(x: Double, y: Double): Point? {
+    if (!isValid3x3() || !x.isFinite() || !y.isFinite()) return null
     val w = this[2][0] * x + this[2][1] * y + this[2][2]
-    if (abs(w) < 1e-10) return null
-    return Point(
-        (this[0][0] * x + this[0][1] * y + this[0][2]) / w,
-        (this[1][0] * x + this[1][1] * y + this[1][2]) / w,
-    )
+    if (!w.isFinite() || !(abs(w) >= 1e-10)) return null
+    val px = (this[0][0] * x + this[0][1] * y + this[0][2]) / w
+    val py = (this[1][0] * x + this[1][1] * y + this[1][2]) / w
+    if (!px.isFinite() || !py.isFinite()) return null
+    return Point(px, py)
 }
 
 /**
@@ -174,6 +181,7 @@ fun Matrix3x3.apply(x: Double, y: Double): Point? {
  * camera is not being followed, and the fit is [h] itself. Design §5.3.
  */
 fun courtFitAt(h: Matrix3x3, camera: Matrix3x3?): Matrix3x3? {
+    if (!h.isValid3x3()) return null
     if (camera == null) return h
     val inverse = invert3x3(camera) ?: return null
     return multiply3x3(h, inverse)
@@ -189,9 +197,11 @@ fun courtFitAt(h: Matrix3x3, camera: Matrix3x3?): Matrix3x3? {
  * tilted down sees vertical lengths shorter by the cosine of the tilt.
  */
 fun Matrix3x3.metresPerPixelAt(p: Point, stepPx: Double = 4.0): Double? {
+    if (!stepPx.isFinite() || stepPx <= 0.0) return null
     val a = apply(p.x - stepPx, p.y) ?: return null
     val b = apply(p.x + stepPx, p.y) ?: return null
-    return sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) / (2 * stepPx)
+    val mpp = sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) / (2 * stepPx)
+    return mpp.takeIf { it.isFinite() }
 }
 
 /**
@@ -279,6 +289,7 @@ fun CourtKeypoints.maxResidualM(h: Matrix3x3): Double? {
     pixels().zip(courtPositions()).forEach { (pixel, court) ->
         val got = h.apply(pixel.x, pixel.y) ?: return null
         val d = sqrt((got.x - court.x) * (got.x - court.x) + (got.y - court.y) * (got.y - court.y))
+        if (!d.isFinite()) return null
         if (d > worst) worst = d
     }
     return worst
@@ -307,6 +318,7 @@ private fun normalize(
     for (k in 0 until count) sumY += ys[indices[k]]
     val cx = sumX / count
     val cy = sumY / count
+    if (!cx.isFinite() || !cy.isFinite()) return false
     var sumDist = 0.0
     for (k in 0 until count) {
         val x = xs[indices[k]]
@@ -317,8 +329,9 @@ private fun normalize(
     // The TS falls back to scale = 1 here. Bailing instead is the same outcome
     // by a shorter route: coincident points cannot determine a homography, and
     // the solve downstream would reject them anyway.
-    if (meanDist < 1e-12) return false
+    if (!meanDist.isFinite() || !(meanDist >= 1e-12)) return false
     val s = sqrt(2.0) / meanDist
+    if (!s.isFinite()) return false
     t[0] = s; t[1] = 0.0; t[2] = -s * cx
     t[3] = 0.0; t[4] = s; t[5] = -s * cy
     t[6] = 0.0; t[7] = 0.0; t[8] = 1.0
@@ -340,6 +353,7 @@ internal fun DoubleArray.toMatrix3x3(): Matrix3x3 =
  * and for the Skeleton panel, which both compose homographies outside this file.
  */
 fun multiply3x3(a: Matrix3x3, b: Matrix3x3): Matrix3x3 {
+    require(a.isValid3x3() && b.isValid3x3()) { "expected 3x3 matrices" }
     val out = DoubleArray(9)
     multiply3x3Into(a.toRowMajor(), b.toRowMajor(), out)
     return out.toMatrix3x3()
@@ -364,6 +378,7 @@ internal fun multiply3x3Into(a: DoubleArray, b: DoubleArray, out: DoubleArray) {
  * outside this file.
  */
 fun invert3x3(m: Matrix3x3): Matrix3x3? {
+    if (!m.isValid3x3()) return null
     val out = DoubleArray(9)
     return if (invert3x3Into(m.toRowMajor(), out)) out.toMatrix3x3() else null
 }
@@ -373,10 +388,11 @@ fun invert3x3(m: Matrix3x3): Matrix3x3? {
  * [m]: every entry of [m] is read again after the first is written.
  */
 internal fun invert3x3Into(m: DoubleArray, out: DoubleArray): Boolean {
+    if (m.size < 9 || out.size < 9) return false
     val det = m[0] * (m[4] * m[8] - m[5] * m[7]) -
               m[1] * (m[3] * m[8] - m[5] * m[6]) +
               m[2] * (m[3] * m[7] - m[4] * m[6])
-    if (abs(det) < 1e-12) return false
+    if (!det.isFinite() || !(abs(det) >= 1e-12)) return false
     out[0] = (m[4] * m[8] - m[5] * m[7]) / det
     out[1] = (m[2] * m[7] - m[1] * m[8]) / det
     out[2] = (m[1] * m[5] - m[2] * m[4]) / det
@@ -386,5 +402,6 @@ internal fun invert3x3Into(m: DoubleArray, out: DoubleArray): Boolean {
     out[6] = (m[3] * m[7] - m[4] * m[6]) / det
     out[7] = (m[1] * m[6] - m[0] * m[7]) / det
     out[8] = (m[0] * m[4] - m[1] * m[3]) / det
+    for (i in 0..8) if (!out[i].isFinite()) return false
     return true
 }

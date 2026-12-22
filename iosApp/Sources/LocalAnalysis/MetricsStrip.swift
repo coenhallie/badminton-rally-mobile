@@ -15,6 +15,7 @@ import SwiftUI
 /// Port of androidApp's `MetricsStrip`.
 struct MetricsStrip: View {
     let metrics: PoseMetrics?
+    let side: CourtSide?
     let hasCourt: Bool
     let racketArm: RacketArm?
     let onRacketArm: (RacketArm?) -> Void
@@ -37,7 +38,7 @@ struct MetricsStrip: View {
     @State private var measuredPageHeight: CGFloat = Metrics.minPageHeight
 
     private var kinds: [MetricKind] {
-        MetricsFormatKt.visibleKinds(hasCourt: hasCourt, racketArm: racketArm)
+        MetricsFormatKt.visibleKinds(hasCourt: hasCourt, racketArm: racketArm, side: side)
     }
 
     var body: some View {
@@ -77,7 +78,7 @@ struct MetricsStrip: View {
                         }
                 }
             }
-            .padding(.horizontal, ShuttlGutter.page)
+            .padding(.horizontal, VolleyaGutter.page)
             // The dots say there is more, which the mock's single grid never had
             // to; the chevron opens the whole grid. One row for both, so the
             // strip costs the graph under it as little height as it can.
@@ -89,13 +90,13 @@ struct MetricsStrip: View {
             .overlay(alignment: .trailing) {
                 Button { onExpanded(true) } label: {
                     Image(systemName: "chevron.down")
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .foregroundStyle(Volleya.textSecondary)
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Show all measurements")
             }
-            .padding(.horizontal, ShuttlGutter.page)
+            .padding(.horizontal, VolleyaGutter.page)
         }
         // Turn to the selected tile's page when something other than a tap on it
         // selected it - the racket-arm control hiding the chosen kind, or a
@@ -135,12 +136,12 @@ struct MetricsStrip: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("All measurements")
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textTertiary)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textTertiary)
                 Spacer()
                 Button { onExpanded(false) } label: {
                     Image(systemName: "chevron.up")
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .foregroundStyle(Volleya.textSecondary)
                         .frame(width: 44, height: 44, alignment: .trailing)
                 }
                 .buttonStyle(.borderless)
@@ -163,11 +164,11 @@ struct MetricsStrip: View {
             // a phone only by touching: the caption ends on the pixel the first
             // segment starts.
             Text("Angles as seen by the camera")
-                .shuttlType(ShuttlType.bodySmall)
-                .foregroundStyle(Shuttl.textTertiary)
+                .volleyaType(VolleyaType.bodySmall)
+                .foregroundStyle(Volleya.textTertiary)
                 .padding(.top, 16)
             if !racketArmFromProfile {
-                ShuttlPillTabs(
+                VolleyaPillTabs(
                     labels: Metrics.racketArms.map(\.label),
                     selectedIndex: Metrics.racketArms.firstIndex { $0.arm == racketArm } ?? 0,
                     onSelect: { onRacketArm(Metrics.racketArms[$0].arm) }
@@ -175,19 +176,19 @@ struct MetricsStrip: View {
                 .padding(.top, 8)
             }
             Text(detail)
-                .shuttlType(ShuttlType.bodySmall)
-                .foregroundStyle(Shuttl.textTertiary)
+                .volleyaType(VolleyaType.bodySmall)
+                .foregroundStyle(Volleya.textTertiary)
                 .padding(.top, 12)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, ShuttlGutter.page)
+        .padding(.horizontal, VolleyaGutter.page)
     }
 
     // MARK: - Pieces
 
     private func tile(_ kind: MetricKind) -> some View {
         let text = MetricsFormatKt.metricText(kind: kind, value: metrics.flatMap { kind.of(m: $0) })
-        return ShuttlStatTile(
+        return VolleyaStatTile(
             value: text.value,
             unit: text.unit,
             label: MetricsFormatKt.metricLabel(kind: kind, racketArm: racketArm),
@@ -224,7 +225,7 @@ private struct PageDots: View {
         HStack(spacing: 6) {
             ForEach(0..<count, id: \.self) { index in
                 Circle()
-                    .fill(index == current ? Shuttl.accent : Shuttl.borderSecondary)
+                    .fill(index == current ? Volleya.accent : Volleya.borderSecondary)
                     .frame(width: 6, height: 6)
             }
         }

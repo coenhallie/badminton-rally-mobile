@@ -10,6 +10,7 @@ import io.github.jan.supabase.functions.Functions
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.storage.Storage
 import io.github.jan.supabase.storage.resumable.ResumableCache
+import io.github.jan.supabase.storage.resumable.SettingsResumableCache
 import io.ktor.client.engine.HttpClientEngine
 
 fun buildSupabaseClient(
@@ -24,27 +25,36 @@ fun buildSupabaseClient(
     httpEngine: HttpClientEngine? = null,
     /** Override the TUS upload-url cache (tests inject an in-memory one). */
     resumableCache: ResumableCache? = null,
-): SupabaseClient = createSupabaseClient(
-    supabaseUrl = config.url,
-    supabaseKey = config.anonKey,
-) {
-    httpEngine?.let { this.httpEngine = it }
-    install(Auth) {
-        scheme = config.deeplinkScheme
-        host   = config.deeplinkHost
-        sessionManager = SettingsSessionManager(sessionSettings)
-        // The PKCE verifier is auth material with the same lifetime as the
-        // session, so it belongs beside it rather than wherever the platform
-        // default puts it - on iOS that means the Keychain-backed store the
-        // session already uses. It also completes this factory's promise: every
-        // other store here is injected, and the default cache is the one thing
-        // that still reached for platform storage on its own, eagerly, whether
-        // or not a PKCE flow was ever used. Only signInWith(Email) is, today.
-        codeVerifierCache = SettingsCodeVerifierCache(sessionSettings)
+): SupabaseClient {
+    if (httpEngine == null) {
+        require(config.url.startsWith("https://", ignoreCase = true)) {
+            "Supabase URL must use https://"
+        }
     }
-    install(Postgrest)
-    install(Storage) {
-        resumableCache?.let { resumable { cache = it } }
+    return createSupabaseClient(
+        supabaseUrl = config.url,
+        supabaseKey = config.anonKey,
+    ) {
+        httpEngine?.let { this.httpEngine = it }
+        install(Auth) {
+            scheme = config.deeplinkScheme
+            host   = config.deeplinkHost
+            sessionManager = SettingsSessionManager(sessionSettings)
+            // The PKCE verifier is auth material with the same lifetime as the
+            // session, so it belongs beside it rather than wherever the platform
+            // default puts it - on iOS that means the Keychain-backed store the
+            // session already uses. It also completes this factory's promise: every
+            // other store here is injected, and the default cache is the one thing
+            // that still reached for platform storage on its own, eagerly, whether
+            // or not a PKCE flow was ever used. Only signInWith(Email) is, today.
+            codeVerifierCache = SettingsCodeVerifierCache(sessionSettings)
+        }
+        install(Postgrest)
+        install(Storage) {
+            resumable {
+                cache = resumableCache ?: SettingsResumableCache(settings)
+            }
+        }
+        install(Functions)
     }
-    install(Functions)
 }

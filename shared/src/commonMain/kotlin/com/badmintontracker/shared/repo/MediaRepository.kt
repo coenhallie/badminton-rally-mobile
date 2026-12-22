@@ -1,15 +1,17 @@
 package com.badmintontracker.shared.repo
 
 import com.badmintontracker.shared.model.RallyClip
+import com.badmintontracker.shared.util.SyncLock
+import com.badmintontracker.shared.util.runSuspendCatching
+import com.badmintontracker.shared.util.withLock
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.storage.storage
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Instant
 
 /**
@@ -30,48 +32,68 @@ class ThumbnailUrlCache(
         require(maxEntries > 0) { "maxEntries must be positive: $maxEntries" }
     }
 
-    private val lock = Mutex()
+    private sealed interface WaitResult {
+        data class Value(val url: String?) : WaitResult
+        data object Retry : WaitResult
+    }
+
+    // Non-suspending lock: never held across sign(path), so cleanup in `finally`
+    // can never be aborted by CancellationException under contention.
+    private val lock = SyncLock()
     private val entries = LinkedHashMap<String, Pair<String, Instant>>()
-    private val inFlight = mutableMapOf<String, CompletableDeferred<String?>>()
+    private val inFlight = mutableMapOf<String, CompletableDeferred<WaitResult>>()
 
     suspend fun get(path: String, sign: suspend (String) -> String?): String? {
-        var ownedDeferred: CompletableDeferred<String?>? = null
-        val existingDeferred: CompletableDeferred<String?>? = lock.withLock {
-            val currentTime = now()
-            entries[path]?.let { (url, at) ->
-                if (currentTime - at < ttl) return url
-                entries.remove(path)
+        while (true) {
+            var ownedDeferred: CompletableDeferred<WaitResult>? = null
+            val existingDeferred: CompletableDeferred<WaitResult>? = lock.withLock {
+                val currentTime = now()
+                entries[path]?.let { (url, at) ->
+                    if (currentTime - at < ttl) return url
+                    entries.remove(path)
+                }
+                inFlight[path] ?: CompletableDeferred<WaitResult>().also {
+                    inFlight[path] = it
+                    ownedDeferred = it
+                }.let { null }
             }
-            inFlight[path] ?: CompletableDeferred<String?>().also {
-                inFlight[path] = it
-                ownedDeferred = it
-            }.let { null }
-        }
-        if (existingDeferred != null) return existingDeferred.await()
+            if (existingDeferred != null) {
+                when (val outcome = existingDeferred.await()) {
+                    is WaitResult.Value -> return outcome.url
+                    WaitResult.Retry -> continue
+                }
+            }
 
-        val deferred = ownedDeferred!!
-        val url = try {
-            sign(path)
-        } catch (t: Throwable) {
-            lock.withLock {
-                if (inFlight[path] === deferred) inFlight.remove(path)
+            val deferred = ownedDeferred!!
+            var outcome: String? = null
+            var failure: Throwable? = null
+            try {
+                outcome = sign(path)
+                return outcome
+            } catch (t: Throwable) {
+                failure = t
+                throw t
+            } finally {
+                lock.withLock {
+                    val stillCurrent = if (inFlight[path] === deferred) {
+                        inFlight.remove(path)
+                        true
+                    } else {
+                        false
+                    }
+                    if (stillCurrent && failure == null && outcome != null) {
+                        putLocked(path, outcome, now())
+                    }
+                }
+                when (val f = failure) {
+                    null -> deferred.complete(WaitResult.Value(outcome))
+                    // If the leading caller was cancelled, let waiting callers retry
+                    // instead of cancelling them or leaving them deadlocked forever.
+                    is CancellationException -> deferred.complete(WaitResult.Retry)
+                    else -> deferred.completeExceptionally(f)
+                }
             }
-            deferred.completeExceptionally(t)
-            throw t
         }
-        lock.withLock {
-            val stillCurrent = if (inFlight[path] === deferred) {
-                inFlight.remove(path)
-                true
-            } else {
-                false
-            }
-            if (stillCurrent && url != null) {
-                putLocked(path, url, now())
-            }
-        }
-        deferred.complete(url)
-        return url
     }
 
     /** Drops all cached signed URLs and detaches any in-flight requests (e.g. on sign-out). */
@@ -128,9 +150,8 @@ class MediaRepositoryImpl(private val client: SupabaseClient) : MediaRepository 
         return thumbnails.get(path) { p ->
             // Null (the placeholder) on any failure, a missing object included:
             // a thumbnail is decorative, and an exception must never propagate
-            // out of here. This function is not @Throws, so on iOS an escaping
-            // exception aborts the app through the Swift bridge.
-            runCatching { client.storage.from("thumbnails").createSignedUrl(p, 1.hours) }.getOrNull()
+            // out of here. CancellationException still propagates cleanly.
+            runSuspendCatching { client.storage.from("thumbnails").createSignedUrl(p, 1.hours) }.getOrNull()
         }
     }
 }

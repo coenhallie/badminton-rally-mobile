@@ -13,6 +13,9 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 
@@ -28,6 +31,47 @@ class ClipsRepositoryTest {
          "title":"nice","annotation_count":1,"created_at":"2026-05-04T12:01:00Z"}
       ]
     """.trimIndent()
+
+    @Test
+    fun refresh_started_before_clear_cannot_restore_old_clips() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val client = TestSupabase.client {
+            started.complete(Unit)
+            release.await()
+            jsonResponse(twoClips)
+        }
+        val repo = ClipsRepositoryImpl(client)
+        val refresh = async { repo.refresh() }
+        started.await()
+        repo.clear()
+        release.complete(Unit)
+        refresh.await()
+        repo.observeClips().first() shouldBe emptyList()
+    }
+
+    @Test
+    fun pruning_a_match_invalidates_a_refresh_that_still_contains_it() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var delayNext = false
+        val client = TestSupabase.client {
+            if (delayNext) {
+                started.complete(Unit)
+                release.await()
+            }
+            jsonResponse(twoClips)
+        }
+        val repo = ClipsRepositoryImpl(client)
+        repo.refresh()
+        delayNext = true
+        val refresh = async { repo.refresh() }
+        started.await()
+        repo.pruneVideo("v1")
+        release.complete(Unit)
+        refresh.await()
+        repo.observeClips().first() shouldBe emptyList()
+    }
 
     @Test
     fun listClips_orders_by_created_at_desc() = runTest {

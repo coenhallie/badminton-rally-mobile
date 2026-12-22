@@ -15,6 +15,19 @@ internal fun rally(id: Int, start: Double, end: Double, fps: Double = 30.0) = Ra
 class RallyCombinationTest {
 
     @Test
+    fun exact25fpsBoundsSurviveUnionAndRefinement() {
+        val exact = Rally(1, 29, 116, 1.16, 4.64, 3.48)
+        val inner = Rally(2, 50, 100, 2.0, 4.0, 2.0)
+        for (r in listOf(
+            unionRallies(listOf(inner), listOf(exact), 25.0).single(),
+            refineRallies(listOf(inner), listOf(exact), 25.0).single(),
+            refineRallies(listOf(exact), emptyList(), 25.0).single(),
+        )) {
+            (r.startFrame to r.endFrame) shouldBe (29 to 116)
+        }
+    }
+
+    @Test
     fun union_merges_two_detections_of_the_same_rally() {
         val a = listOf(rally(1, 10.0, 20.0))
         val b = listOf(rally(1, 10.5, 21.0))

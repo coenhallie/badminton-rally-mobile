@@ -67,7 +67,7 @@ class GradientRallyParityTest {
     fun rally_bounds_match_the_python_detector_on_synthetic_tracks() {
         expected.forEach { (seed, rallies) ->
             val (pos, fps, total) = track(seed)
-            detectRalliesGradient(pos, fps, total)
+            detectRalliesGradient(pos, fps, total, clock = DetectorClock.CloudCompatibility)
                 .map { Triple(it.id, it.startFrame, it.endFrame) } shouldBe rallies
         }
     }

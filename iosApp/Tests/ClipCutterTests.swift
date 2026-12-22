@@ -74,6 +74,14 @@ final class ClipCutterTests: XCTestCase {
         return result
     }
 
+    func testExactPTSBoundsIncludeBothSourceFrames() async throws {
+        let directory = scratch.appendingPathComponent("clips", isDirectory: true)
+        let clips = try await ClipCutter().cut(
+            source: try source(), windows: [window(7.0 / 30.0, 22.0 / 30.0)], into: directory
+        )
+        XCTAssertEqual(try frames(of: clips[0].url).map(\.frame), Array(7...22))
+    }
+
     func testAClipHoldsExactlyTheFramesInsideItsWindow() async throws {
         // Both bounds fall INSIDE a frame, so there is one right answer and no
         // argument about an edge. Frame 7 runs 0.2333..0.2667 s and is what is
@@ -221,5 +229,121 @@ final class ClipCutterTests: XCTestCase {
             return XCTFail("a busy writer was treated as a failed one")
         }
         XCTAssertEqual(polls, 51)
+    }
+
+    func testClipCutterPreservesPreferredTransformFromRotatedSource() async throws {
+        let rotatedSource = scratch.appendingPathComponent("portrait-rotated.mp4")
+        let portraitTransform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 64, ty: 0)
+        try writeRotatedVideo(frames: 15, transform: portraitTransform, to: rotatedSource)
+
+        let directory = scratch.appendingPathComponent("rotated-clips", isDirectory: true)
+        let clips = try await ClipCutter().cut(
+            source: rotatedSource,
+            windows: [window(0.05, 0.4)],
+            into: directory
+        )
+        let clip = try XCTUnwrap(clips.first)
+        let asset = AVURLAsset(url: clip.url)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let actual = try await track.load(.preferredTransform)
+
+        XCTAssertEqual(actual.a, portraitTransform.a, accuracy: 1e-4)
+        XCTAssertEqual(actual.b, portraitTransform.b, accuracy: 1e-4)
+        XCTAssertEqual(actual.c, portraitTransform.c, accuracy: 1e-4)
+        XCTAssertEqual(actual.d, portraitTransform.d, accuracy: 1e-4)
+    }
+
+    func testClipCutterStopsCleanlyWhenCancelled() async throws {
+        let directory = scratch.appendingPathComponent("cancelled-clips", isDirectory: true)
+        do {
+            _ = try await ClipCutter().cut(
+                source: try source(),
+                windows: [window(0.1, 0.8)],
+                into: directory,
+                isCancelled: { true }
+            )
+            XCTFail("expected CancellationError")
+        } catch is CancellationError {
+            // expected
+        }
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: directory.appendingPathComponent("rally-1.mp4").path)
+        )
+    }
+
+    func testWaitUntilReadyThrowsCancellationErrorWhenCancelled() throws {
+        let outcome = outcomeOfWaiting(
+            isReady: { false },
+            status: { .writing },
+            error: { nil },
+            isCancelled: { true }
+        )
+        guard case .failure(let thrown) = try XCTUnwrap(outcome, "still waiting after cancellation") else {
+            return XCTFail("expected CancellationError")
+        }
+        XCTAssertTrue(thrown is CancellationError, "expected CancellationError, got \(thrown)")
+    }
+
+    private func outcomeOfWaiting(
+        isReady: @escaping () -> Bool,
+        status: @escaping () -> AVAssetWriter.Status,
+        error: @escaping () -> Error?,
+        isCancelled: @escaping () -> Bool
+    ) -> Result<Void, Error>? {
+        let done = DispatchSemaphore(value: 0)
+        var outcome: Result<Void, Error>?
+        Thread.detachNewThread {
+            outcome = Result {
+                try ClipCutter.waitUntilReady(
+                    name: "rally-1.mp4",
+                    isReady: isReady,
+                    status: status,
+                    error: error,
+                    isCancelled: isCancelled
+                )
+            }
+            done.signal()
+        }
+        return done.wait(timeout: .now() + 3) == .success ? outcome : nil
+    }
+
+    private func writeRotatedVideo(frames: Int, transform: CGAffineTransform, to url: URL) throws {
+        let width = 64
+        let height = 64
+        let fps: Int32 = 30
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: width,
+            AVVideoHeightKey: height,
+        ])
+        input.transform = transform
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: input,
+            sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
+                kCVPixelBufferWidthKey as String: width,
+                kCVPixelBufferHeightKey as String: height,
+            ]
+        )
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        for index in 0..<frames {
+            while !input.isReadyForMoreMediaData { Thread.sleep(forTimeInterval: 0.002) }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &buffer)
+            let pixels = buffer!
+            CVPixelBufferLockBaseAddress(pixels, [])
+            memset(CVPixelBufferGetBaseAddress(pixels), 128, CVPixelBufferGetDataSize(pixels))
+            CVPixelBufferUnlockBaseAddress(pixels, [])
+            XCTAssertTrue(adaptor.append(pixels, withPresentationTime: CMTime(value: Int64(index), timescale: fps)))
+        }
+        input.markAsFinished()
+        let done = expectation(description: "rotated video finishes")
+        writer.finishWriting { done.fulfill() }
+        wait(for: [done], timeout: 30)
+        XCTAssertEqual(writer.status, .completed)
     }
 }

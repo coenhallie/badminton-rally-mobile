@@ -17,13 +17,15 @@ private struct QuickTagChip: View {
             Text(label.name)
                 // Smaller in the floating window: every point of it is a point of
                 // court the coach cannot see.
-                .shuttlType(compact ? ShuttlType.labelMedium : ShuttlType.titleMedium)
-                .lineLimit(1)
-                .foregroundStyle(swatch.map { Color(rgb: UInt32($0.foreground & 0xFFFFFF)) } ?? Shuttl.text)
+                .volleyaType(compact ? VolleyaType.labelMedium : VolleyaType.titleMedium)
+                .lineLimit(compact ? nil : 1)
+                .fixedSize(horizontal: false, vertical: compact)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(swatch.map { Color(rgb: UInt32($0.foreground & 0xFFFFFF)) } ?? Volleya.text)
                 .padding(.horizontal, compact ? 10 : 12)
                 .padding(.vertical, compact ? 6 : 8)
-                .background(swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Shuttl.bgTertiary)
-                .clipShape(Capsule())
+                .background(swatch.map { Color(rgb: UInt32($0.background & 0xFFFFFF)) } ?? Volleya.bgTertiary)
+                .clipShape(RoundedRectangle(cornerRadius: compact ? VolleyaRadius.large : VolleyaRadius.pill))
         }
         .buttonStyle(.plain)
         .accessibilityHint("Tags this moment")
@@ -52,7 +54,7 @@ struct ReplayLabelRow: View {
     let onTag: (AnnotationLabel) -> Void
 
     /// The page gutter the strip rests in, and scrolls out of.
-    private static let gutter: CGFloat = 24
+    private static let gutter = VolleyaGutter.page
     @State private var width: CGFloat = 0
 
     var body: some View {
@@ -70,13 +72,13 @@ struct ReplayLabelRow: View {
                 }
                 .scrollIndicators(.hidden)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
-                // One line that is always there: what a tap does, until a tap has
-                // happened, then what it did. Swapping text in a held line rather
-                // than adding one keeps the notes underneath from jumping.
+                // Keep the hint and the result in the same place, allowing
+                // the message to wrap at larger text sizes.
                 Text(message ?? "Tap a label to tag this moment")
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textSecondary)
-                    .lineLimit(1)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, Self.gutter)
             }
             .frame(maxWidth: .infinity)
@@ -145,33 +147,33 @@ struct FloatingLabelPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             titleBar(at: position)
             if !collapsed {
-                // Capped and scrollable, so a long palette cannot grow the window
-                // past the screen it has to stay inside.
-                ScrollView {
-                    ChipFlow(spacing: 6) {
-                        ForEach(labels, id: \.id) { label in
-                            QuickTagChip(label: label, compact: true, onTap: { onTag(label) })
+                // Share the available height with a confirmation only while
+                // it is visible. An empty footer used to hide the next label.
+                VStack(alignment: .leading, spacing: 6) {
+                    ScrollView {
+                        ChipFlow(spacing: 6) {
+                            ForEach(labels, id: \.id) { label in
+                                QuickTagChip(label: label, compact: true, onTap: { onTag(label) })
+                            }
                         }
                     }
+                    if let message {
+                        Text(message)
+                            .volleyaType(VolleyaType.labelSmall)
+                            .foregroundStyle(VolleyaVideoOverlay.text)
+                            .lineLimit(2)
+                            .layoutPriority(1)
+                    }
                 }
-                .frame(maxHeight: PanelMetrics.maxChipsHeight)
+                .frame(maxHeight: min(PanelMetrics.maxContentHeight, max(0, area.height - VolleyaTarget.minimum - 12)))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
-                // Always there while the window is open, blank until there is
-                // something to say: a line that came and went would change the
-                // window's height on every tag, and with it where it sits.
-                Text(message ?? " ")
-                    .shuttlType(ShuttlType.labelSmall)
-                    .foregroundStyle(ShuttlVideoOverlay.text)
-                    .lineLimit(1)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 10)
             }
         }
         .frame(width: PanelMetrics.width, alignment: .leading)
-        .background(ShuttlVideoOverlay.scrim)
-        .clipShape(RoundedRectangle(cornerRadius: ShuttlRadius.large))
+        .background(VolleyaVideoOverlay.scrim)
+        .clipShape(RoundedRectangle(cornerRadius: VolleyaRadius.large))
         .onGeometryChange(for: CGSize.self, of: { $0.size }) { measured in
             size = measured
             if let kept = held {
@@ -188,20 +190,24 @@ struct FloatingLabelPanel: View {
     private func titleBar(at position: PanelPosition) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "circle.grid.2x2.fill")
-                .shuttlType(ShuttlType.labelSmall)
-                .foregroundStyle(ShuttlVideoOverlay.text.opacity(0.6))
+                .volleyaType(VolleyaType.labelSmall)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .foregroundStyle(VolleyaVideoOverlay.text.opacity(0.6))
             Text("Labels")
-                .shuttlType(ShuttlType.labelMedium)
-                .foregroundStyle(ShuttlVideoOverlay.text)
-            Spacer()
+                .volleyaType(VolleyaType.labelMedium)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .foregroundStyle(VolleyaVideoOverlay.text)
+            Spacer(minLength: 0)
             Button {
                 held = position
                 collapsed.toggle()
             } label: {
                 Image(systemName: collapsed ? "chevron.down" : "chevron.up")
-                    .shuttlType(ShuttlType.labelMedium)
-                    .foregroundStyle(ShuttlVideoOverlay.text)
-                    .frame(width: 40, height: 40)
+                    .volleyaType(VolleyaType.labelMedium)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .foregroundStyle(VolleyaVideoOverlay.text)
+                    .frame(width: VolleyaTarget.minimum, height: VolleyaTarget.minimum)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -235,9 +241,8 @@ struct FloatingLabelPanel: View {
 
 enum PanelMetrics {
     static let width: CGFloat = 236
-    /// Four rows of compact chips and the gaps between them, so the cut falls
-    /// between rows rather than through one.
-    static let maxChipsHeight: CGFloat = 122
+    /// Five compact rows or fewer rows of larger labels and a confirmation.
+    static let maxContentHeight: CGFloat = 154
     /// The video card's chips: their 12pt inset, their height, and 8pt of air.
     static let chipClearance: CGFloat = 44
     /// The fullscreen transport: its 24pt bottom inset, the 60pt play circle, and

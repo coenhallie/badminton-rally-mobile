@@ -22,7 +22,7 @@ class FinishedRunMessageTest {
             entryId = entryId, videoId = videoId, scoreLogId = null, localUri = null, coverClip = null,
             scoreText = null, isOwned = true, canShare = false, canEditDetails = false, canAnalyzeAgain = false,
             canRemoveFromPhone = false, delete = com.badmintontracker.shared.matchlist.MatchDelete.NONE,
-            deviceClipCount = 0, rallyCount = 0, noteCount = 0, heatmapId = null, accessibilityStatus = "",
+            deviceClipCount = 0, clipCount = 0, noteCount = 0, heatmapId = null, accessibilityStatus = "",
             homePlayerId = null, awayPlayerId = null, homeNames = emptyList(), awayNames = emptyList(),
             nearSide = null, playersTarget = null, canEditPlayers = false,
         )

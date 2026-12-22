@@ -9,6 +9,7 @@ struct RedeemInviteSheet: View {
     let onLinked: (RedeemedInvite) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var codeInput = ""
     @State private var isSubmitting = false
     @State private var error: String? = nil
@@ -16,60 +17,72 @@ struct RedeemInviteSheet: View {
 
     var body: some View {
         let copy = PlayerInviteCopy.shared
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                InviteCodeField(text: $codeInput, autoFocus: true) { submit(codeInput) }
-                    .disabled(isSubmitting)
-                    .onChange(of: codeInput) { _, raw in
-                        let formatted = InviteCodeFormatKt.formatInviteInput(raw: raw)
-                        if formatted != raw { codeInput = formatted }
-                        error = nil
-                    }
+        VStack(alignment: .leading, spacing: 16) {
+            let heading = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+            heading {
+                Text(copy.JOIN_ANOTHER_COACH)
+                    .volleyaType(VolleyaType.headlineMedium)
+                    .foregroundStyle(Volleya.textHeading)
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button { showQrScanner = true } label: {
+                    Label(copy.JOIN_SCAN_QR, systemImage: "qrcode.viewfinder")
+                        .volleyaType(VolleyaType.labelMedium)
+                        .frame(minWidth: VolleyaTarget.minimum, minHeight: VolleyaTarget.minimum)
+                        .contentShape(Rectangle())
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .disabled(isSubmitting)
+            }
 
-                if let error {
-                    ErrorBanner(message: error)
+            InviteCodeField(text: $codeInput, autoFocus: !typeSize.isAccessibilitySize) { submit(codeInput) }
+                .disabled(isSubmitting)
+                .onChange(of: codeInput) { _, raw in
+                    let formatted = InviteCodeFormatKt.formatInviteInput(raw: raw)
+                    if formatted != raw { codeInput = formatted }
+                    error = nil
                 }
 
+            if let error {
+                ErrorBanner(message: error)
+            }
+
+            let actions = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+            actions {
+                Button("Cancel") { dismiss() }
+                    .buttonStyle(SecondaryPillButtonStyle())
+                    .disabled(isSubmitting)
                 Button {
                     submit(codeInput)
                 } label: {
                     HStack(spacing: 8) {
-                        if isSubmitting { ProgressView().tint(Shuttl.onAccent).controlSize(.small) }
+                        if isSubmitting { ProgressView().tint(Volleya.onAccent).controlSize(.small) }
                         Text(isSubmitting ? copy.JOIN_LINKING : copy.JOIN_ANOTHER_SUBMIT)
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(codeInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSubmitting)
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, ShuttlGutter.page)
-            .padding(.top, 16)
-            .background(Shuttl.bg)
-            .navigationTitle(copy.JOIN_ANOTHER_COACH)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .disabled(isSubmitting)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(copy.JOIN_SCAN_QR) { showQrScanner = true }
-                        .disabled(isSubmitting)
-                }
-            }
-            .sheet(isPresented: $showQrScanner) {
-                QrCodeScannerSheet { raw in
-                    guard let parsed = InviteCodeFormatKt.parseQrInvitePayload(raw: raw) else {
-                        error = copy.JOIN_QR_INVALID
-                        return
-                    }
-                    codeInput = InviteCodeFormatKt.formatInviteCode(code: parsed)
-                    submit(parsed)
-                }
             }
         }
-        .presentationDetents([.medium, .large])
+        .padding(.horizontal, VolleyaGutter.page)
+        .padding(.top, 20)
+        .padding(.bottom, 16)
+        .sizedToContentSheet(defaultHeight: 240)
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Volleya.bgDialog)
+        .interactiveDismissDisabled(isSubmitting)
+        .sheet(isPresented: $showQrScanner) {
+            QrCodeScannerSheet { raw in
+                guard let parsed = InviteCodeFormatKt.parseQrInvitePayload(raw: raw) else {
+                    error = copy.JOIN_QR_INVALID
+                    return
+                }
+                codeInput = InviteCodeFormatKt.formatInviteCode(code: parsed)
+                submit(parsed)
+            }
+        }
     }
 
     private func submit(_ raw: String) {

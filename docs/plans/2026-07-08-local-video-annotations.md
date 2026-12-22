@@ -19,7 +19,7 @@
 - Removing a local video also removes its annotations (`removeAllFor`).
 - Disclosure caption in the local annotation area, verbatim: `Annotations are saved on this phone and are removed if you remove the video from the app.`
 - Add is ignored when the note is blank AND no kind is selected (same guard as `ClipDetailViewModel`).
-- Follow existing style: concrete repos injected (no interfaces), fakes-in-`testing/`, `MapSettings` for local-repo tests, manual `viewModelFactory` DI, Shuttl components, zero-radius shapes.
+- Follow existing style: concrete repos injected (no interfaces), fakes-in-`testing/`, `MapSettings` for local-repo tests, manual `viewModelFactory` DI, Volleya components, zero-radius shapes.
 - Test commands: `./gradlew :androidApp:testDebugUnitTest`; build check `./gradlew :androidApp:assembleDebug`.
 
 ---
@@ -804,8 +804,8 @@ import com.badmintontracker.android.clipdetail.AddAnnotationSheet
 import com.badmintontracker.android.clipdetail.AnnotationRow
 import com.badmintontracker.android.clipdetail.FrameStepBar
 import com.badmintontracker.android.ui.components.FullscreenEffect
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlButtonVariant
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaButtonVariant
 
 private const val ANNOTATION_STORAGE_NOTE =
     "Annotations are saved on this phone and are removed if you remove the video from the app."
@@ -883,10 +883,10 @@ fun LocalPlayerScreen(
                     },
                     actions = {
                         if (canAnalyze) {
-                            ShuttlButton(
+                            VolleyaButton(
                                 text = "Analyze",
                                 onClick = onAnalyze,
-                                variant = ShuttlButtonVariant.Primary,
+                                variant = VolleyaButtonVariant.Primary,
                                 modifier = Modifier.padding(end = 8.dp),
                             )
                         }

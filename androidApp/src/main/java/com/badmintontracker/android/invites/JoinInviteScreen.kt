@@ -1,5 +1,6 @@
 package com.badmintontracker.android.invites
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -35,25 +37,29 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.badmintontracker.android.players.PlayerAvatar
 import com.badmintontracker.android.players.PlayerAvatarRowSize
 import com.badmintontracker.android.ui.components.ErrorBanner
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlButtonVariant
-import com.badmintontracker.android.ui.components.ShuttlFieldType
-import com.badmintontracker.android.ui.components.ShuttlOutlinedTextField
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaButtonVariant
+import com.badmintontracker.android.ui.components.VolleyaFieldType
+import com.badmintontracker.android.ui.components.VolleyaOutlinedTextField
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.invites.InvitePreview
 import com.badmintontracker.shared.invites.PlayerInviteCopy
 import com.badmintontracker.shared.players.PlayersCopy
@@ -61,7 +67,7 @@ import com.badmintontracker.shared.players.PlayersCopy
 /**
  * Signed-out invite onboarding screen: enter or scan a coach's 8-character
  * invite code, confirm the verified profile preview, and either create a
- * player account or sign into an existing Shuttl account to link it.
+ * player account or sign into an existing Volleya account to link it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,9 +79,22 @@ fun JoinInviteScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val currentOnCompleted by rememberUpdatedState(onCompleted)
+    val currentOnBack by rememberUpdatedState(onBack)
 
-    LaunchedEffect(Unit) {
-        vm.events.collect { if (it is JoinInviteEvent.Completed) onCompleted() }
+    // Always intercept system Back so NavHost never pops straight back to
+    // Route.SignIn while submitting or with an active mid-flow session.
+    BackHandler {
+        if (!state.isSubmitting) vm.cancel()
+    }
+
+    LaunchedEffect(vm) {
+        vm.events.collect { event ->
+            when (event) {
+                JoinInviteEvent.Completed -> currentOnCompleted()
+                JoinInviteEvent.Cancelled -> currentOnBack()
+            }
+        }
     }
 
     Scaffold(
@@ -83,9 +102,18 @@ fun JoinInviteScreen(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
         topBar = {
             TopAppBar(
-                title = { Text(PlayerInviteCopy.JOIN_TITLE) },
+                title = {
+                    Text(
+                        PlayerInviteCopy.JOIN_TITLE,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = vm::cancel,
+                        enabled = !state.isSubmitting,
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
@@ -118,12 +146,13 @@ fun JoinInviteScreen(
                 .fillMaxSize()
                 .padding(top = padding.calculateTopPadding())
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .imePadding()
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
                 modifier = Modifier
-                    .padding(horizontal = 24.dp)
+                    .padding(horizontal = VolleyaSpacing.page)
                     .widthIn(max = 400.dp)
                     .fillMaxWidth()
                     .padding(top = 12.dp, bottom = 24.dp),
@@ -143,7 +172,7 @@ fun JoinInviteScreen(
                         offerSignInSwitch = false,
                         onSwitchToSignIn = {},
                     )
-                    ShuttlButton(
+                    VolleyaButton(
                         text = if (state.isCheckingCode) PlayerInviteCopy.JOIN_VERIFYING else PlayerInviteCopy.JOIN_VERIFY,
                         onClick = {
                             focusManager.clearFocus()
@@ -158,17 +187,17 @@ fun JoinInviteScreen(
                     VerifiedPreviewCard(preview = state.preview!!)
                     Spacer(Modifier.height(20.dp))
 
-                    ShuttlOutlinedTextField(
+                    VolleyaOutlinedTextField(
                         value = state.email,
                         onValueChange = vm::onEmailChange,
                         label = PlayerInviteCopy.JOIN_EMAIL_LABEL,
-                        type = ShuttlFieldType.Email,
+                        type = VolleyaFieldType.Email,
                         enabled = !state.isSubmitting,
                         imeNext = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(14.dp))
-                    ShuttlOutlinedTextField(
+                    VolleyaOutlinedTextField(
                         value = state.password,
                         onValueChange = vm::onPasswordChange,
                         label = if (state.authMode == JoinAuthMode.CREATE_ACCOUNT) {
@@ -176,7 +205,7 @@ fun JoinInviteScreen(
                         } else {
                             PlayerInviteCopy.JOIN_SIGN_IN_PASSWORD_LABEL
                         },
-                        type = ShuttlFieldType.Password,
+                        type = VolleyaFieldType.Password,
                         enabled = !state.isSubmitting,
                         onDone = {
                             focusManager.clearFocus()
@@ -197,7 +226,7 @@ fun JoinInviteScreen(
                         JoinAuthMode.SIGN_IN ->
                             if (state.isSubmitting) PlayerInviteCopy.JOIN_LINKING else PlayerInviteCopy.JOIN_LINK_SUBMIT
                     }
-                    ShuttlButton(
+                    VolleyaButton(
                         text = submitText,
                         onClick = {
                             focusManager.clearFocus()
@@ -227,7 +256,7 @@ fun JoinInviteScreen(
                                 } else {
                                     PlayerInviteCopy.JOIN_SWITCH_TO_CREATE
                                 },
-                                color = ShuttlTheme.extended.accentDark,
+                                color = VolleyaTheme.extended.accentDark,
                             )
                         }
                     }
@@ -253,10 +282,10 @@ private fun ErrorRegion(
             ErrorBanner(error)
             if (offerSignInSwitch) {
                 Spacer(Modifier.height(8.dp))
-                ShuttlButton(
+                VolleyaButton(
                     text = PlayerInviteCopy.JOIN_SWITCH_TO_SIGN_IN,
                     onClick = onSwitchToSignIn,
-                    variant = ShuttlButtonVariant.Secondary,
+                    variant = VolleyaButtonVariant.Secondary,
                     compact = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -268,7 +297,8 @@ private fun ErrorRegion(
 
 @Composable
 private fun VerifiedPreviewCard(preview: InvitePreview) {
-    val shape = RoundedCornerShape(ShuttlRadius.large)
+    val largeFont = LocalDensity.current.fontScale >= 1.4f
+    val shape = RoundedCornerShape(VolleyaRadius.large)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -278,8 +308,10 @@ private fun VerifiedPreviewCard(preview: InvitePreview) {
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PlayerAvatar(preview.playerName, PlayerAvatarRowSize)
-        Spacer(Modifier.width(12.dp))
+        if (!largeFont) {
+            PlayerAvatar(preview.playerName, PlayerAvatarRowSize)
+            Spacer(Modifier.width(12.dp))
+        }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -289,17 +321,22 @@ private fun VerifiedPreviewCard(preview: InvitePreview) {
                     text = preview.playerName,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(ShuttlRadius.pill))
+                        .clip(RoundedCornerShape(VolleyaRadius.pill))
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                 ) {
                     Text(
                         text = PlayerInviteCopy.JOIN_VERIFIED_BADGE,
                         style = MaterialTheme.typography.labelSmall,
-                        color = ShuttlTheme.extended.accentDark,
+                        color = VolleyaTheme.extended.accentDark,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }

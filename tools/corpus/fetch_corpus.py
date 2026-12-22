@@ -4,6 +4,11 @@
 Reads SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY from the environment.
 Service role because results.json sits behind per-owner storage RLS and we
 want this to work for any video, not only the caller's.
+
+WARNING: Downloaded video.json and clips.json contain raw production rows
+including PII (owner_id, title, player_labels, storage paths). Never commit
+the output directory directly; run tools/corpus/trim_corpus.py to scrub and
+project fixtures before committing anything under analysis/src/commonTest/.
 """
 import argparse, json, os, sys
 from pathlib import Path
@@ -52,10 +57,11 @@ def main() -> int:
     out = Path(args.out) / args.video_id
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.json").write_text(json.dumps(results))
-    # Full videos row, PII and all (owner_id, title, player_labels,
-    # storage_path). Fine to keep locally - this directory is never
-    # committed (see tools/corpus/README.md) - but trim_corpus.py strips
-    # video.json down before writing a fixture that IS committed.
+    # Full videos and rally_clips rows, PII and all (owner_id, title,
+    # player_labels, clip/thumbnail storage paths). Fine to keep locally in the
+    # gitignored /corpus directory - never commit this directory directly (see
+    # tools/corpus/README.md). trim_corpus.py scrubs both video.json and
+    # clips.json down to non-PII fields before writing a committed fixture.
     (out / "video.json").write_text(json.dumps(row))
     (out / "clips.json").write_text(json.dumps(clips))
 
@@ -69,6 +75,12 @@ def main() -> int:
     print(f"  rally_clips rows: {len(clips)}")
     print(f"  shuttle visible : {visible}/{len(shuttle)}")
     print(f"  skeleton_data   : {len(results.get('skeleton_data', []))} frames")
+    print(
+        f"  WARNING         : {out} contains production PII (owner_id, titles, "
+        f"player_labels, storage paths). Never commit it directly; run "
+        f"tools/corpus/trim_corpus.py to produce scrubbed test fixtures.",
+        file=sys.stderr,
+    )
     return 0
 
 

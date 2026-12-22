@@ -11,9 +11,10 @@ sealed class BoardTarget {
     data object Moments : BoardTarget()
 }
 
-/** [pendingOrdinal] if it still names a rally, otherwise moments. */
+/** [pendingOrdinal] if it still names a recorded rally, otherwise moments. */
 fun boardTarget(match: MatchState, pendingOrdinal: Int?): BoardTarget =
-    pendingOrdinal?.takeIf { it in 0 until match.pointCount }?.let { BoardTarget.Rally(it) } ?: BoardTarget.Moments
+    pendingOrdinal?.let { match.points.getOrNull(it) }?.takeIf { it.correctionId == null }
+        ?.let { BoardTarget.Rally(it.ordinal) } ?: BoardTarget.Moments
 
 /**
  * What the row is pointing at, so a tap on a chip is never a guess. Was written
@@ -29,6 +30,7 @@ fun boardCaption(match: MatchState, target: BoardTarget, hasBoardLabels: Boolean
     val momentsCaption = when {
         match.isOver -> if (moments == 0) "Match over" else "Match over · $logged"
         moments > 0 -> logged
+        match.points.lastOrNull()?.correctionId != null -> match.points.last().scoreAfter.correctionLabel()
         // With no chips there is nothing to log a moment with, so the hint
         // stays the one it was.
         !hasBoardLabels -> if (match.points.isEmpty()) "Tap a side to score, or SERVE to switch server" else "Tap a side to score"
@@ -39,7 +41,7 @@ fun boardCaption(match: MatchState, target: BoardTarget, hasBoardLabels: Boolean
             match.isOver -> "Match over"
             // A target built against an older log can name a rally this one no
             // longer has. [boardTarget] reads that as moments, and so does this.
-            else -> match.points.getOrNull(target.ordinal)?.let {
+            else -> match.points.getOrNull(target.ordinal)?.takeIf { it.correctionId == null }?.let {
                 "Point ${it.ordinal + 1}: ${it.scoreAfter.home}-${it.scoreAfter.away}"
             } ?: momentsCaption
         }

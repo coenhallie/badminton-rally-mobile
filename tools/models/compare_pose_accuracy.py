@@ -27,6 +27,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common import MANIFEST, load_yolo_model  # noqa: E402
+
 # COCO-17 ankle indices, which is the layout every YOLO pose model emits.
 L_ANKLE, R_ANKLE = 15, 16
 L_HIP, R_HIP = 11, 12
@@ -86,6 +89,19 @@ def ankle_midpoint(kps: np.ndarray, conf: np.ndarray, min_conf: float):
     return None, None
 
 
+def _load_model(
+    weight_path: Path,
+    *,
+    allow_unpinned: bool = False,
+    manifest_path: Path = MANIFEST,
+):
+    return load_yolo_model(
+        weight_path,
+        allow_unpinned=allow_unpinned,
+        manifest_path=manifest_path,
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--video", required=True)
@@ -98,6 +114,8 @@ def main() -> int:
     ap.add_argument("--models", nargs="+",
                     default=["yolo26n-pose.pt", "yolo26s-pose.pt", "yolo26m-pose.pt", "yolo26l-pose.pt"])
     ap.add_argument("--weights-dir", default="tools/models/weights")
+    ap.add_argument("--allow-unpinned", action="store_true",
+                    help="allow loading research checkpoints not pinned in manifest.json")
     args = ap.parse_args()
 
     kp = json.loads(Path(args.keypoints).read_text())["manual_court_keypoints"]
@@ -118,8 +136,6 @@ def main() -> int:
         return 2
     print(f"{len(frames)} frames, every {args.stride}th, imgsz={args.imgsz}")
 
-    from ultralytics import YOLO
-
     # positions[model][(frame, side)] = court xy
     positions: dict[str, dict] = {}
     all_skeletons: dict[str, dict] = {}
@@ -130,7 +146,10 @@ def main() -> int:
         specs.append((spec, weights, int(size) if size else args.imgsz))
 
     for name, weights, imgsz in specs:
-        model = YOLO(str(Path(args.weights_dir) / weights))
+        model = _load_model(
+            Path(args.weights_dir) / weights,
+            allow_unpinned=args.allow_unpinned,
+        )
         found, fell_back, rejected = {}, 0, 0
         skeletons: dict = {}
         for fi, frame in enumerate(frames):

@@ -101,7 +101,7 @@ struct CourtMarkingView: View {
                     .buttonStyle(PrimaryButtonStyle())
                     .frame(maxWidth: 160)
                 }
-                .padding(ShuttlGutter.page)
+                .padding(VolleyaGutter.page)
                 Spacer()
             } else if step == .options, let courtFrame, let marking, marking.isComplete {
                 optionsStep(courtFrame: courtFrame, marking: marking)
@@ -119,7 +119,7 @@ struct CourtMarkingView: View {
         // VStack runs up behind the title and the status bar. Seen on the
         // simulator with the error banner: a video whose file has gone paints
         // the whole top of the screen red, "Court mapping" included.
-        .shuttlNavigationBarBackground()
+        .volleyaNavigationBarBackground()
         // The system back button REPLACED on the options step (returns to
         // mapping) and on mapping once unsaved points exist (confirms discard).
         .navigationBarBackButtonHidden(step == .options || shouldConfirmBack)
@@ -242,12 +242,12 @@ struct CourtMarkingView: View {
                             }
                         } label: {
                             Text("Reset zoom")
-                                .shuttlType(ShuttlType.labelSmall)
-                                .foregroundStyle(ShuttlVideoOverlay.text)
+                                .volleyaType(VolleyaType.labelSmall)
+                                .foregroundStyle(VolleyaVideoOverlay.text)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(ShuttlVideoOverlay.scrim, in: Capsule())
-                                .frame(minWidth: ShuttlTarget.minimum, minHeight: ShuttlTarget.minimum)
+                                .background(VolleyaVideoOverlay.scrim, in: Capsule())
+                                .frame(minWidth: VolleyaTarget.minimum, minHeight: VolleyaTarget.minimum)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -270,8 +270,8 @@ struct CourtMarkingView: View {
                         // which would otherwise go unsaid.
                         if let note = finderStatus.screenNote(showsSavedMarks: showsSavedMarks) {
                             Text(note)
-                                .shuttlType(ShuttlType.bodySmall)
-                                .foregroundStyle(Shuttl.textTertiary)
+                                .volleyaType(VolleyaType.bodySmall)
+                                .foregroundStyle(Volleya.textTertiary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 16)
                                 .padding(.top, 10)
@@ -326,20 +326,20 @@ struct CourtMarkingView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("What to analyze")
-                        .shuttlType(ShuttlType.headlineLarge)
-                        .foregroundStyle(Shuttl.textHeading)
+                        .volleyaType(VolleyaType.headlineLarge)
+                        .foregroundStyle(Volleya.textHeading)
                     Spacer(minLength: 8)
                     // On the header rather than on either button: the question
                     // it answers is "what is the difference between these two",
                     // which is about the pair.
                     Button { showCapabilities = true } label: {
                         Text("?")
-                            .shuttlType(ShuttlType.labelMedium)
-                            .foregroundStyle(Shuttl.textTertiary)
+                            .volleyaType(VolleyaType.labelMedium)
+                            .foregroundStyle(Volleya.textTertiary)
                             .frame(width: helpRingSize, height: helpRingSize)
-                            .overlay(Circle().stroke(Shuttl.textTertiary, lineWidth: 1))
+                            .overlay(Circle().stroke(Volleya.textTertiary, lineWidth: 1))
                             // 44pt minimum touch target; the ring scales cleanly with Dynamic Type.
-                            .frame(minWidth: ShuttlTarget.minimum, minHeight: ShuttlTarget.minimum)
+                            .frame(minWidth: VolleyaTarget.minimum, minHeight: VolleyaTarget.minimum)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -347,8 +347,8 @@ struct CourtMarkingView: View {
                 }
                 .padding(.top, 16)
                 Text(AnalysisCapabilityKt.METRIC_PICKER_LINE)
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textTertiary)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textTertiary)
                     .padding(.top, 8)
                 MetricSelector(
                     frames: courtFrame.frameCount,
@@ -604,7 +604,7 @@ struct CourtMarkingView: View {
                         ProgressView()
                             .controlSize(.small)
                         Text(busyLine)
-                            .foregroundStyle(Shuttl.textHeading)
+                            .foregroundStyle(Volleya.textHeading)
                     }
                 } else if let selected = marking.selected?.intValue {
                     // The same swatch as the placing instruction: the ring on
@@ -615,7 +615,7 @@ struct CourtMarkingView: View {
                     )
                 } else if marking.isComplete {
                     Text("All points placed")
-                        .foregroundStyle(Shuttl.accent)
+                        .foregroundStyle(Volleya.accent)
                 } else {
                     // Named, and with the point's own colour beside it: twelve
                     // landmarks with names as close as "Service Near-Left" and
@@ -627,15 +627,15 @@ struct CourtMarkingView: View {
                     )
                 }
             }
-            .shuttlType(ShuttlType.titleLarge)
+            .volleyaType(VolleyaType.titleLarge)
             // First claim on the width, as the weight(1f) does on Android:
             // without it the spacer takes a share and a long move
             // instruction wraps at the hyphen in "Bottom-Left".
             .layoutPriority(1)
             Spacer(minLength: 8)
             Text("\(marking.points.count) / \(CourtMarkingSpec.shared.TOTAL) points")
-                .shuttlType(ShuttlType.bodySmall)
-                .foregroundStyle(Shuttl.textSecondary)
+                .volleyaType(VolleyaType.bodySmall)
+                .foregroundStyle(Volleya.textSecondary)
                 // Never wraps: the instruction's priority would otherwise
                 // squeeze it to one word per line.
                 .fixedSize()
@@ -657,7 +657,7 @@ struct CourtMarkingView: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Circle()
                 .fill(specColor(index))
-                .overlay(Circle().strokeBorder(Shuttl.textSecondary, lineWidth: 1))
+                .overlay(Circle().strokeBorder(Volleya.textSecondary, lineWidth: 1))
                 .frame(width: Self.swatchSize, height: Self.swatchSize)
                 .alignmentGuide(.firstTextBaseline) { d in
                     d[VerticalAlignment.center] + Self.instructionCapHeight / 2
@@ -668,13 +668,13 @@ struct CourtMarkingView: View {
             // Bottom-Left Corner" otherwise wrapped at the hyphen, "Bottom-"
             // on one line and "Left Corner" on the next.
             Text(text.replacingOccurrences(of: "-", with: "\u{2011}"))
-                .foregroundStyle(Shuttl.textHeading)
+                .foregroundStyle(Volleya.textHeading)
         }
     }
 
     /// The instruction's cap height, which the swatch centres on.
     private static let instructionCapHeight: CGFloat = {
-        let role = ShuttlType.titleLarge
+        let role = VolleyaType.titleLarge
         return UIFont(name: role.weight.rawValue, size: role.size)?.capHeight
             ?? UIFont.systemFont(ofSize: role.size).capHeight
     }()
@@ -740,8 +740,8 @@ struct CourtMarkingView: View {
     }
 
     private func drawCourtGuide(context: inout GraphicsContext, size: CGSize) {
-        let guideGreen = Shuttl.accent.opacity(0.2)
-        let connectGreen = Shuttl.accent.opacity(0.6)
+        let guideGreen = Volleya.accent.opacity(0.2)
+        let connectGreen = Volleya.accent.opacity(0.6)
         let margin: CGFloat = 0.15
         let x1 = size.width * margin, x2 = size.width * (1 - margin)
         let y1 = size.height * margin, y2 = size.height * (1 - margin)
@@ -774,7 +774,7 @@ struct CourtMarkingView: View {
             if i == 0 { path.move(to: dp) } else { path.addLine(to: dp) }
         }
         path.closeSubpath()
-        context.stroke(path, with: .color(Shuttl.accent.opacity(0.6)), style: StrokeStyle(lineWidth: 2, dash: [8, 4]))
+        context.stroke(path, with: .color(Volleya.accent.opacity(0.6)), style: StrokeStyle(lineWidth: 2, dash: [8, 4]))
     }
 
     private func drawPlacedPoints(context: inout GraphicsContext, size: CGSize, marking: CourtMarkingState) {

@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -86,6 +87,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -93,10 +95,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.badmintontracker.android.localanalysis.AnalysisTarget
 import com.badmintontracker.android.localanalysis.MetricSelector
 import com.badmintontracker.android.ui.components.ErrorBanner
-import com.badmintontracker.android.ui.components.ShuttlButton
-import com.badmintontracker.android.ui.components.ShuttlButtonVariant
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.components.LARGE_FONT_SCALE
+import com.badmintontracker.android.ui.components.VolleyaButton
+import com.badmintontracker.android.ui.components.VolleyaButtonVariant
+import com.badmintontracker.android.ui.components.courtsideContentWidth
+import com.badmintontracker.android.ui.components.courtsideWindowSize
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.analytics.METRIC_PICKER_LINE
 import com.badmintontracker.shared.local.AnalysisMetric
 import com.badmintontracker.shared.local.DeviceThroughput
@@ -141,15 +146,26 @@ fun CourtMarkingScreen(
     var savedStep by rememberSaveable { mutableStateOf(SetupStep.Mapping) }
     // Full replay needs both movement and retained joints. Respect explicit
     // choices on restore, and keep the clips-only path for builds without pose.
-    val assets = LocalContext.current.assets
+    // Probe the bundled asset off the main thread so initial composition never blocks on I/O.
+    val appContext = LocalContext.current.applicationContext
+    val hasPoseAsset by produceState<Boolean?>(initialValue = null, key1 = appContext) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { appContext.assets.open(Model.POSE.asset).use { true } }.getOrDefault(false)
+        }
+    }
+    var userEditedMetrics by rememberSaveable { mutableStateOf(false) }
     var metrics by rememberSaveable(
         saver = listSaver(
             save = { it.value.map(AnalysisMetric::name) },
             restore = { mutableStateOf(it.map(AnalysisMetric::valueOf).toSet()) },
         ),
     ) {
-        val hasPose = runCatching { assets.open(Model.POSE.asset).use { true } }.getOrDefault(false)
-        mutableStateOf(if (hasPose) AnalysisMetric.entries.toSet() else setOf(AnalysisMetric.RALLY_CLIPS))
+        mutableStateOf(setOf(AnalysisMetric.RALLY_CLIPS))
+    }
+    LaunchedEffect(hasPoseAsset) {
+        if (!userEditedMetrics && hasPoseAsset == true) {
+            metrics = AnalysisMetric.entries.toSet()
+        }
     }
 
     // A restored step cannot outrank the marking it was reached from. The step
@@ -224,10 +240,10 @@ fun CourtMarkingScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     ErrorBanner(error)
-                    ShuttlButton(
+                    VolleyaButton(
                         text = "Retry",
                         onClick = vm::retry,
-                        variant = ShuttlButtonVariant.Primary,
+                        variant = VolleyaButtonVariant.Primary,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -240,7 +256,7 @@ fun CourtMarkingScreen(
                     Text(
                         "Loading video frame…",
                         style = MaterialTheme.typography.bodySmall,
-                        color = ShuttlTheme.extended.textTertiary,
+                        color = VolleyaTheme.extended.textTertiary,
                     )
                 }
                 step == SetupStep.Mapping -> MappingStep(
@@ -261,6 +277,7 @@ fun CourtMarkingScreen(
                     throughput = throughput,
                     metrics = metrics,
                     onToggle = { metric ->
+                        userEditedMetrics = true
                         metrics = if (metric in metrics) metrics - metric else metrics + metric
                     },
                     onStart = { target -> onStartAnalysis(marking.toCourtKeypoints(), target, metrics) },
@@ -304,20 +321,45 @@ private enum class SetupStep(val title: String, val label: String) {
 /** The bar's two lines: what this step is, and where it sits in the pair. */
 @Composable
 private fun StepTitle(step: SetupStep) {
-    Column {
-        Text(
-            step.title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            step.label,
-            style = MaterialTheme.typography.bodySmall,
-            color = ShuttlTheme.extended.textTertiary,
-            maxLines = 1,
-        )
+    val largeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
+    if (largeFont) {
+        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Text(
+                step.title,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    lineHeight = MaterialTheme.typography.titleSmall.fontSize * 1.1f,
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                step.label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    lineHeight = MaterialTheme.typography.labelSmall.fontSize * 1.1f,
+                ),
+                color = VolleyaTheme.extended.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    } else {
+        Column {
+            Text(
+                step.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                step.label,
+                style = MaterialTheme.typography.bodySmall,
+                color = VolleyaTheme.extended.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -332,7 +374,7 @@ private fun StepDots(step: SetupStep) {
             Box(
                 Modifier
                     .size(width = 18.dp, height = 3.dp)
-                    .clip(RoundedCornerShape(ShuttlRadius.pill))
+                    .clip(RoundedCornerShape(VolleyaRadius.pill))
                     .background(
                         if (s.ordinal <= step.ordinal) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.outline,
@@ -368,98 +410,85 @@ private fun ColumnScope.MappingStep(
         prevCount = newCount
         prevStatus = status
     }
-    // The frame takes the height its own aspect ratio asks for and no more,
-    // capped at most of the region so a portrait video cannot squeeze the
-    // guidance out; the guidance takes what is left and scrolls. Neither can
-    // push the button off screen, which was the original bug: everything here
-    // was unweighted, the total exceeded the screen once the metric selector
-    // was added, and the second action button was clipped away under the
-    // navigation bar. The selector has its own page now.
-    //
-    // Whatever height is left over collects between the guidance and the
-    // button, the way the mock's own `margin-top: auto` collects it, rather
-    // than being split above and below a floating frame.
-    BoxWithConstraints(
-        modifier = Modifier
-            .weight(1f)
-            .fillMaxWidth(),
-    ) {
-        val frameMax = maxHeight * FRAME_MAX_SHARE
-        Column(Modifier.fillMaxSize()) {
+    val windowSize = courtsideWindowSize()
+    val isCompactLandscape = windowSize.width > windowSize.height && windowSize.height < 520.dp
+
+    if (isCompactLandscape) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = PagePadding),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = frameMax)
-                    .padding(horizontal = PagePadding),
-                contentAlignment = Alignment.TopCenter,
+                    .weight(1.2f)
+                    .fillMaxHeight()
+                    .padding(bottom = 12.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 FrameWithOverlay(vm = vm, marking = marking, frame = frame)
             }
-
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxHeight()
                     .verticalScroll(rememberScrollState()),
             ) {
-                InstructionRow(marking, status)
-                PlacementProgress(placed = marking.points.size)
-                // Said above the guide, not below it: the guide is telling him
-                // to tap landmarks that are already down, and this is the line
-                // that explains why they are. iOS says the same, from the same
-                // constant. The finder's note sits in the same place and wins
-                // over it: the two only meet when Find court over saved marks
-                // finds nothing, which would otherwise go unsaid.
-                val note = status.screenNote(showsSavedMarks)
-                if (note != null) {
-                    Text(
-                        text = note,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ShuttlTheme.extended.textTertiary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = PagePadding)
-                            .padding(top = 12.dp),
-                    )
-                }
-                SchematicCourtGuide(nextIndex = marking.nextIndex, placedCount = marking.points.size)
-
-                // Find court on a row of its own, not a third beside Undo and
-                // Clear: a third of a 360dp phone leaves its label about 51dp
-                // inside the button's padding, and "Find court" is 74dp at the
-                // default font scale. Undo and Clear keep the row they had.
-                Column(
+                MappingGuidance(
+                    vm = vm,
+                    marking = marking,
+                    showsSavedMarks = showsSavedMarks,
+                    status = status,
+                    horizontalPadding = 0.dp,
+                )
+            }
+        }
+    } else {
+        // The frame takes the height its own aspect ratio asks for and no more,
+        // capped at most of the region so a portrait video cannot squeeze the
+        // guidance out; the guidance takes what is left and scrolls. Neither can
+        // push the button off screen, which was the original bug: everything here
+        // was unweighted, the total exceeded the screen once the metric selector
+        // was added, and the second action button was clipped away under the
+        // navigation bar. The selector has its own page now.
+        //
+        // Whatever height is left over collects between the guidance and the
+        // button, the way the mock's own `margin-top: auto` collects it, rather
+        // than being split above and below a floating frame.
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            val frameMax = maxHeight * FRAME_MAX_SHARE
+            Column(Modifier.fillMaxSize()) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = PagePadding, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .heightIn(max = frameMax)
+                        .padding(horizontal = PagePadding),
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        ShuttlButton(
-                            text = "Undo",
-                            onClick = vm::onUndo,
-                            variant = ShuttlButtonVariant.Secondary,
-                            enabled = marking.points.isNotEmpty(),
-                            modifier = Modifier.weight(1f),
-                        )
-                        ShuttlButton(
-                            text = "Clear",
-                            onClick = vm::onClear,
-                            variant = ShuttlButtonVariant.Secondary,
-                            enabled = marking.points.isNotEmpty(),
-                            modifier = Modifier.weight(1f),
+                    FrameWithOverlay(vm = vm, marking = marking, frame = frame)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Column(modifier = Modifier.courtsideContentWidth()) {
+                        MappingGuidance(
+                            vm = vm,
+                            marking = marking,
+                            showsSavedMarks = showsSavedMarks,
+                            status = status,
+                            horizontalPadding = PagePadding,
                         )
                     }
-                    ShuttlButton(
-                        text = CourtMarkingSpec.FIND_COURT,
-                        onClick = vm::onFindCourt,
-                        variant = ShuttlButtonVariant.Secondary,
-                        enabled = !status.isBusy,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
             }
         }
@@ -470,35 +499,125 @@ private fun ColumnScope.MappingStep(
     // finger is how the wrong thing gets pressed, and toCourtKeypoints()
     // throws on an incomplete marking. Disabled too while the finder works:
     // its answer would replace the marks under the options step.
-    ShuttlButton(
+    VolleyaButton(
         text = "Continue",
         onClick = onContinue,
-        variant = ShuttlButtonVariant.Primary,
+        variant = VolleyaButtonVariant.Primary,
         enabled = canContinue,
         modifier = Modifier
-            .fillMaxWidth()
+            .courtsideContentWidth()
             .padding(horizontal = PagePadding)
             .padding(bottom = 16.dp),
     )
 }
 
 @Composable
-private fun InstructionRow(marking: CourtMarkingState, status: CourtFinderStatus) {
-    val selected = marking.selected
-    Row(
+private fun MappingGuidance(
+    vm: CourtMarkingViewModel,
+    marking: CourtMarkingState,
+    showsSavedMarks: Boolean,
+    status: CourtFinderStatus,
+    horizontalPadding: Dp,
+) {
+    val stackEditButtons = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
+    InstructionRow(marking, status, horizontalPadding = horizontalPadding)
+    PlacementProgress(placed = marking.points.size, horizontalPadding = horizontalPadding)
+    // Said above the guide, not below it: the guide is telling him
+    // to tap landmarks that are already down, and this is the line
+    // that explains why they are. iOS says the same, from the same
+    // constant. The finder's note sits in the same place and wins
+    // over it: the two only meet when Find court over saved marks
+    // finds nothing, which would otherwise go unsaid.
+    val note = status.screenNote(showsSavedMarks)
+    if (note != null) {
+        Text(
+            text = note,
+            style = MaterialTheme.typography.bodySmall,
+            color = VolleyaTheme.extended.textTertiary,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding)
+                .padding(top = 12.dp),
+        )
+    }
+    SchematicCourtGuide(
+        nextIndex = marking.nextIndex,
+        placedCount = marking.points.size,
+        horizontalPadding = horizontalPadding,
+    )
+
+    // Find court on a row of its own, not a third beside Undo and
+    // Clear: a third of a 360dp phone leaves its label about 51dp
+    // inside the button's padding, and "Find court" is 74dp at the
+    // default font scale. Undo and Clear stack vertically at >= 1.5x font scale.
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = PagePadding)
-            .padding(top = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = horizontalPadding, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (stackEditButtons) {
+            VolleyaButton(
+                text = "Undo",
+                onClick = vm::onUndo,
+                variant = VolleyaButtonVariant.Secondary,
+                enabled = marking.points.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            VolleyaButton(
+                text = "Clear",
+                onClick = vm::onClear,
+                variant = VolleyaButtonVariant.Secondary,
+                enabled = marking.points.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                VolleyaButton(
+                    text = "Undo",
+                    onClick = vm::onUndo,
+                    variant = VolleyaButtonVariant.Secondary,
+                    enabled = marking.points.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                )
+                VolleyaButton(
+                    text = "Clear",
+                    onClick = vm::onClear,
+                    variant = VolleyaButtonVariant.Secondary,
+                    enabled = marking.points.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        VolleyaButton(
+            text = CourtMarkingSpec.FIND_COURT,
+            onClick = vm::onFindCourt,
+            variant = VolleyaButtonVariant.Secondary,
+            enabled = !status.isBusy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun InstructionRow(
+    marking: CourtMarkingState,
+    status: CourtFinderStatus,
+    horizontalPadding: Dp = PagePadding,
+) {
+    val selected = marking.selected
+    val largeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
+    val instructionContent: @Composable (Modifier) -> Unit = { contentModifier ->
         val busyLine = status.busyLine
         if (busyLine != null) {
             // The finder is looking at the frame. It stands in for the
             // instruction only while it works: a tap that places or moves a
             // point wins over its answer and brings the instruction back.
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = contentModifier,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircularProgressIndicator(
@@ -518,7 +637,7 @@ private fun InstructionRow(marking: CourtMarkingState, status: CourtFinderStatus
             PointInstruction(
                 text = CourtMarkingSpec.moveInstruction(selected),
                 index = selected,
-                modifier = Modifier.weight(1f),
+                modifier = contentModifier,
             )
         } else if (!marking.isComplete) {
             // Named, and with the point's own colour beside it: twelve
@@ -528,21 +647,51 @@ private fun InstructionRow(marking: CourtMarkingState, status: CourtFinderStatus
             PointInstruction(
                 text = "Tap: ${CourtMarkingSpec.fullLabels[marking.nextIndex]}",
                 index = marking.nextIndex,
-                modifier = Modifier.weight(1f),
+                modifier = contentModifier,
             )
         } else {
             Text(
                 text = "All points placed",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f),
+                modifier = contentModifier,
             )
         }
-        Text(
-            text = "${marking.points.size} / ${CourtMarkingSpec.TOTAL} points",
-            style = MaterialTheme.typography.bodySmall,
-            color = ShuttlTheme.extended.textTertiary,
-        )
+    }
+
+    if (largeFont) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding)
+                .padding(top = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            instructionContent(Modifier.fillMaxWidth())
+            Text(
+                text = "${marking.points.size} / ${CourtMarkingSpec.TOTAL} points",
+                style = MaterialTheme.typography.bodySmall,
+                color = VolleyaTheme.extended.textTertiary,
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding)
+                .padding(top = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            instructionContent(Modifier.weight(1f))
+            Text(
+                text = "${marking.points.size} / ${CourtMarkingSpec.TOTAL} points",
+                style = MaterialTheme.typography.bodySmall,
+                color = VolleyaTheme.extended.textTertiary,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
@@ -598,8 +747,8 @@ private fun PointInstruction(text: String, index: Int, modifier: Modifier = Modi
 
 /** The mock's hairline bar under the count: how much of the marking is done. */
 @Composable
-private fun PlacementProgress(placed: Int) {
-    val shape = RoundedCornerShape(ShuttlRadius.pill)
+private fun PlacementProgress(placed: Int, horizontalPadding: Dp = PagePadding) {
+    val shape = RoundedCornerShape(VolleyaRadius.pill)
     val animatedProgress by animateFloatAsState(
         targetValue = (placed.toFloat() / CourtMarkingSpec.TOTAL).coerceIn(0f, 1f),
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -608,11 +757,11 @@ private fun PlacementProgress(placed: Int) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = PagePadding)
+            .padding(horizontal = horizontalPadding)
             .padding(top = 12.dp)
             .height(3.dp)
             .clip(shape)
-            .background(ShuttlTheme.extended.bgTertiary),
+            .background(VolleyaTheme.extended.bgTertiary),
     ) {
         Box(
             Modifier
@@ -661,7 +810,7 @@ private fun FrameWithOverlay(
             .aspectRatio(marking.videoWidth.toFloat() / marking.videoHeight.toFloat())
             // The mock's rounded frame. clip, not clipToBounds: the corners are
             // the point, and the zoom transform below is clipped by both alike.
-            .clip(RoundedCornerShape(ShuttlRadius.large))
+            .clip(RoundedCornerShape(VolleyaRadius.large))
             .onSizeChanged { layoutSize = it }
             .pointerInput(Unit) {
                 detectTransformGestures { centroid, pan, zoom, _ ->
@@ -745,67 +894,77 @@ private fun ColumnScope.OptionsStep(
 ) {
     // There is no frame on this step, so nothing has to flex: the page is a
     // plain scrolling column with the two actions pinned under it.
-    Column(
+    Box(
         modifier = Modifier
             .weight(1f)
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = PagePadding),
+            .verticalScroll(rememberScrollState()),
     ) {
-        Spacer(Modifier.height(16.dp))
-        var showCapabilities by rememberSaveable { mutableStateOf(false) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "What to analyze",
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.weight(1f),
-            )
-            // On the header rather than on either button: the question it
-            // answers is "what is the difference between these two", which is
-            // about the pair, and hanging it off one of them would imply the
-            // other needed no explanation.
-            // A drawn glyph rather than an icon: the core Material set has no
-            // question mark, and Info's "i" answers a different question. The
-            // 48dp box meets the minimum touch target, and the ring keeps it
-            // reading as a control rather than as stray punctuation.
-            IconButton(
-                onClick = { showCapabilities = true },
-                modifier = Modifier.size(48.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .border(1.dp, ShuttlTheme.extended.textTertiary, CircleShape)
-                        .semantics { contentDescription = "What each run produces" },
-                    contentAlignment = Alignment.Center,
+        Column(
+            modifier = Modifier
+                .courtsideContentWidth()
+                .padding(horizontal = PagePadding),
+        ) {
+            Spacer(Modifier.height(16.dp))
+            var showCapabilities by rememberSaveable { mutableStateOf(false) }
+            val questionGlyphSize = with(LocalDensity.current) { 14.dp.toSp() }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "What to analyze",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
+                // On the header rather than on either button: the question it
+                // answers is "what is the difference between these two", which is
+                // about the pair, and hanging it off one of them would imply the
+                // other needed no explanation.
+                // A drawn glyph rather than an icon: the core Material set has no
+                // question mark, and Info's "i" answers a different question. The
+                // 48dp box meets the minimum touch target, and the ring keeps it
+                // reading as a control rather than as stray punctuation.
+                IconButton(
+                    onClick = { showCapabilities = true },
+                    modifier = Modifier.size(48.dp),
                 ) {
-                    Text(
-                        "?",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ShuttlTheme.extended.textTertiary,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .border(1.dp, VolleyaTheme.extended.textTertiary, CircleShape)
+                            .semantics { contentDescription = "What each run produces" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "?",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = questionGlyphSize,
+                                lineHeight = questionGlyphSize,
+                            ),
+                            color = VolleyaTheme.extended.textTertiary,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
+            if (showCapabilities) {
+                CapabilitySheet(onDismiss = { showCapabilities = false })
+            }
+            Text(
+                METRIC_PICKER_LINE,
+                style = MaterialTheme.typography.bodySmall,
+                color = VolleyaTheme.extended.textTertiary,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            MetricSelector(
+                frames = frames,
+                fps = fps,
+                selected = metrics,
+                throughput = throughput,
+                onToggle = onToggle,
+                modifier = Modifier.padding(top = 22.dp),
+            )
+            Spacer(Modifier.height(16.dp))
         }
-        if (showCapabilities) {
-            CapabilitySheet(onDismiss = { showCapabilities = false })
-        }
-        Text(
-            METRIC_PICKER_LINE,
-            style = MaterialTheme.typography.bodySmall,
-            color = ShuttlTheme.extended.textTertiary,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        MetricSelector(
-            frames = frames,
-            fps = fps,
-            selected = metrics,
-            throughput = throughput,
-            onToggle = onToggle,
-            modifier = Modifier.padding(top = 22.dp),
-        )
-        Spacer(Modifier.height(16.dp))
     }
 
     // Two buttons rather than one with a toggle: the point is to run the same
@@ -813,21 +972,21 @@ private fun ColumnScope.OptionsStep(
     // a step to every comparison.
     Column(
         modifier = Modifier
-            .fillMaxWidth()
+            .courtsideContentWidth()
             .padding(horizontal = PagePadding)
             .padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        ShuttlButton(
+        VolleyaButton(
             text = AnalysisTarget.Cloud.label,
             onClick = { onStart(AnalysisTarget.Cloud) },
-            variant = ShuttlButtonVariant.Primary,
+            variant = VolleyaButtonVariant.Primary,
             modifier = Modifier.fillMaxWidth(),
         )
-        ShuttlButton(
+        VolleyaButton(
             text = AnalysisTarget.Device.label,
             onClick = { onStart(AnalysisTarget.Device) },
-            variant = ShuttlButtonVariant.Secondary,
+            variant = VolleyaButtonVariant.Secondary,
             enabled = metrics.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -986,7 +1145,11 @@ private val schematicPositions: List<Pair<Float, Float>> = listOf(
 )
 
 @Composable
-private fun SchematicCourtGuide(nextIndex: Int, placedCount: Int) {
+private fun SchematicCourtGuide(
+    nextIndex: Int,
+    placedCount: Int,
+    horizontalPadding: Dp = PagePadding,
+) {
     val outline = MaterialTheme.colorScheme.outline
     // Not `outline`: the court lines' grey is 1.3:1 on the light theme's white
     // page, which is enough to suggest a line and not enough to hold a marker
@@ -995,7 +1158,7 @@ private fun SchematicCourtGuide(nextIndex: Int, placedCount: Int) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = PagePadding)
+            .padding(horizontal = horizontalPadding)
             .padding(top = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

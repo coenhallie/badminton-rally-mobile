@@ -1,7 +1,10 @@
 package com.badmintontracker.android.cliplist
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
@@ -22,8 +25,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlTheme
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.matchlist.MatchAction
 import com.badmintontracker.shared.matchlist.MatchAnalysis
 import com.badmintontracker.shared.matchlist.MatchListItem
@@ -38,56 +41,60 @@ import com.badmintontracker.shared.matchlist.MatchWhere
  * floor this line was built to fit, comfortably inside the wider column the
  * full-width match list gives it now.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MatchStatusLine(item: MatchListItem, modifier: Modifier = Modifier) {
     val whereIcons = item.where?.icons().orEmpty()
     val running = item.action == MatchAction.RUNNING
     // A failure has its own line under the row: two lines of reason do not fit here.
     val inlineText = item.statusText?.takeUnless { item.statusIsError }
-    Row(
+    val hasIcons = whereIcons.isNotEmpty() || item.analyses.isNotEmpty() || running
+    FlowRow(
         modifier = modifier
             // One height for every status line, chips or not: a line of bare
             // glyphs and words would otherwise sit 2dp shorter than its
             // neighbour's, and rows of a list that differ by 2dp read as a bug.
             .heightIn(min = ChipSize)
             .clearAndSetSemantics { contentDescription = item.accessibilityStatus },
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        whereIcons.forEachIndexed { i, icon ->
-            if (i > 0) Spacer(Modifier.width(2.dp))
-            WhereGlyph(icon)
-        }
-        if (whereIcons.isNotEmpty() && (item.analyses.isNotEmpty() || running || inlineText != null)) {
-            Box(
-                Modifier
-                    .padding(horizontal = 6.dp)
-                    .size(1.dp, 12.dp)
-                    .background(MaterialTheme.colorScheme.outline),
-            )
-        }
-        item.analyses.forEachIndexed { i, a ->
-            if (i > 0) Spacer(Modifier.width(4.dp))
-            AnalysisChip(a.icon())
-        }
-        // The divider brings its own 6dp; after a chip the gap is spelled out.
-        // Nothing before it at all (a scored match with no video) and the line
-        // starts flush with the text above it.
-        val afterChip = item.analyses.isNotEmpty()
-        if (running) {
-            if (afterChip) Spacer(Modifier.width(6.dp))
-            CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+        if (hasIcons) {
+            Row(
+                modifier = Modifier.align(Alignment.CenterVertically),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                whereIcons.forEachIndexed { i, icon ->
+                    if (i > 0) Spacer(Modifier.width(2.dp))
+                    WhereGlyph(icon)
+                }
+                if (whereIcons.isNotEmpty() && (item.analyses.isNotEmpty() || running)) {
+                    Box(
+                        Modifier
+                            .padding(horizontal = 6.dp)
+                            .size(1.dp, 12.dp)
+                            .background(MaterialTheme.colorScheme.outline),
+                    )
+                }
+                item.analyses.forEachIndexed { i, a ->
+                    if (i > 0) Spacer(Modifier.width(4.dp))
+                    AnalysisChip(a.icon())
+                }
+                val afterChip = item.analyses.isNotEmpty()
+                if (running) {
+                    if (afterChip) Spacer(Modifier.width(6.dp))
+                    CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                }
+            }
         }
         inlineText?.let { text ->
-            if (afterChip || running) Spacer(Modifier.width(6.dp))
             Text(
                 text,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                // Not fill: a short status keeps its own width, a long one
-                // ellipsizes inside the column instead of pushing past it.
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.align(Alignment.CenterVertically),
             )
         }
     }
@@ -117,22 +124,22 @@ internal fun AnalysisChip(icon: ImageVector) {
         Modifier
             .size(ChipSize)
             .clip(RoundedCornerShape(6.dp))
-            .background(ShuttlTheme.extended.analysisChip),
+            .background(VolleyaTheme.extended.analysisChip),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(13.dp), tint = ShuttlTheme.extended.analysisGlyph)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(13.dp), tint = VolleyaTheme.extended.analysisGlyph)
     }
 }
 
 internal fun MatchWhere.icons(): List<ImageVector> = when (this) {
-    MatchWhere.PHONE -> listOf(ShuttlIcons.Smartphone)
-    MatchWhere.CLOUD -> listOf(ShuttlIcons.Cloud)
-    MatchWhere.BOTH -> listOf(ShuttlIcons.Smartphone, ShuttlIcons.Cloud)
+    MatchWhere.PHONE -> listOf(VolleyaIcons.Smartphone)
+    MatchWhere.CLOUD -> listOf(VolleyaIcons.Cloud)
+    MatchWhere.BOTH -> listOf(VolleyaIcons.Smartphone, VolleyaIcons.Cloud)
 }
 
 internal fun MatchAnalysis.icon(): ImageVector = when (this) {
-    MatchAnalysis.RALLIES -> ShuttlIcons.Film
-    MatchAnalysis.HEATMAP -> ShuttlIcons.Flame
-    MatchAnalysis.SKELETON -> ShuttlIcons.PersonStanding
-    MatchAnalysis.SCORE -> ShuttlIcons.Hash
+    MatchAnalysis.RALLIES -> VolleyaIcons.Film
+    MatchAnalysis.HEATMAP -> VolleyaIcons.Flame
+    MatchAnalysis.SKELETON -> VolleyaIcons.PersonStanding
+    MatchAnalysis.SCORE -> VolleyaIcons.Hash
 }

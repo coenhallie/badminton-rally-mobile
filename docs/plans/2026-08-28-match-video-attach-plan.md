@@ -1101,11 +1101,11 @@ And in the trailing slot, branch on the kind:
 ```kotlin
         when (row.attach?.kind) {
             AttachKind.COURT_NOT_MARKED ->
-                ShuttlButton(text = "Mark court", onClick = onMarkCourt,
-                    variant = ShuttlButtonVariant.Primary, compact = true)
+                VolleyaButton(text = "Mark court", onClick = onMarkCourt,
+                    variant = VolleyaButtonVariant.Primary, compact = true)
             AttachKind.FAILED ->
-                ShuttlButton(text = "Retry", onClick = onRetry,
-                    variant = ShuttlButtonVariant.Primary, compact = true)
+                VolleyaButton(text = "Retry", onClick = onRetry,
+                    variant = VolleyaButtonVariant.Primary, compact = true)
             AttachKind.UPLOADING, AttachKind.CLIPPING, AttachKind.FINISHING_UP ->
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
             // Sharing needs a video: match_shares is keyed on video_id. Present but
@@ -1358,7 +1358,7 @@ In `ClipListView.swift`:
 - Filter the "On this phone" section and the emptiness check to `localEntries.filter { $0.scoreLogId == nil }`, and filter the `resultEntry` auto-alert lookup the same way.
 - Change `case .score(let card)` to `case .score(let content)` and pass the whole `content` to `scoreRow`.
 - In `scoreRow`, use an `AsyncImage` over `model.thumbnailUrls[content.video?.coverClipId ?? ""]` when there is a video, falling back to the existing `list.number` placeholder; add `.task { if let v = content.video { await model.thumbnail(forCoverOf: v) } }`.
-- Add the attach line under the players line, in `Shuttl.textSecondary`, or `.red` when `content.attach?.kind == .failed`.
+- Add the attach line under the players line, in `Volleya.textSecondary`, or `.red` when `content.attach?.kind == .failed`.
 - Replace the always-disabled share button with a `switch content.attach?.kind` mirroring Android's: `.courtNotMarked` gives a "Mark court" button that sets `navigationTarget = CourtMarkingRoute(entryId:)`, `.failed` gives "Retry" calling `analyze.retry(entryId:)`, the three running kinds give a `ProgressView().controlSize(.small)`, and `nil` gives the share button, enabled only when `content.video != nil`.
 
 - [ ] **Step 6: Run the tests and build**
@@ -1850,7 +1850,7 @@ and the dialog:
         AlertDialog(
             onDismissRequest = { addVideoOpen = false; onFinished() },
             title = { Text("Add the video?") },
-            text = { Text("Import or record the video of this match and Shuttl will cut it into one clip per rally. You can also do this later from the match itself.") },
+            text = { Text("Import or record the video of this match and Volleya will cut it into one clip per rally. You can also do this later from the match itself.") },
             confirmButton = {
                 TextButton(onClick = { addVideoOpen = false; onFinished(AttachIntent.Import) }) {
                     Text("Import video")
@@ -2132,7 +2132,7 @@ Under `## [Unreleased]` / `### Added`:
 
 ```markdown
 - A match scored on the phone can now take its video afterwards, on both
-  platforms. Finish a match and Shuttl offers to import or record the video of
+  platforms. Finish a match and Volleya offers to import or record the video of
   it; say "not now" and the offer is waiting on the match itself. Adding the
   video starts the clipping pipeline straight away, the match row says how far
   along it is, and when it finishes the rallies are part of that same match

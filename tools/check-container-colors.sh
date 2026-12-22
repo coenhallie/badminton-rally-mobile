@@ -2,7 +2,7 @@
 # Every Material container must set its own colour.
 #
 # Unset, ModalBottomSheet and ModalNavigationDrawer resolve M3's own
-# surfaceContainerLow, a purple-tinted platform colour ShuttlColors.kt never
+# surfaceContainerLow, a purple-tinted platform colour VolleyaColors.kt never
 # sets. That shipped once already.
 #
 # A grep cannot answer this: containerColor sits an unpredictable number of

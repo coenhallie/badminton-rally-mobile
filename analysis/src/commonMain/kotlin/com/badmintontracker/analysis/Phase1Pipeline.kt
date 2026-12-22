@@ -2,6 +2,7 @@ package com.badmintontracker.analysis
 
 import com.badmintontracker.analysis.geometry.CourtKeypoints
 import com.badmintontracker.analysis.rally.ClipWindow
+import com.badmintontracker.analysis.rally.DetectorClock
 import com.badmintontracker.analysis.rally.Rally
 import com.badmintontracker.analysis.rally.detectRalliesFromShots
 import com.badmintontracker.analysis.rally.detectRalliesGradient
@@ -20,6 +21,7 @@ data class Phase1Input(
     val videoHeight: Int,
     val videoDuration: Double?,
     val keypoints: CourtKeypoints?,
+    val clock: DetectorClock = DetectorClock.FrameRate,
 )
 
 data class Phase1Output(
@@ -68,6 +70,7 @@ fun runPhase1(input: Phase1Input): Phase1Output {
         fps = fps,
         totalFrames = input.totalFrames,
         videoDuration = input.videoDuration,
+        clock = input.clock,
     )
 }
 
@@ -90,9 +93,11 @@ fun runPhase1FromTracks(
     fps: Double,
     totalFrames: Int,
     videoDuration: Double?,
+    clock: DetectorClock = DetectorClock.FrameRate,
 ): Phase1Output {
+    require(clock.times == null || clock.times.size == totalFrames)
     val filtered = filteredTrack
-    val gradient = detectRalliesGradient(filtered, fps, totalFrames)
+    val gradient = detectRalliesGradient(filtered, fps, totalFrames, clock = clock)
 
     // Both detectors read a frame list, and "no shuttle here" has to mean the
     // same thing in both representations: buildFilteredTrack marks a rejected
@@ -114,14 +119,14 @@ fun runPhase1FromTracks(
     // divergence 3 in the design register.
     fun frames(track: Map<Int, ShuttleSample>): List<FrameSample> =
         (0 until totalFrames).map { f ->
-            FrameSample(f, f / fps, track[f]?.takeIf { it.visible })
+            FrameSample(f, clock.time(f, fps), track[f]?.takeIf { it.visible })
         }
 
-    val rawShotGap = detectRalliesFromShots(frames(fusionTrack), fps)
-    val filteredShotGap = detectRalliesFromShots(frames(filtered), fps)
+    val rawShotGap = detectRalliesFromShots(frames(fusionTrack), fps, clock)
+    val filteredShotGap = detectRalliesFromShots(frames(filtered), fps, clock)
 
-    val stored = unionRallies(gradient, rawShotGap, fps)
-    val clipRallies = refineRallies(filteredShotGap, rawShotGap, fps)
+    val stored = unionRallies(gradient, rawShotGap, fps, clock = clock)
+    val clipRallies = refineRallies(filteredShotGap, rawShotGap, fps, clock = clock)
         .ifEmpty { stored }
 
     return Phase1Output(

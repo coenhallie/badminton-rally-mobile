@@ -11,7 +11,7 @@ import kotlin.test.Test
 class NewLocalVideoEntryTest {
 
     private fun entry(forMatch: MatchTarget? = null, forPlayer: String? = null) = newLocalVideoEntry(
-        id = "e-1", uri = "content://media/1", displayName = "shuttl_1.mp4",
+        id = "e-1", uri = "content://media/1", displayName = "volleya_1.mp4",
         durationMs = 48_000, sizeBytes = 1_024, addedAtEpochMs = 1_000,
         forMatch = forMatch, forPlayer = forPlayer,
     )
@@ -50,7 +50,7 @@ class NewLocalVideoEntryTest {
 
         e.id shouldBe "e-1"
         e.uri shouldBe "content://media/1"
-        e.displayName shouldBe "shuttl_1.mp4"
+        e.displayName shouldBe "volleya_1.mp4"
         e.durationMs shouldBe 48_000
         e.sizeBytes shouldBe 1_024
         e.addedAtEpochMs shouldBe 1_000

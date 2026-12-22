@@ -8,7 +8,7 @@
 
 **Tech Stack:** Kotlin Multiplatform (`:analysis` jvm/android/ios, `:shared`), Jetpack Compose, SwiftUI + SKIE, kotest assertions, OpenCV/NumPy only in the Python tools.
 
-**Spec:** `docs/plans/2026-09-27-court-auto-detect-design.md` (read it first; section numbers below refer to it). Reference implementation: `tools/court/court_probe.py`. Corpus: `~/shuttl-corpus/court-detect/manifest.json` + `frames/*.png`.
+**Spec:** `docs/plans/2026-09-27-court-auto-detect-design.md` (read it first; section numbers below refer to it). Reference implementation: `tools/court/court_probe.py`. Corpus: `~/volleya-corpus/court-detect/manifest.json` + `frames/*.png`.
 
 ## Global Constraints
 
@@ -411,7 +411,7 @@ class CourtFinderTest {
 - Create: `analysis/src/jvmTest/kotlin/com/badmintontracker/analysis/court/CourtCorpusTest.kt`
 
 **Interfaces:**
-- Consumes: `CourtFinder`, `RgbImage`, `~/shuttl-corpus/court-detect/manifest.json` (keys: `frames[]` with `name, split, court, width, height, keypoints?` and `references.img_5892_marking_frame.keypoints`, `references.p743d_human.frames/keypoints`; frame PNGs in `frames/`), `~/shuttl-corpus/IMG_5892/H_ideal.json` (`{"H": 3x3}`, image px -> court metres).
+- Consumes: `CourtFinder`, `RgbImage`, `~/volleya-corpus/court-detect/manifest.json` (keys: `frames[]` with `name, split, court, width, height, keypoints?` and `references.img_5892_marking_frame.keypoints`, `references.p743d_human.frames/keypoints`; frame PNGs in `frames/`), `~/volleya-corpus/IMG_5892/H_ideal.json` (`{"H": 3x3}`, image px -> court metres).
 - Produces: nothing for later tasks; a measured report printed to stdout.
 
 - [ ] **Step 1: Write the test** (skips loudly without the corpus; `ANALYSIS_REQUIRE_CORPUS=1` makes the skip a failure, like `CameraMotionCorpusTest`). Load PNGs with `javax.imageio.ImageIO.read(file).getRGB(0, 0, w, h, null, 0, w)`. Four test methods:
@@ -421,7 +421,7 @@ class CourtFinderTest {
   4. `four_corner_completion_survives_tap_error`: frames `hall_240, m5892_2, hk1_15, cz_3, dark_80, par1_20, b2eab_8, hall_450`, 3 trials each with Gaussian tap noise σ = 15 px (seeded `Random(3)`), each within 2 px (max over keypoints) of `find`'s keypoints on the same frame.
   Also `four_k_frame_keypoints_are_in_source_pixels`: upscale `m5892_2` 2x (nearest) to 3840x2160, `find`, compare with the 1080p keypoints x 2 (+0.5 pixel-centre shift: `x4k = 2 x + 0.5`) within 1.5 px median. Print total and per-frame milliseconds (median, max).
 
-- [ ] **Step 2: Run** `ANALYSIS_REQUIRE_CORPUS=1 ./gradlew :analysis:jvmTest --tests '*CourtCorpusTest*' -i`. Expected: PASS. A failure is a port defect until shown otherwise: rerun `python3 tools/court/court_probe.py ~/shuttl-corpus/court-detect/frames/<name>.png` and compare stage counts (`manifest.frames[].stages`: lines, groups, quads, rms, step) with the Kotlin values (log them from a debug hook in the test, not from production code).
+- [ ] **Step 2: Run** `ANALYSIS_REQUIRE_CORPUS=1 ./gradlew :analysis:jvmTest --tests '*CourtCorpusTest*' -i`. Expected: PASS. A failure is a port defect until shown otherwise: rerun `python3 tools/court/court_probe.py ~/volleya-corpus/court-detect/frames/<name>.png` and compare stage counts (`manifest.frames[].stages`: lines, groups, quads, rms, step) with the Kotlin values (log them from a debug hook in the test, not from production code).
 - [ ] **Step 3: Commit** `git commit -m "test(analysis): court detection on the 81-frame corpus"`
 
 ---
@@ -604,11 +604,11 @@ private fun notFound() = CourtFinding(null, null, "no hypothesis", null, 5)
 - Produces:
   - `BulkInterop.rgbImage(pixels: CPointer<ByteVar>, width: Int, height: Int, bytesPerRow: Int): RgbImage` (`@Throws(Throwable::class)`; reads RGBA8 rows, alpha ignored, into ARGB ints).
   - `enum CourtFinderBridge { static func find(_ image: CGImage) async -> CourtFinding; static func fromCorners(_ image: CGImage, corners: [CourtPoint]) async -> CourtFinding }` - draws the image into a `CGContext` (8 bits, RGBA, `premultipliedLast`, device RGB) of the image's own pixel size, calls `BulkInterop` inside `withUnsafeMutableBytes`, then `CourtFinder.shared.find(image:)` on `Task.detached(priority: .userInitiated)`. Logged through the existing `os.Logger` pattern (`LocalAnalysisRunner.systemLog`) with category `CourtFinder`.
-  - `CourtMarkingView`: `@State private var finderStatus: CourtFinderStatus = .idle`; the frame's `CGImage` kept from `CourtFrameLoader` (add `cgImage` to `CourtFrame` if `image.cgImage` is not reliable); same behaviour as Android Task 7 through the same shared functions (`tap`, `applyFinding`, `justReachedFourCorners`, `withDetected`), same copy, overlay (`courtLines()` in `Shuttl.accent`, 2 pt) and selection ring; Find court button in the Undo/Clear `HStack`; the hit radius is `22 / scale` points in display space.
+  - `CourtMarkingView`: `@State private var finderStatus: CourtFinderStatus = .idle`; the frame's `CGImage` kept from `CourtFrameLoader` (add `cgImage` to `CourtFrame` if `image.cgImage` is not reliable); same behaviour as Android Task 7 through the same shared functions (`tap`, `applyFinding`, `justReachedFourCorners`, `withDetected`), same copy, overlay (`courtLines()` in `Volleya.accent`, 2 pt) and selection ring; Find court button in the Undo/Clear `HStack`; the hit radius is `22 / scale` points in display space.
 - [ ] **Step 1: Write the failing tests**: Kotlin `BulkInteropTest` - a 2x2 RGBA buffer `[255,0,0,255, 0,255,0,255, 0,0,255,255, 10,20,30,255]` with `bytesPerRow = 8` becomes ARGB `0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFF0A141E`; a `bytesPerRow = 12` buffer with padding reads the same. Swift `CourtFinderBridgeTests`: a 64x64 grey `CGImage` returns `found == false` without throwing; a rendered court (draw lines with Core Graphics: a white trapezoid court outline plus service and centre lines on green, 1280x720, from the same camera as `SyntheticCourt.camera(w: 1280, h: 720, f: 1000)`, using the 12 projected keypoints the test hardcodes from the Kotlin test's printout) is found.
 - [ ] **Step 2: Run to verify they fail**: `./gradlew :shared:iosSimulatorArm64Test --tests '*BulkInteropTest*'`; iOS unit tests per Global Constraints.
 - [ ] **Step 3: Implement**, `xcodegen generate`, confirm `CourtFinderBridge.o` exists under `iosApp/build/DerivedData`.
-- [ ] **Step 4: Run** `./gradlew :shared:iosSimulatorArm64Test` and the iOS unit tests (grep `iosAppTests` and `iosAppUITests` counts). Expected: PASS, including `TypographyAdoptionTests` (no `.font(` outside the allowlist; use `.shuttlType`).
+- [ ] **Step 4: Run** `./gradlew :shared:iosSimulatorArm64Test` and the iOS unit tests (grep `iosAppTests` and `iosAppUITests` counts). Expected: PASS, including `TypographyAdoptionTests` (no `.font(` outside the allowlist; use `.volleyaType`).
 - [ ] **Step 5: Commit** `git commit -m "feat(ios): find the court on the marking screen, complete from four corners, move a point"`
 
 ---

@@ -6,14 +6,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -49,10 +50,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlRadius
-import com.badmintontracker.android.ui.theme.ShuttlTheme
-import com.badmintontracker.android.ui.theme.ShuttlVideoOverlay
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaTheme
+import com.badmintontracker.android.ui.theme.VolleyaVideoOverlay
 import com.badmintontracker.shared.playback.SkipMath
 import com.badmintontracker.shared.playback.TransportRowLayout
 import com.badmintontracker.shared.playback.TransportRowMetrics
@@ -60,10 +61,11 @@ import com.badmintontracker.shared.prefs.PlaybackOptions
 import com.badmintontracker.shared.prefs.PlaybackPreferenceRepository
 
 /**
- * Every player's transport, in one centred row as the mock draws it: a
+ * Every player's transport, in one centred row when space permits: a
  * skip-back pill, a frame-back circle, the accent play circle, a
  * frame-forward circle, a skip-forward pill. The playback speed is read out in
- * the row's trailing gutter and opens the settings sheet when tapped.
+ * the row's trailing gutter and opens the settings sheet when tapped. At large
+ * text sizes the skip pills and speed move together below the frame controls.
  *
  * Shared by the clip player, the local video player and the skeleton view,
  * so playback is driven the same way everywhere. The skip interval and the
@@ -136,20 +138,42 @@ fun TransportBar(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val metrics = TransportRowLayout.fit(maxWidth.value, readoutWidth, pillLabelWidth, signedPillLabelWidth)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = metrics.gutter.dp),
-            horizontalArrangement = Arrangement.spacedBy(metrics.gap.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TransportControls(player, playing, skipSeconds, metrics, ::skip, onSettings, stepFrame)
-        }
-        SpeedReadout(
-            text = PlaybackOptions.formatSpeed(speed),
-            onClick = onSettings,
-            color = if (overVideo) ShuttlVideoOverlay.text else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.align(Alignment.CenterEnd).width(metrics.gutter.dp),
+        // The tightest step adds 8dp per side to the signed label and to
+        // the speed. Include the Android 48dp hit target in both measurements.
+        val metrics = TransportRowLayout.fit(
+            maxWidth.value, maxOf(readoutWidth, 32f), pillLabelWidth, maxOf(signedPillLabelWidth, 32f),
         )
+        val readoutColor = if (overVideo) VolleyaVideoOverlay.text else MaterialTheme.colorScheme.onSurfaceVariant
+        val speedText = PlaybackOptions.formatSpeed(speed)
+        val readout = Modifier.width(metrics.gutter.dp.coerceAtLeast(48.dp))
+        val controlGap = minOf(metrics.gap, 6f).dp
+        if (metrics.stacked) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FrameControls(player, playing, overVideo, stepFrame)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SkipControl(false, skipSeconds, metrics, overVideo, ::skip, onSettings)
+                    SpeedReadout(speedText, onSettings, readoutColor, overVideo, readout)
+                    SkipControl(true, skipSeconds, metrics, overVideo, ::skip, onSettings)
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = metrics.gutter.dp),
+                horizontalArrangement = Arrangement.spacedBy(controlGap, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SkipControl(false, skipSeconds, metrics, overVideo, ::skip, onSettings)
+                FrameControls(player, playing, overVideo, stepFrame)
+                SkipControl(true, skipSeconds, metrics, overVideo, ::skip, onSettings)
+            }
+            SpeedReadout(speedText, onSettings, readoutColor, overVideo, readout.align(Alignment.CenterEnd))
+        }
     }
 }
 
@@ -160,13 +184,22 @@ fun TransportBar(
  * the text covers.
  */
 @Composable
-private fun SpeedReadout(text: String, onClick: () -> Unit, color: Color, modifier: Modifier = Modifier) {
+private fun SpeedReadout(
+    text: String,
+    onClick: () -> Unit,
+    color: Color,
+    overVideo: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(VolleyaRadius.pill)
     Box(
         modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(ShuttlRadius.pill))
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .then(if (overVideo) Modifier.background(VolleyaVideoOverlay.scrim, shape) else Modifier)
             .clickable(role = Role.Button, onClickLabel = "Playback settings", onClick = onClick)
-            .semantics { contentDescription = "Speed $text" },
+            .semantics { contentDescription = "Speed $text" }
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -180,32 +213,42 @@ private fun SpeedReadout(text: String, onClick: () -> Unit, color: Color, modifi
 }
 
 @Composable
-private fun RowScope.TransportControls(
-    player: ExoPlayer,
-    playing: Boolean,
+private fun SkipControl(
+    forward: Boolean,
     skipSeconds: Int,
     metrics: TransportRowMetrics,
+    overVideo: Boolean,
     skip: (Int) -> Unit,
     onSettings: () -> Unit,
-    stepFrame: (Int) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
     SkipPill(
-        icon = ShuttlIcons.ChevronsLeft,
-        label = TransportRowLayout.pillLabel(skipSeconds, forward = false, showPillIcons = metrics.showPillIcons),
+        icon = if (forward) VolleyaIcons.ChevronsRight else VolleyaIcons.ChevronsLeft,
+        label = TransportRowLayout.pillLabel(skipSeconds, forward, metrics.showPillIcons),
         metrics = metrics,
-        iconFirst = true,
-        contentDescription = "Skip back $skipSeconds seconds",
-        onTap = { skip(-1) },
+        iconFirst = !forward,
+        overVideo = overVideo,
+        contentDescription = if (forward) "Skip forward $skipSeconds seconds" else "Skip back $skipSeconds seconds",
+        onTap = { skip(if (forward) 1 else -1) },
         onHoldActivate = {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             onSettings()
         },
-        modifier = Modifier.weight(1f, fill = false),
     )
+}
+
+@Composable
+private fun FrameControls(
+    player: ExoPlayer,
+    playing: Boolean,
+    overVideo: Boolean,
+    stepFrame: (Int) -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
     RoundButton(
-        icon = ShuttlIcons.StepBack,
+        icon = VolleyaIcons.StepBack,
         contentDescription = "Previous frame",
+        overVideo = overVideo,
         onTap = {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             if (player.isPlaying) player.pause()
@@ -216,10 +259,11 @@ private fun RowScope.TransportControls(
         holdTickPeriodMs = 100L,
     )
     RoundButton(
-        icon = if (playing) ShuttlIcons.Pause else ShuttlIcons.Play,
+        icon = if (playing) VolleyaIcons.Pause else VolleyaIcons.Play,
         contentDescription = if (playing) "Pause" else "Play",
         accent = true,
         size = 60.dp,
+        overVideo = overVideo,
         onTap = {
             when {
                 player.isPlaying -> player.pause()
@@ -234,8 +278,9 @@ private fun RowScope.TransportControls(
         },
     )
     RoundButton(
-        icon = ShuttlIcons.StepForward,
+        icon = VolleyaIcons.StepForward,
         contentDescription = "Next frame",
+        overVideo = overVideo,
         onTap = {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             if (player.isPlaying) player.pause()
@@ -246,19 +291,6 @@ private fun RowScope.TransportControls(
             player.play()
         },
         onRelease = { if (player.isPlaying) player.pause() },
-    )
-    SkipPill(
-        icon = ShuttlIcons.ChevronsRight,
-        label = TransportRowLayout.pillLabel(skipSeconds, forward = true, showPillIcons = metrics.showPillIcons),
-        metrics = metrics,
-        iconFirst = false,
-        contentDescription = "Skip forward $skipSeconds seconds",
-        onTap = { skip(1) },
-        onHoldActivate = {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            onSettings()
-        },
-        modifier = Modifier.weight(1f, fill = false),
     )
 }
 
@@ -273,17 +305,19 @@ private fun SkipPill(
     label: String,
     metrics: TransportRowMetrics,
     iconFirst: Boolean,
+    overVideo: Boolean,
     contentDescription: String,
     onTap: () -> Unit,
     onHoldActivate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var pressed by remember { mutableStateOf(false) }
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    val tint = if (overVideo) VolleyaVideoOverlay.text else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier = modifier
-            .height(48.dp)
-            .transportSurface(RoundedCornerShape(ShuttlRadius.pill), pressed, accent = false)
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
+            .transportSurface(RoundedCornerShape(VolleyaRadius.pill), pressed, accent = false, overVideo = overVideo)
             .then(pressAndHold(onPressedChange = { pressed = it }, onTap = onTap, onHoldActivate = onHoldActivate))
             .semantics {
                 this.contentDescription = contentDescription
@@ -291,7 +325,7 @@ private fun SkipPill(
                 onClick(label = null) { onTap(); true }
                 onLongClick(label = "Playback settings") { onHoldActivate(); true }
             }
-            .padding(horizontal = metrics.pillPadding.dp),
+            .padding(horizontal = metrics.pillPadding.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -314,7 +348,7 @@ private fun SkipPill(
     }
 }
 
-/** A circle holding one glyph: a 48 dp secondary one for a frame step, the 60 dp accent one for play. */
+/** A circle holding one glyph: a 48 dp transparent one for a frame step, the 60 dp accent one for play. */
 @Composable
 private fun RoundButton(
     icon: ImageVector,
@@ -322,17 +356,22 @@ private fun RoundButton(
     onTap: () -> Unit,
     accent: Boolean = false,
     size: Dp = 48.dp,
+    overVideo: Boolean = false,
     onHoldActivate: () -> Unit = {},
     onHoldTick: (() -> Unit)? = null,
     holdTickPeriodMs: Long = 100L,
     onRelease: () -> Unit = {},
 ) {
     var pressed by remember { mutableStateOf(false) }
-    val tint = if (accent) ShuttlTheme.extended.onAccent else MaterialTheme.colorScheme.onSurface
+    val tint = when {
+        accent -> VolleyaTheme.extended.onAccent
+        overVideo -> VolleyaVideoOverlay.text
+        else -> MaterialTheme.colorScheme.onSurface
+    }
     Box(
         modifier = Modifier
             .size(size)
-            .transportSurface(CircleShape, pressed, accent)
+            .transportSurface(CircleShape, pressed, accent, overVideo)
             .then(
                 pressAndHold(
                     onPressedChange = { pressed = it },
@@ -355,17 +394,24 @@ private fun RoundButton(
 }
 
 /**
- * The fill of one transport control. Secondary controls sit on the card
- * colour and lift to the raised colour while pressed; the play control is the
- * accent and darkens to the accent's pressed tone.
+ * The fill of one transport control. In Courtside, non-accent controls stay
+ * transparent at rest on the page and show a subtle wash when pressed; over
+ * fullscreen video they carry the video overlay scrim for legibility.
  */
 @Composable
-private fun Modifier.transportSurface(shape: Shape, pressed: Boolean, accent: Boolean): Modifier {
+private fun Modifier.transportSurface(
+    shape: Shape,
+    pressed: Boolean,
+    accent: Boolean,
+    overVideo: Boolean,
+): Modifier {
     val fill: Color = when {
-        accent && pressed -> ShuttlTheme.extended.accentDark
+        accent && pressed -> VolleyaTheme.extended.accentDark
         accent -> MaterialTheme.colorScheme.primary
-        pressed -> ShuttlTheme.extended.bgTertiary
-        else -> MaterialTheme.colorScheme.surfaceVariant
+        overVideo && pressed -> VolleyaVideoOverlay.text.copy(alpha = 0.24f)
+        overVideo -> VolleyaVideoOverlay.scrim
+        pressed -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+        else -> Color.Transparent
     }
     return clip(shape).background(fill, shape)
 }

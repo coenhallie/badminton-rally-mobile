@@ -19,7 +19,7 @@
 - `PlayerSample` and the v2 `PlayerTrackStore` format do not change.
 - Keypoints are in source-video pixels everywhere below the platform layer, COCO-17 order, as `PoseRunner` emits them.
 - Run every gradle command from the repo root. JVM suites: `./gradlew :analysis:jvmTest :shared:jvmTest :androidApp:testDebugUnitTest`. Instrumented: `./gradlew :androidApp:connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true -Pandroid.testInstrumentationRunnerArguments.class=<fqcn>`; the second property keeps the app installed so its external files can be pulled.
-- The emulator needs `adb push tools/models/onnx/posen.960.fp16.onnx /data/local/tmp/` and `adb push ~/shuttl-corpus/743d7fb1-ad6e-44d2-bd35-f9a6c0892a87/source.mp4 /data/local/tmp/corpus-743d7fb1.mp4` before any instrumented test that reads them. Both were pushed on 2026-09-07.
+- The emulator needs `adb push tools/models/onnx/posen.960.fp16.onnx /data/local/tmp/` and `adb push ~/volleya-corpus/743d7fb1-ad6e-44d2-bd35-f9a6c0892a87/source.mp4 /data/local/tmp/corpus-743d7fb1.mp4` before any instrumented test that reads them. Both were pushed on 2026-09-07.
 - Branch: `skeleton-view`, from `heatmap-accuracy` (this work reads the ankle-only selector and the v2 track store).
 
 ## Preconditions

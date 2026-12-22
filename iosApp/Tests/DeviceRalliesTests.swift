@@ -36,11 +36,11 @@ final class DeviceRalliesTests: XCTestCase {
     }
 
     func testItsLengthGoesThroughTheSharedFormatter() {
-        XCTAssertEqual(deviceClipLength(clip(3, 12.34, 19.86)), "7.5s")
+        XCTAssertEqual(deviceClipLength(clip(3, 12.34, 19.86)), "Clip length 7.5s")
     }
 
     func testThePlayerTitleIsTheRowOnOneLine() {
-        XCTAssertEqual(deviceClipLabel(clip(3, 12.34, 19.86)), "Rally #3 · 7.5s")
+        XCTAssertEqual(deviceClipLabel(clip(3, 12.34, 19.86)), "Rally #3 · Clip length 7.5s")
     }
 
     func testAClipWithNoBoundsIsNamedWithoutFabricatingALength() {

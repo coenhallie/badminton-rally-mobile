@@ -138,7 +138,7 @@ wording cannot be reused:
 | | Has a `videos` row | Local only |
 | --- | --- | --- |
 | **Remove** | "The video, its rallies and any notes on them are deleted. The match, its points and its tags stay." | "The video is taken off this match. The match, its points and its tags stay." |
-| **Change** | Same first sentence, then "You'll pick a new video and Shuttl will analyse it." | Same, then the same sentence. |
+| **Change** | Same first sentence, then "You'll pick a new video and Volleya will analyse it." | Same, then the same sentence. |
 
 The strings are built in shared, for the same reason `AttachStatus.text` is: two
 platforms writing the same sentence are two chances to write it differently.

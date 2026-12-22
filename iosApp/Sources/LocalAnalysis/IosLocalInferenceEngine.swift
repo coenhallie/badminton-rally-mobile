@@ -32,7 +32,7 @@ final class IosLocalInferenceEngine: NSObject, LocalInferenceEngine {
                 // could act on rather than naming a build flag.
                 return "This build has no analysis models, so it can only analyze in the cloud."
             case .noSuchVideo(let path):
-                return "The video is missing or access was revoked: \(path)"
+                return "The video is missing or access was revoked: \(URL(fileURLWithPath: path).lastPathComponent)"
             }
         }
     }
@@ -48,15 +48,29 @@ final class IosLocalInferenceEngine: NSObject, LocalInferenceEngine {
     /// cost. A caller that only wants rallies must not pay for a player track
     /// it will not read.
     private let wantsPose: Bool
+    private let marks: AnalysisCourtKeypoints?
 
     /// Where the pass says how the camera tracking went. The same sink the
     /// coordinator logs to, so one run reads as one stream.
     private let log: @Sendable (String) -> Void
 
-    init(maxFrames: Int = .max, wantsPose: Bool = false, log: @escaping @Sendable (String) -> Void = { _ in }) {
+    /// Cooperative cancellation flag polled across decode, background,
+    /// inference, and far-court recovery passes (running on a GCD queue where
+    /// `Task.checkCancellation()` is always a no-op).
+    private let isCancelled: @Sendable () -> Bool
+
+    init(
+        maxFrames: Int = .max,
+        wantsPose: Bool = false,
+        marks: AnalysisCourtKeypoints? = nil,
+        log: @escaping @Sendable (String) -> Void = { _ in },
+        isCancelled: @escaping @Sendable () -> Bool = { false }
+    ) {
         self.maxFrames = maxFrames
         self.wantsPose = wantsPose
+        self.marks = marks
         self.log = log
+        self.isCancelled = isCancelled
     }
 
     /// The `LocalInferenceEngine` contract.
@@ -126,6 +140,7 @@ final class IosLocalInferenceEngine: NSObject, LocalInferenceEngine {
         markingTimeS: Double?,
         onProgress: @escaping (Float) -> Void
     ) throws -> RawInference {
+        if isCancelled() { throw CancellationError() }
         let url = URL(fileURLWithPath: videoPath)
         guard FileManager.default.isReadableFile(atPath: url.path) else {
             throw Failure.noSuchVideo(videoPath)
@@ -136,6 +151,20 @@ final class IosLocalInferenceEngine: NSObject, LocalInferenceEngine {
 
         let source = VideoFrameSource(url: url)
         let metadata = try source.metadata()
+        if isCancelled() { throw CancellationError() }
+
+        let posePath = wantsPose ? ModelCatalog.path(.pose) : nil
+        let share: Float = posePath != nil && marks != nil ? 0.7 : 1
+
+        // Compute the median background (and let its ~132.7 MB sample buffer
+        // deallocate) BEFORE allocating DetectorRunner, PoseRunner, and
+        // TrackNet's ONNX session so peak RSS stays well within iOS jetsam limits.
+        let trackNet = TrackNetRunner(source: source, modelPath: trackNetPath)
+        let background = try trackNet.computeBackground(
+            onProgress: { onProgress($0 * share) },
+            isCancelled: isCancelled
+        )
+        if isCancelled() { throw CancellationError() }
 
         var detections: [Int: [ShuttleDetection]] = [:]
         var people: [Int: [RawPerson]] = [:]
@@ -144,11 +173,10 @@ final class IosLocalInferenceEngine: NSObject, LocalInferenceEngine {
         // playback is where that shows.
         var timestamps: [Int: Double] = [:]
 
-        let detector = try DetectorRunner(modelPath: detectorPath)
         // Loaded only when asked for. A missing pose graph is not fatal even
         // when pose was asked for: Phase 1 is a complete analysis on its own,
         // and refusing the whole run would withhold the rally clips too.
-        let pose = try wantsPose ? ModelCatalog.path(.pose).map { try PoseRunner(modelPath: $0) } : nil
+        let pose = try posePath.map { try PoseRunner(modelPath: $0) }
         // Only beside pose: the camera corrects where a skeleton stands on the
         // court, and a rallies-only pass has none. Only with a marking time:
         // the camera is followed relative to the frame the marks were drawn
@@ -157,18 +185,24 @@ final class IosLocalInferenceEngine: NSObject, LocalInferenceEngine {
             CameraFollower(markingTimeS: $0, sourceWidth: metadata.width, sourceHeight: metadata.height, log: log)
         }
 
-        let track = try TrackNetRunner(source: source, modelPath: trackNetPath).track(
+        // Release DetectorRunner (and TrackNet's local ORTSession) before
+        // FarCourtRecovery starts its second decode pass.
+        var detector: DetectorRunner? = try DetectorRunner(modelPath: detectorPath)
+        let track = try trackNet.track(
             sourceWidth: metadata.width,
             sourceHeight: metadata.height,
             maxFrames: maxFrames,
-            onProgress: onProgress,
+            background: background,
+            isCancelled: isCancelled,
+            onProgress: { onProgress($0 * share) },
             onFrame: { index, seconds, buffer in
                 timestamps[index] = seconds
                 // Inside this callback, while the decoder holds the buffer
                 // locked: the plane is read in place and never outlives it.
                 camera?.follow(seconds: seconds, buffer: buffer)
-                let found = try detector.detect(buffer)
-                if !found.isEmpty { detections[index] = found }
+                if let found = try detector?.detect(buffer), !found.isEmpty {
+                    detections[index] = found
+                }
                 // Same frame, same decode. Emitted raw: which person is the
                 // near player, and where they stand on the court, are
                 // `:analysis` decisions.
@@ -191,6 +225,8 @@ final class IosLocalInferenceEngine: NSObject, LocalInferenceEngine {
                 }
             }
         )
+        detector = nil
+        if isCancelled() { throw CancellationError() }
 
         let frameCount = maxFrames == .max ? metadata.frameCount : min(metadata.frameCount, maxFrames)
 
@@ -215,7 +251,7 @@ final class IosLocalInferenceEngine: NSObject, LocalInferenceEngine {
             )
         }
 
-        return RawInference(
+        let raw = RawInference(
             header: RawHeader(
                 version: RawInferenceCodec.shared.VERSION,
                 fps: metadata.fps,
@@ -229,6 +265,27 @@ final class IosLocalInferenceEngine: NSObject, LocalInferenceEngine {
             frames: frames,
             camera: camera?.finish()
         )
+        guard let pose, let marks else { return raw }
+        let recovery = FarCourtRecovery(source: raw, marks: marks)
+        guard recovery.needed else { return raw }
+        do {
+            try source.forEachFrame(maxFrames: frameCount, isCancelled: isCancelled) { frame in
+                if isCancelled() { throw CancellationError() }
+                if frame.index % 10 == 0 {
+                    onProgress(share + 0.299 * Float(frame.index) / Float(frameCount))
+                }
+                let index = Int32(frame.index)
+                guard let crop = recovery.cropFor(index: index, seconds: frame.seconds) else { return }
+                let found = try pose.detect(frame: frame.index, buffer: frame.pixelBuffer, crop: crop)
+                recovery.accept(index: index, seconds: frame.seconds, people: found.people)
+            }
+            return recovery.result()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            log("Far-court pass failed, keeping full-frame poses: \(error)")
+            return raw
+        }
     }
 }
 

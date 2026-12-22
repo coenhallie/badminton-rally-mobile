@@ -24,8 +24,9 @@ fun refineRallies(
     raw: List<Rally>,
     fps: Double,
     maxExtensionSec: Double = RALLY_GAP_SECONDS,
+    clock: DetectorClock = DetectorClock.FrameRate,
 ): List<Rally> {
-    val safeFps = if (fps > 0) fps else 30.0
+    val safeFps = if (fps.isFinite() && fps > 0.0) fps else 30.0
     val out = ArrayList<Rally>(filtered.size)
     for ((i, f) in filtered.withIndex()) {
         var start = f.startTimestamp
@@ -33,24 +34,38 @@ fun refineRallies(
         val overlapping = raw.filter {
             min(end, it.endTimestamp) > max(start, it.startTimestamp)
         }
-        if (overlapping.isNotEmpty()) {
-            val rawStart = overlapping.minOf { it.startTimestamp }
-            val rawEnd = overlapping.maxOf { it.endTimestamp }
+        val first = overlapping.minByOrNull { it.startTimestamp }
+        val last = overlapping.maxByOrNull { it.endTimestamp }
+        if (first != null && last != null) {
+            val rawStart = first.startTimestamp
+            val rawEnd = last.endTimestamp
             start = max(start - maxExtensionSec, min(rawStart, start))
             end = min(end + maxExtensionSec, max(rawEnd, end))
         }
         if (i > 0) start = max(start, filtered[i - 1].endTimestamp + 0.05)
         if (i + 1 < filtered.size) end = min(end, filtered[i + 1].startTimestamp - 0.05)
-        out.add(
-            Rally(
-                id = i + 1,
-                startFrame = (start * safeFps).toInt(),
-                endFrame = (end * safeFps).toInt(),
-                startTimestamp = start,
-                endTimestamp = end,
-                durationSeconds = end - start,
-            )
-        )
+        if (!start.isFinite() || !end.isFinite() || start > end) continue
+        // Keep the chosen detector's exact frame. Only a guard landing
+        // between detections needs to be snapped onto the source clock.
+        val startFrame = when {
+            clock.cloud -> (start * safeFps).toInt()
+            start == f.startTimestamp -> f.startFrame
+            first != null && start == first.startTimestamp -> first.startFrame
+            else -> clock.boundary(start, safeFps, start = true)
+        }
+        val rawEndFrame = when {
+            clock.cloud -> (end * safeFps).toInt()
+            end == f.endTimestamp -> f.endFrame
+            last != null && end == last.endTimestamp -> last.endFrame
+            else -> clock.boundary(end, safeFps, start = false)
+        }
+        val endFrame = max(startFrame, rawEndFrame)
+        if (clock.hasSourceTimes) {
+            start = clock.time(startFrame, safeFps)
+            end = clock.time(endFrame, safeFps)
+        }
+        if (end < start) end = start
+        out.add(Rally(out.size + 1, startFrame, endFrame, start, end, end - start))
     }
     return out
 }
@@ -76,33 +91,30 @@ fun unionRallies(
     b: List<Rally>,
     fps: Double,
     overlapThreshold: Double = RALLY_OVERLAP_THRESHOLD,
+    clock: DetectorClock = DetectorClock.FrameRate,
 ): List<Rally> {
-    val safeFps = if (fps > 0) fps else 30.0
-    val combined = ArrayList<DoubleArray>()  // [start, end]
-
+    val safeFps = if (fps.isFinite() && fps > 0.0) fps else 30.0
+    val combined = ArrayList<Rally>()
     for (r in (a + b).sortedBy { it.startTimestamp }) {
-        var absorbed = false
-        for (c in combined) {
-            if (!overlapsByFraction(
-                    r.startTimestamp, r.endTimestamp, c[0], c[1], overlapThreshold
-                )
-            ) continue
-            c[0] = min(c[0], r.startTimestamp)
-            c[1] = max(c[1], r.endTimestamp)
-            absorbed = true
-            break
+        val i = combined.indexOfFirst { c ->
+            overlapsByFraction(r.startTimestamp, r.endTimestamp, c.startTimestamp, c.endTimestamp, overlapThreshold)
         }
-        if (!absorbed) combined.add(doubleArrayOf(r.startTimestamp, r.endTimestamp))
+        if (i < 0) {
+            combined.add(r)
+        } else {
+            // Sorted by start, so the existing rally always supplies the opening frame.
+            val c = combined[i]
+            if (r.endTimestamp > c.endTimestamp) {
+                combined[i] = c.copy(endFrame = r.endFrame, endTimestamp = r.endTimestamp)
+            }
+        }
     }
-
     return combined.mapIndexed { i, c ->
-        Rally(
+        c.copy(
             id = i + 1,
-            startFrame = (c[0] * safeFps).toInt(),
-            endFrame = (c[1] * safeFps).toInt(),
-            startTimestamp = c[0],
-            endTimestamp = c[1],
-            durationSeconds = c[1] - c[0],
+            startFrame = if (clock.cloud) (c.startTimestamp * safeFps).toInt() else c.startFrame,
+            endFrame = if (clock.cloud) (c.endTimestamp * safeFps).toInt() else c.endFrame,
+            durationSeconds = max(0.0, c.endTimestamp - c.startTimestamp),
         )
     }
 }

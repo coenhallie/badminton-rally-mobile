@@ -56,7 +56,7 @@ reference:
 | **anchored LK (marking frame to this frame), 480 wide, §4's exact settings: 150 corners, 3 pyramid levels, 10 Hz** | **0.29** | **0.82 / 2.00** | **1.6 / 4.8 cm** |
 
 (`/tmp/hm/cost/spec_cfg.py`; the reference and anchored tracks are kept in
-`~/shuttl-corpus/IMG_5892/` for §8.)
+`~/volleya-corpus/IMG_5892/` for §8.)
 
 Anchored LK tracks the marking frame's own features into each frame, starting
 from the previous estimate, so errors do not accumulate however long the video
@@ -522,7 +522,7 @@ In `badminton-tracker`, branch `feat/camera-motion` from
    writes `IMG_5892`'s raw Y planes (video range, as the phones decode them,
    via ffmpeg `extractplanes=y`) at each 10 Hz sample, their timestamps, the
    painted-line check points and the reference tracks to
-   `~/shuttl-corpus/IMG_5892/`. Through `Luma.downsample` and the tracker, the
+   `~/volleya-corpus/IMG_5892/`. Through `Luma.downsample` and the tracker, the
    Kotlin result must keep the near service line, near baseline and near long
    service line within 2 px p95 of the paint, and agree with OpenCV's anchored
    tracker to within 1 px median at source scale.

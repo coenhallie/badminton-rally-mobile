@@ -17,8 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.ui.icons.ShuttlIcons
-import com.badmintontracker.android.ui.theme.ShuttlRadius
+import com.badmintontracker.android.ui.icons.VolleyaIcons
+import com.badmintontracker.android.ui.theme.VolleyaRadius
 
 /**
  * A failure the coach needs to read: a solid [error] fill with [onError]
@@ -26,7 +26,7 @@ import com.badmintontracker.android.ui.theme.ShuttlRadius
  *
  * Solid rather than the 8% error tint this used to be: #EF4444 as 12sp text
  * on that tint measured 3.17:1 in light, under the 4.5:1 body text needs.
- * onError on error is 5.07:1 in both themes (ShuttlPalette.onError).
+ * Both themes use the tested error and onError pair.
  *
  * Draws no margin of its own. A caller places it at the page gutter or inside
  * a padded slot; a rounded fill running into the screen edges reads as a
@@ -43,14 +43,14 @@ fun ErrorBanner(message: String, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.error, RoundedCornerShape(ShuttlRadius.small))
+            .background(MaterialTheme.colorScheme.error, RoundedCornerShape(VolleyaRadius.small))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment     = Alignment.Top,
     ) {
         Box(Modifier.height(lineHeight), contentAlignment = Alignment.Center) {
             Icon(
-                imageVector        = ShuttlIcons.Info,
+                imageVector        = VolleyaIcons.Info,
                 contentDescription = null,
                 tint               = fg,
                 modifier           = Modifier.size(14.dp),

@@ -56,16 +56,21 @@ struct ClipCutter {
         source: URL,
         windows: [ClipWindow],
         into directory: URL,
-        onProgress: (Int) -> Void = { _ in }
+        onProgress: (Int) -> Void = { _ in },
+        isCancelled: @escaping @Sendable () -> Bool = { false }
     ) async throws -> [PlayerTrackStore.Clip] {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var clips: [PlayerTrackStore.Clip] = []
         for (i, window) in windows.enumerated() {
+            if isCancelled() || Task.isCancelled { throw CancellationError() }
             // rally_index is 1-based throughout this project, and the clip
             // filenames follow it so a file can be matched to a row by eye.
             let index = i + 1
             let out = directory.appendingPathComponent("rally-\(index).mp4")
-            try await cutOne(source: source, start: window.clipStart, end: window.clipEnd, to: out)
+            try await cutOne(
+                source: source, start: window.clipStart, end: window.clipEnd,
+                to: out, isCancelled: isCancelled
+            )
             clips.append(PlayerTrackStore.Clip(
                 index: index, url: out,
                 startSeconds: window.clipStart, endSeconds: window.clipEnd
@@ -75,7 +80,11 @@ struct ClipCutter {
         return clips
     }
 
-    private func cutOne(source: URL, start: Double, end: Double, to out: URL) async throws {
+    private func cutOne(
+        source: URL, start: Double, end: Double, to out: URL,
+        isCancelled: @escaping @Sendable () -> Bool
+    ) async throws {
+        if isCancelled() || Task.isCancelled { throw CancellationError() }
         // A stale file from an interrupted run would make the writer refuse to
         // start, and the error it gives says nothing about why.
         try? FileManager.default.removeItem(at: out)
@@ -85,6 +94,7 @@ struct ClipCutter {
             throw Failure.noVideoTrack(source.lastPathComponent)
         }
         let size = try await track.load(.naturalSize)
+        let preferredTransform = try await track.load(.preferredTransform)
 
         let reader = try AVAssetReader(asset: asset)
         // The reader's own time range does the seeking, and it is what makes the
@@ -92,9 +102,15 @@ struct ClipCutter {
         // the preceding sync sample and discards what falls before the range.
         // Seeking to the nearest sync AFTER the start would silently drop the
         // opening of the rally.
+        // Each endpoint is inclusive. Preserve exact source ticks even at
+        // fractional rates and allow subframe padding. AVAssetReader uses
+        // an exclusive end, so stop one track tick after the last allowed PTS.
+        let ticks = max(1, try await track.load(.naturalTimeScale))
+        let scale = ticks * max(1, 1_000_000 / ticks)
+        let startTime = CMTime(seconds: start, preferredTimescale: scale)
+        let lastTick = Int64((end * Double(ticks) + 1e-7).rounded(.down))
         reader.timeRange = CMTimeRange(
-            start: CMTime(seconds: start, preferredTimescale: 600),
-            end: CMTime(seconds: end, preferredTimescale: 600)
+            start: startTime, end: CMTime(value: lastTick + 1, timescale: ticks)
         )
         let output = AVAssetReaderTrackOutput(
             track: track,
@@ -123,6 +139,7 @@ struct ClipCutter {
             ],
         ])
         input.expectsMediaDataInRealTime = false
+        input.transform = preferredTransform
         guard writer.canAdd(input) else { throw Failure.writeFailed(out.lastPathComponent, nil) }
         writer.add(input)
 
@@ -131,7 +148,6 @@ struct ClipCutter {
         guard writer.startWriting() else { throw Failure.writeFailed(out.lastPathComponent, writer.error) }
         writer.startSession(atSourceTime: .zero)
 
-        let startTime = CMTime(seconds: start, preferredTimescale: 600)
         let outName = out.lastPathComponent
 
         // Run the pull-driven sample copy on a dedicated DispatchQueue so
@@ -141,6 +157,10 @@ struct ClipCutter {
                 var rendered = 0
                 var failure: Error?
                 while true {
+                    if isCancelled() {
+                        failure = CancellationError()
+                        break
+                    }
                     let keepGoing = autoreleasepool { () -> Bool in
                         guard let sample = output.copyNextSampleBuffer() else { return false }
                         defer { CMSampleBufferInvalidate(sample) }
@@ -153,8 +173,12 @@ struct ClipCutter {
                                 name: outName,
                                 isReady: { input.isReadyForMoreMediaData },
                                 status: { writer.status },
-                                error: { writer.error }
+                                error: { writer.error },
+                                isCancelled: isCancelled
                             )
+                        } catch is CancellationError {
+                            failure = CancellationError()
+                            return false
                         } catch {
                             // The writer's error rather than the one thrown: everything
                             // that ends this loop is wrapped once, below, and wrapping a
@@ -181,6 +205,13 @@ struct ClipCutter {
         let rendered = copyResult.rendered
         var failure = copyResult.failure
 
+        if failure is CancellationError || isCancelled() || Task.isCancelled {
+            if reader.status == .reading { reader.cancelReading() }
+            writer.cancelWriting()
+            try? FileManager.default.removeItem(at: out)
+            throw CancellationError()
+        }
+
         input.markAsFinished()
         if reader.status == .failed { failure = failure ?? reader.error }
         await writer.finishWriting()
@@ -197,6 +228,10 @@ struct ClipCutter {
             try? FileManager.default.removeItem(at: out)
             throw Failure.noFramesInWindow(source.lastPathComponent, start, end)
         }
+        try? FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUnlessOpen],
+            ofItemAtPath: out.path
+        )
     }
 
     /// Blocks until the writer's input will take another sample, or throws once
@@ -222,9 +257,11 @@ struct ClipCutter {
         isReady: () -> Bool,
         status: () -> AVAssetWriter.Status,
         error: () -> Error?,
+        isCancelled: () -> Bool = { false },
         pause: () -> Void = { usleep(500) }
     ) throws {
         while !isReady() {
+            if isCancelled() { throw CancellationError() }
             // Status second: a writer that is ready is by definition writing,
             // and this order costs the healthy path nothing.
             guard status() == .writing else { throw Failure.writeFailed(name, error()) }

@@ -339,13 +339,15 @@ class DeletePlayerTest {
         logs.updateDetails("log-li", "Thu League final", null, logs.get("log-li")!!.matchPlayers)
         val scoredHere = logs.create("Fri ladder", ScoringRules.BWF_21, MatchSetup(firstServer = Side.HOME))
 
-        // Li is deleted on the other phone: the database refuses the id from now on,
-        // and with it the whole batch, the match scored here included.
+        // Li is deleted on the other phone: the database refuses log-li's dead FK,
+        // so per-row quarantine isolates log-li while scoredHere still syncs cleanly!
         server.livePlayers = emptySet()
-        logs.sync().isFailure shouldBe true
-        server.rows.keys shouldBe setOf("log-li")
+        logs.sync().isSuccess shouldBe true
+        server.rows.keys shouldBe setOf("log-li", scoredHere.id)
+        server.rows.getValue("log-li")["title"]?.jsonPrimitive?.content shouldBe "Thu League"
 
-        // The next pull's players refresh works, and its list has no Li.
+        // The next pull's players refresh works, forgets Li on log-li (clearing quarantine),
+        // and the next sync pushes the healed log-li with the edited title intact.
         players.refreshError = null
         players.refreshed = listOf(ana)
         refreshPlayersAndForgetVanishedOrMessage(players, logs, localVideos) { owner }.shouldBeNull()

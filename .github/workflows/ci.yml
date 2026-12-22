@@ -7,6 +7,9 @@ on:
   pull_request:
 
 # Read-only: nothing here publishes, comments or tags.
+# TODO(security): Pin third-party GitHub Actions (actions/*, gradle/actions/*,
+# denoland/setup-deno) to full immutable 40-character commit SHAs once verified
+# against upstream releases.
 permissions:
   contents: read
 
@@ -61,7 +64,11 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :androidApp:testDebugUnitTest
+      # Include :analysis:testDebugUnitTest so the Android unit-test source set
+      # and classpath resources stay verified alongside jvmTest/iOS tests.
+      - run: ./gradlew :androidApp:testDebugUnitTest :analysis:testDebugUnitTest
+        env:
+          ANALYSIS_REQUIRE_CORPUS: "1"
       # The instrumented tests need a device and the models, neither of which is
       # here, but they can at least be kept compiling.
       - run: ./gradlew :androidApp:compileDebugAndroidTestKotlin -PonnxModelsOptional=true
@@ -117,9 +124,34 @@ jobs:
             -destination "platform=iOS Simulator,name=$DEVICE" \
             CODE_SIGNING_ALLOWED=NO
 
+  backend-and-tools-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install lightweight Python dependencies for corpus motion tests
+        run: python3 -m pip install --no-cache-dir numpy opencv-python-headless
+      - name: Run Python corpus and model verification tests
+        run: |
+          python3 -m unittest discover -s tools/corpus -p 'test_*.py'
+          python3 -m unittest discover -s tools/models -p 'test_*.py'
+      - name: Run shell tooling checks
+        run: |
+          bash tools/adb-tap-test.sh
+          bash -n iosApp/Scripts/stage-onnx-models.sh
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Run Supabase Edge Function tests
+        run: deno test --allow-env supabase/functions/
+
   version-tag-check:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Verify tag matches Config/Version.xcconfig

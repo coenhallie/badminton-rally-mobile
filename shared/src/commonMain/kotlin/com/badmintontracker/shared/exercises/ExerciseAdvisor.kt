@@ -1,12 +1,11 @@
 package com.badmintontracker.shared.exercises
 
 import com.badmintontracker.analysis.player.CourtSide
-import com.badmintontracker.analysis.player.MIN_RALLY_SECONDS
 import com.badmintontracker.analysis.player.MIN_TREND_RALLIES
 import com.badmintontracker.analysis.player.MovementProfile
 import com.badmintontracker.analysis.player.PlayerTrack
 import com.badmintontracker.analysis.player.RallyWindow
-import com.badmintontracker.analysis.player.movementProfile
+import com.badmintontracker.analysis.player.CourtAnalysis
 import com.badmintontracker.shared.local.metres
 import com.badmintontracker.shared.prefs.RacketArm
 import kotlin.math.abs
@@ -23,6 +22,8 @@ object ExerciseThresholds {
     const val SHALLOW_BASE_M: Double = 0.75
     const val LATERAL_OFFSET_M: Double = 0.40
     const val LATERAL_SKEW_SHARE: Double = 0.65
+    /** An offset must also persist on the same side for at least half of credited time. */
+    const val MIN_OFFSET_SHARE: Double = 0.50
     const val BASE_DRIFT_M: Double = 0.45
     const val BASE_SPREAD_M: Double = 0.85
     const val REAR_HEAVY_SHARE: Double = 0.55
@@ -43,7 +44,8 @@ private data class TriggeredFinding(
  * Evaluates a precomputed [MovementProfile] against the 7 singles rules and
  * returns an [ExerciseReport] with quality gating, ranking, and deduplication.
  */
-fun adviseExercises(profile: MovementProfile, racketArm: RacketArm?): ExerciseReport {
+fun adviseExercises(profile: MovementProfile, racketArm: RacketArm?, isDoubles: Boolean = false): ExerciseReport {
+    if (isDoubles) return doublesReport()
     val coveragePercent = displayCoveragePercent(profile.rallyCoverage)
     val summary = if (profile.countedRallies > 0) buildSummary(profile, coveragePercent) else null
 
@@ -78,7 +80,7 @@ fun adviseExercises(profile: MovementProfile, racketArm: RacketArm?): ExerciseRe
         findings += TriggeredFinding(
             kind = FindingKind.DEEP_BASE,
             severity = severity,
-            evidence = "Base averaged ${metres(behind)} behind the service line across $rallies rallies " +
+            evidence = "Median position was ${metres(behind)} behind the service line across $rallies rallies " +
                 "(typical singles base is about 1.0 to 1.8 m).",
             primaryId = "base-mark-6-corner-shadow",
             secondaryId = "clear-to-base-multi-shuttle",
@@ -96,7 +98,7 @@ fun adviseExercises(profile: MovementProfile, racketArm: RacketArm?): ExerciseRe
         findings += TriggeredFinding(
             kind = FindingKind.SHALLOW_BASE,
             severity = severity,
-            evidence = "Base averaged $depthPhrase across $rallies rallies, leaving the rear corners exposed.",
+            evidence = "Median position was $depthPhrase across $rallies rallies, leaving the rear corners exposed.",
             primaryId = "net-to-rear-recovery",
             secondaryId = "front-back-2-corner-feed",
         )
@@ -105,7 +107,9 @@ fun adviseExercises(profile: MovementProfile, racketArm: RacketArm?): ExerciseRe
     // 3. LATERAL_BIAS
     val lateral = profile.overallLateralFromCentreM
     val dominantShare = max(profile.leftShare, profile.rightShare)
-    val offsetTriggered = lateral != null && abs(lateral) > ExerciseThresholds.LATERAL_OFFSET_M
+    val offsetShare = if (lateral != null && lateral > 0.0) profile.rightShare else profile.leftShare
+    val offsetTriggered = lateral != null && abs(lateral) > ExerciseThresholds.LATERAL_OFFSET_M &&
+        offsetShare >= ExerciseThresholds.MIN_OFFSET_SHARE
     val shareTriggered = dominantShare >= ExerciseThresholds.LATERAL_SKEW_SHARE
     if (offsetTriggered || shareTriggered) {
         val offsetExcess = if (offsetTriggered) (abs(lateral) - ExerciseThresholds.LATERAL_OFFSET_M) / 0.25 else 0.0
@@ -113,7 +117,7 @@ fun adviseExercises(profile: MovementProfile, racketArm: RacketArm?): ExerciseRe
         val severity = max(offsetExcess, skewExcess) + 1.0
         val rightDominant = if (offsetTriggered) lateral > 0.0 else profile.rightShare >= profile.leftShare
         val dominantPct = ((if (rightDominant) profile.rightShare else profile.leftShare) * 100.0).roundToInt()
-        val evidence = lateralEvidence(lateral, rightDominant, dominantPct, racketArm)
+        val evidence = lateralEvidence(lateral.takeIf { offsetTriggered }, rightDominant, dominantPct, racketArm)
         findings += TriggeredFinding(
             kind = FindingKind.LATERAL_BIAS,
             severity = severity,
@@ -239,8 +243,7 @@ fun adviseExercises(profile: MovementProfile, racketArm: RacketArm?): ExerciseRe
 }
 
 /**
- * End-to-end entry point for Android and iOS panels (explicit parameters with
- * no defaults so Swift calls it directly).
+ * The panel fallback for a track without a precomputed court analysis.
  */
 fun adviseExercisesForTrack(
     track: PlayerTrack,
@@ -248,16 +251,21 @@ fun adviseExercisesForTrack(
     windows: List<RallyWindow>,
     side: CourtSide,
     racketArm: RacketArm?,
+    isDoubles: Boolean = false,
 ): ExerciseReport {
-    val profile = movementProfile(
-        track = track,
-        fps = fps,
-        windows = windows,
-        side = side,
-        minSeconds = MIN_RALLY_SECONDS,
-    )
-    return adviseExercises(profile, racketArm)
+    if (isDoubles) return doublesReport()
+    val study = CourtAnalysis(track.takeIf { side == CourtSide.NEAR },
+        track.takeIf { side == CourtSide.FAR }, fps, null, windows, false, "")
+    val profile = study.player(side)?.profile ?: MovementProfile.EMPTY
+    return adviseExercises(profile, racketArm, isDoubles)
 }
+
+fun doublesReport() = ExerciseReport(
+    status = ExerciseReportStatus.INSUFFICIENT_DATA,
+    message = ExercisesCopy.DOUBLES,
+    summary = null,
+    suggestions = emptyList(),
+)
 
 private fun displayCoveragePercent(coverage: Double): Int {
     val rounded = (coverage * 100.0).roundToInt().coerceIn(0, 100)
@@ -271,6 +279,7 @@ private fun buildSummary(profile: MovementProfile, coveragePercent: Int): Moveme
         profile.midShare,
         profile.rearShare,
     )
+    val (left, centre, right) = roundedZonePercents(profile.leftShare, profile.centreShare, profile.rightShare)
     return MovementSummary(
         countedRallies = profile.countedRallies,
         coveragePercent = coveragePercent,
@@ -278,6 +287,9 @@ private fun buildSummary(profile: MovementProfile, coveragePercent: Int): Moveme
         frontPercent = frontPct,
         midPercent = midPct,
         rearPercent = rearPct,
+        leftPercent = left,
+        centrePercent = centre,
+        rightPercent = right,
     )
 }
 

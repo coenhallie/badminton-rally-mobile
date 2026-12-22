@@ -8,13 +8,21 @@ import Shared
 struct JoinInviteView: View {
     enum AuthMode { case createAccount, signIn }
 
+    enum CancelSignOutResult: Equatable {
+        case dismissed
+        case blocked(String)
+    }
+
     let rally: RallyApp
-    /// Held true while "Sign in & link" signs into an existing account and then
-    /// redeems the invite so `RootView` waits to transition until linking finishes.
-    @Binding var isLinkingInvite: Bool
+    /// Held to this sheet's `sheetInstanceId` while "Sign in & link" signs into
+    /// an existing account and redeems the invite so `RootView` waits to
+    /// transition until linking finishes, and a dismissing sheet can never
+    /// clear a guard owned by a newer sheet instance.
+    @Binding var linkingInviteOwner: UUID?
 
     @Environment(\.dismiss) private var dismiss
 
+    @State private var sheetInstanceId = UUID()
     @State private var codeInput = ""
     @State private var preview: InvitePreview? = nil
     @State private var verifiedCode: String? = nil
@@ -23,6 +31,11 @@ struct JoinInviteView: View {
     @State private var password = ""
     @State private var isCheckingCode = false
     @State private var isSubmitting = false
+    /// True once `.signIn` mode signs the user into an existing account inside
+    /// this sheet. Cleared when invite redemption succeeds; if the user cancels
+    /// or dismisses after a failed link, we sign out so no stranded session
+    /// stays active.
+    @State private var signedInByThisSheet = false
     @State private var error: String? = nil
     @State private var offerSignInSwitch = false
     @State private var showQrScanner = false
@@ -53,7 +66,7 @@ struct JoinInviteView: View {
                         verifiedPreviewCard(preview)
                             .padding(.top, 16)
 
-                        ShuttlTextField(copy.JOIN_EMAIL_LABEL, text: $email)
+                        VolleyaTextField(copy.JOIN_EMAIL_LABEL, text: $email)
                             .keyboardType(.emailAddress)
                             .textContentType(.username)
                             .textInputAutocapitalization(.never)
@@ -64,7 +77,7 @@ struct JoinInviteView: View {
                             .disabled(isSubmitting)
                             .padding(.top, 20)
 
-                        ShuttlTextField(
+                        VolleyaTextField(
                             authMode == .createAccount ? copy.JOIN_PASSWORD_LABEL : copy.JOIN_SIGN_IN_PASSWORD_LABEL,
                             text: $password,
                             secure: true
@@ -81,7 +94,7 @@ struct JoinInviteView: View {
                         Button(action: submit) {
                             HStack(spacing: 8) {
                                 if isSubmitting {
-                                    ProgressView().tint(Shuttl.onAccent).controlSize(.small)
+                                    ProgressView().tint(Volleya.onAccent).controlSize(.small)
                                 }
                                 Text(submitLabel)
                             }
@@ -100,10 +113,10 @@ struct JoinInviteView: View {
                                     ? copy.JOIN_SWITCH_TO_SIGN_IN
                                     : copy.JOIN_SWITCH_TO_CREATE
                             )
-                            .shuttlType(ShuttlType.bodyMedium)
-                            .foregroundStyle(Shuttl.accentDark)
+                            .volleyaType(VolleyaType.bodyMedium)
+                            .foregroundStyle(Volleya.accentDark)
                             .frame(maxWidth: .infinity)
-                            .frame(minHeight: ShuttlTarget.minimum)
+                            .frame(minHeight: VolleyaTarget.minimum)
                         }
                         .buttonStyle(.plain)
                         .disabled(isSubmitting)
@@ -114,7 +127,7 @@ struct JoinInviteView: View {
                         Button(action: verifyCode) {
                             HStack(spacing: 8) {
                                 if isCheckingCode {
-                                    ProgressView().tint(Shuttl.onAccent).controlSize(.small)
+                                    ProgressView().tint(Volleya.onAccent).controlSize(.small)
                                 }
                                 Text(isCheckingCode ? copy.JOIN_VERIFYING : copy.JOIN_VERIFY)
                             }
@@ -125,21 +138,20 @@ struct JoinInviteView: View {
                     }
                 }
                 .frame(maxWidth: 400, alignment: .leading)
-                .padding(.horizontal, ShuttlGutter.page)
+                .padding(.horizontal, VolleyaGutter.page)
                 .padding(.top, 12)
                 .padding(.bottom, 24)
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(Shuttl.bg)
+            .background(Volleya.bg)
             .navigationTitle(copy.JOIN_TITLE)
             .navigationBarTitleDisplayMode(.inline)
-            .shuttlNavigationBarBackground()
+            .volleyaNavigationBarBackground()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
-                        isLinkingInvite = false
-                        dismiss()
+                        cancelAndDismiss()
                     }
                     .disabled(isSubmitting)
                 }
@@ -158,7 +170,122 @@ struct JoinInviteView: View {
             }
             .onChange(of: email) { error = nil; offerSignInSwitch = false }
             .onChange(of: password) { error = nil; offerSignInSwitch = false }
-            .onDisappear { isLinkingInvite = false }
+            .onDisappear {
+                let ownerId = sheetInstanceId
+                if signedInByThisSheet {
+                    signedInByThisSheet = false
+                    let auth = rally.auth
+                    let flow = rally.authState
+                    let binding = $linkingInviteOwner
+                    Task { @MainActor in
+                        _ = await Self.performCancelSignOut(
+                            signOut: { try await SwiftInteropKt.signOutOrMessage(auth) },
+                            currentUserId: { auth.currentUserId() },
+                            awaitUnauthenticated: { await Self.awaitUnauthenticated(flow: flow) },
+                            releaseGuardIfOwned: {
+                                if binding.wrappedValue == ownerId {
+                                    binding.wrappedValue = nil
+                                }
+                            }
+                        )
+                    }
+                } else {
+                    releaseLinkGuardIfOwned()
+                }
+            }
+        }
+        .interactiveDismissDisabled(isSubmitting || signedInByThisSheet)
+    }
+
+    private func claimLinkGuard() {
+        linkingInviteOwner = sheetInstanceId
+    }
+
+    private func releaseLinkGuardIfOwned() {
+        if linkingInviteOwner == sheetInstanceId {
+            linkingInviteOwner = nil
+        }
+    }
+
+    @MainActor
+    static func performCancelSignOut(
+        signOut: @MainActor () async throws -> String?,
+        currentUserId: @MainActor () -> String?,
+        awaitUnauthenticated: @MainActor () async -> Bool,
+        releaseGuardIfOwned: @MainActor () -> Void
+    ) async -> CancelSignOutResult {
+        let signOutError: String?
+        do {
+            signOutError = try await signOut()
+        } catch {
+            signOutError = "Sign-out failed."
+        }
+        if let signOutError {
+            return .blocked(signOutError)
+        }
+        if currentUserId() != nil {
+            return .blocked("Sign-out failed.")
+        }
+        let settled = await awaitUnauthenticated()
+        guard settled, currentUserId() == nil else {
+            return .blocked("Sign-out failed.")
+        }
+        // Give RootView's MainActor authState collector a turn to process
+        // `.unauthenticated` before releasing the link guard so HomeView
+        // cannot flash on an intermediate frame.
+        await Task.yield()
+        releaseGuardIfOwned()
+        return .dismissed
+    }
+
+    private static func awaitUnauthenticated(
+        flow: SkieSwiftFlow<AuthState>,
+        timeout: Duration = .seconds(2)
+    ) async -> Bool {
+        await withTaskGroup(of: Bool.self) { group in
+            group.addTask { @MainActor in
+                for await state in flow {
+                    if state == .unauthenticated { return true }
+                }
+                return false
+            }
+            group.addTask {
+                try? await Task.sleep(for: timeout)
+                return false
+            }
+            let settled = await group.next() ?? false
+            group.cancelAll()
+            return settled
+        }
+    }
+
+    private func cancelAndDismiss() {
+        guard !isSubmitting else { return }
+        if signedInByThisSheet {
+            isSubmitting = true
+            error = nil
+            let auth = rally.auth
+            let flow = rally.authState
+            Task { @MainActor in
+                let result = await Self.performCancelSignOut(
+                    signOut: { try await SwiftInteropKt.signOutOrMessage(auth) },
+                    currentUserId: { auth.currentUserId() },
+                    awaitUnauthenticated: { await Self.awaitUnauthenticated(flow: flow) },
+                    releaseGuardIfOwned: { releaseLinkGuardIfOwned() }
+                )
+                switch result {
+                case .dismissed:
+                    signedInByThisSheet = false
+                    isSubmitting = false
+                    dismiss()
+                case .blocked(let message):
+                    isSubmitting = false
+                    error = message
+                }
+            }
+        } else {
+            releaseLinkGuardIfOwned()
+            dismiss()
         }
     }
 
@@ -195,34 +322,34 @@ struct JoinInviteView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Text(preview.playerName)
-                        .shuttlType(ShuttlType.titleMedium)
-                        .foregroundStyle(Shuttl.textHeading)
+                        .volleyaType(VolleyaType.titleMedium)
+                        .foregroundStyle(Volleya.textHeading)
                     Text(copy.JOIN_VERIFIED_BADGE)
-                        .shuttlType(ShuttlType.labelSmall)
-                        .foregroundStyle(Shuttl.accentDark)
+                        .volleyaType(VolleyaType.labelSmall)
+                        .foregroundStyle(Volleya.accentDark)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
-                        .background(Shuttl.accent.opacity(0.16), in: Capsule())
+                        .background(Volleya.accent.opacity(0.16), in: Capsule())
                 }
                 if let hand = PlayersCopy.shared.handLine(racketArm: preview.racketArm) {
                     Text(hand)
-                        .shuttlType(ShuttlType.bodySmall)
-                        .foregroundStyle(Shuttl.textSecondary)
+                        .volleyaType(VolleyaType.bodySmall)
+                        .foregroundStyle(Volleya.textSecondary)
                 }
                 Text(copy.invitedBy(coachEmail: preview.coachEmail))
-                    .shuttlType(ShuttlType.bodySmall)
-                    .foregroundStyle(Shuttl.textSecondary)
+                    .volleyaType(VolleyaType.bodySmall)
+                    .foregroundStyle(Volleya.textSecondary)
             }
             Spacer(minLength: 0)
         }
         .padding(16)
         .background(
-            Shuttl.bgSecondary,
-            in: RoundedRectangle(cornerRadius: ShuttlRadius.large, style: .continuous)
+            Volleya.bgSecondary,
+            in: RoundedRectangle(cornerRadius: VolleyaRadius.large, style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: ShuttlRadius.large, style: .continuous)
-                .stroke(Shuttl.border, lineWidth: 1)
+            RoundedRectangle(cornerRadius: VolleyaRadius.large, style: .continuous)
+                .stroke(Volleya.border, lineWidth: 1)
         )
     }
 
@@ -278,7 +405,7 @@ struct JoinInviteView: View {
         isSubmitting = true
         error = nil
         offerSignInSwitch = false
-        isLinkingInvite = true
+        claimLinkGuard()
 
         Task {
             switch authMode {
@@ -288,18 +415,23 @@ struct JoinInviteView: View {
                         rally.playerAccess, code: code, email: trimmedEmail, password: password
                     )
                     if outcome.redeemed != nil {
+                        signedInByThisSheet = false
                         isSubmitting = false
-                        isLinkingInvite = false
+                        releaseLinkGuardIfOwned()
                         dismiss()
                     } else {
                         isSubmitting = false
-                        isLinkingInvite = false
+                        if !signedInByThisSheet {
+                            releaseLinkGuardIfOwned()
+                        }
                         error = outcome.errorMessage ?? PlayerInviteCopy.shared.errorMessage(kind: .unknown)
                         offerSignInSwitch = outcome.errorKind == .emailExists
                     }
                 } catch {
                     isSubmitting = false
-                    isLinkingInvite = false
+                    if !signedInByThisSheet {
+                        releaseLinkGuardIfOwned()
+                    }
                     self.error = PlayerInviteCopy.shared.errorMessage(kind: .network)
                 }
 
@@ -313,13 +445,18 @@ struct JoinInviteView: View {
                             rally.auth, email: trimmedEmail, password: password
                         ) {
                             isSubmitting = false
-                            isLinkingInvite = false
+                            if !signedInByThisSheet {
+                                releaseLinkGuardIfOwned()
+                            }
                             error = signInErr
                             return
                         }
+                        signedInByThisSheet = true
                     } catch {
                         isSubmitting = false
-                        isLinkingInvite = false
+                        if !signedInByThisSheet {
+                            releaseLinkGuardIfOwned()
+                        }
                         self.error = AuthErrorMessagesKt.SIGN_IN_UNREACHABLE_MESSAGE
                         return
                     }
@@ -329,13 +466,14 @@ struct JoinInviteView: View {
                         rally.playerAccess, code: code
                     )
                     if outcome.redeemed != nil {
+                        signedInByThisSheet = false
                         isSubmitting = false
-                        isLinkingInvite = false
+                        releaseLinkGuardIfOwned()
                         dismiss()
                     } else {
                         isSubmitting = false
                         error = outcome.errorMessage ?? PlayerInviteCopy.shared.errorMessage(kind: .unknown)
-                        // Keep isLinkingInvite true while the error stays visible so
+                        // Keep linkingInviteOwner held while the error stays visible so
                         // RootView doesn't yank the sheet away before the user reads it.
                     }
                 } catch {

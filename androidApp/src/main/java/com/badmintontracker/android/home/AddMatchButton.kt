@@ -1,5 +1,6 @@
 package com.badmintontracker.android.home
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -10,7 +11,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.badmintontracker.android.ui.theme.ShuttlRadius
+import com.badmintontracker.android.ui.theme.VolleyaRadius
+import com.badmintontracker.android.ui.theme.VolleyaSpacing
 import com.badmintontracker.shared.home.HomeCopy
 
 /**
@@ -48,9 +50,10 @@ fun AddMatchButton(expanded: Boolean, onClick: () -> Unit, modifier: Modifier = 
         icon = { Icon(Icons.Default.Add, contentDescription = HomeCopy.ADD_MATCH) },
         expanded = expanded,
         onClick = onClick,
-        shape = RoundedCornerShape(ShuttlRadius.pill),
+        shape = RoundedCornerShape(VolleyaRadius.pill),
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
-        modifier = modifier,
+        // Scaffold already supplies 16dp at the trailing edge.
+        modifier = modifier.padding(end = VolleyaSpacing.page - 16.dp),
     )
 }
