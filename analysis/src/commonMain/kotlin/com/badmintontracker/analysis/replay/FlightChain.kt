@@ -19,6 +19,10 @@ private const val UNSEEN_FLIGHT = .45
 private const val MIN_TURN = 160
 /** In detections explained. Keeps a flight whole unless a hit explains them clearly better. */
 private const val HIT_COST = 6
+/** A tall player's jump smash. The pixels hardly show a smash at the camera, but nobody hits it higher. */
+private const val HIGHEST_HIT = 3.1
+/** Where to look for an overhead hit first. Both flights then settle it. */
+private const val OVERHEAD = 2.7
 
 /**
  * Find hits and flights together.
@@ -102,7 +106,7 @@ private fun RawInference.withHiddenFrames(
 /** [certain] when no free flight turns like this, so that no flight can continue through it. */
 private class Turn(val at: Int, val change: Double, val certain: Boolean = false)
 
-/** Frames where the shuttle may have been hit: velocity changes, the edges of gaps and both ends. */
+/** Frames where the shuttle may have been hit: velocity changes, the edges of gaps, overhead reach and both ends. */
 private fun ReplayCamera.possibleHits(obs: List<Observation>): List<Turn> {
     val seen = obs.indices.filter { obs[it].weight > 0 }
     val turns = mutableListOf<Turn>()
@@ -130,11 +134,20 @@ private fun ReplayCamera.possibleHits(obs: List<Observation>): List<Turn> {
         // Gravity turns a shuttle around only where it is slow.
         if (change > MIN_TURN) turns.add(Turn(seen[n],change,min(v,w) > 500 && vx*wx+vy*wy < .3*v*w))
     }
+    // A smash at the camera falls on in the picture as the lift before it did.
+    for ((a, b) in seen.zipWithNext()) if (comesInReach(obs[a],obs[b])) turns.add(Turn(b,0.0))
     val hits = mutableListOf(Turn(seen.first(),0.0),Turn(seen.last(),0.0))
     for (turn in turns.sortedByDescending { it.change }) {
         if (hits.none { abs(obs[it.at].time-obs[turn.at].time) < .07 }) hits.add(turn)
     }
     return hits.sortedBy { it.at }
+}
+
+/** A falling shuttle passes the height of an overhead hit, seen at the depth of a player it is near. */
+private fun ReplayCamera.comesInReach(a: Observation, b: Observation): Boolean = b.players.any { player ->
+    val above = atDepth(a.pixel,player.z) ?: return@any false
+    val below = atDepth(b.pixel,player.z) ?: return@any false
+    above.y >= OVERHEAD && below.y < OVERHEAD && abs(below.x-player.x) < 1.2
 }
 
 /** Overlapping spans are tried, trimmed and settled. Solve each stretch once. */
@@ -194,25 +207,36 @@ private fun ReplayCamera.spans(solved: Fits): List<Span> {
     return spans.sortedBy { it.to }
 }
 
+/** What two flights through one contact lose for a contact out of anyone's reach. */
+private fun reachCost(before: FlightFit, after: FlightFit): Double {
+    val height = max(before.flight.path.last().point.y,after.flight.path.first().point.y)
+    return 8*max(0.0,height-HIGHEST_HIT)
+}
+
 /**
- * The largest turn in the picture can be a frame or two from the hit. The two
- * flights place it better: extend or shorten each while it explains more. They
- * share a frame unless the hit fell between two.
+ * The largest turn in the picture can be some frames from the hit. The two
+ * flights place it better: extend or shorten each while that explains more.
+ * They share a frame unless the hit fell between two.
  */
 private fun ReplayCamera.settleHit(fits: Fits, before: Span, after: Span): Pair<Span, Span> {
     val obs = fits.obs
     if (obs[after.from].time-obs[before.to].time >= JOIN) return before to after
-    val cuts = (before.to-2..after.from+2).filter { it > before.from && it < after.to && obs[it].weight > 0 }
     fun Span.moved(from: Int, to: Int): Span? {
         if (from == this.from && to == this.to) return this
         val moved = fits.between(from,to).firstOrNull { it.side == fit.side } ?: return null
         return Span(from,to,moved,moved.gain(scale),unclear)
     }
-    val ends = cuts.mapNotNull { before.moved(before.from,it) }
-    val starts = cuts.mapNotNull { after.moved(it,after.to) }
+    fun value(a: Span, b: Span) = a.gain+b.gain-reachCost(a.fit,b.fit)
     var best = before to after
-    for (a in ends) for (b in starts) {
-        if (a.to <= b.from && a.gain+b.gain > best.first.gain+best.second.gain) best = a to b
+    repeat(8) {
+        val (a, b) = best
+        val cuts = (a.to-2..b.from+2).filter { it > before.from && it < after.to && obs[it].weight > 0 }
+        val ends = cuts.mapNotNull { a.moved(before.from,it) }
+        val starts = cuts.mapNotNull { b.moved(it,after.to) }
+        for (end in ends) for (start in starts) {
+            if (end.to <= start.from && value(end,start) > value(best.first,best.second)) best = end to start
+        }
+        if (best.first === a && best.second === b) return best
     }
     return best
 }
@@ -239,6 +263,7 @@ internal fun ReplayCamera.chain(obs: List<Observation>): List<Flight> {
                 val miss = end.distance(start)
                 if (miss > 2.2) continue
                 total += 4-2*miss
+                if (hole < JOIN) total -= reachCost(before.fit,span.fit)
             }
             if (total > score[i]) { score[i] = total; previous[i] = j }
         }

@@ -156,6 +156,23 @@ class FlightChainTest {
         assertTrue(landing.y < .3 && hypot(landing.x-2.2, landing.z-5.6) < .7, "$landing")
     }
 
+    @Test fun aSmashAtTheCameraStartsWhereAPlayerCanReachIt() {
+        // The shuttle keeps falling in the picture, first from the lift and then from the smash.
+        for (seconds in listOf(.45, .55, .7)) for (x in listOf(.2, 1.4)) for (fps in listOf(25.0, 30.0, 60.0)) {
+            val smash = rally(
+                ReplayPoint(x, .6, 3.2) to 1.6, ReplayPoint(x, 2.8, -4.4) to seconds,
+                ReplayPoint(x*.8, .9, 3.8) to 1.6, ReplayPoint(x, 2.3, -5.4) to 0.0,
+            )
+            val s = scene(smash, fps = fps)
+            val data = solve(s)
+            val where = "smash of $seconds s at x $x, $fps fps"
+            assertEquals(3, data.flights.size, where)
+            val hit = data.flights[1].path.first()
+            assertTrue(abs(hit.time-smash[1].start) < .07, "$where: hit at ${smash[1].start}, found $hit")
+            assertTrue(hit.point.y < 3.3, "$where: $hit")
+        }
+    }
+
     @Test fun droppingTheShuttleToServeIsNotAFlight() {
         val serve = rally(ReplayPoint(-.2, .7, -4.6) to 1.8, ReplayPoint(.6, 2.4, 5.2) to 1.1, ReplayPoint(-.5, .8, -3.0) to 0.0)
         // Lets go of the shuttle .42 s before hitting it.

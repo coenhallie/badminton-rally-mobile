@@ -243,10 +243,10 @@ private fun ReplayCamera.fitFrom(side: Int, samples: List<Observation>): FlightF
         result[i] = 45*min(0.0,clearance(path) ?: 0.0)
         return result
     }
-    // A long flight can be a flat drive or a high clear with much the same
-    // ends. The refinement only finds the one it starts near.
     // Far above what the error limits below let through.
     val hopeless = 2000.0+400*samples.count { it.weight > 0 }
+    // A long flight can be a flat drive or a high clear with much the same
+    // ends. The refinement only finds the one it starts near.
     val lifts = if (dt < .8) listOf(8.0) else listOf(6.0,10.0,16.0)
     val (best,loss) = lifts.mapNotNull { lift -> seed(lift)?.let { refine(it,hopeless,::residuals) } }
         .filter { it.second.isFinite() }.minByOrNull { it.second } ?: return null
