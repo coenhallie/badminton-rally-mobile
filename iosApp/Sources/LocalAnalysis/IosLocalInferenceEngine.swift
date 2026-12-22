@@ -263,7 +263,9 @@ final class IosLocalInferenceEngine: NSObject, LocalInferenceEngine {
                 modelVersion: ModelCatalog.version ?? "unpinned"
             ),
             frames: frames,
-            camera: camera?.finish()
+            camera: camera?.finish(),
+            // The on-device pass does not look for repeated frames.
+            contentTimes: nil
         )
         guard let pose, let marks else { return raw }
         let recovery = FarCourtRecovery(source: raw, marks: marks)
