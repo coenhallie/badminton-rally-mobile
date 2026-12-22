@@ -1,5 +1,6 @@
 package com.badmintontracker.shared.players
 
+import com.badmintontracker.shared.auth.accountOrNull
 import com.badmintontracker.shared.prefs.RacketArm
 import com.badmintontracker.shared.repo.selectAllPages
 import com.badmintontracker.shared.util.SyncLock
@@ -246,7 +247,7 @@ class PlayersRepositoryImpl internal constructor(
         return if (owner != null && owner == cached.ownerId) sortedPlayers(cached.players) else emptyList()
     }
 
-    private fun currentOwnerId(): String? = client.auth.currentUserOrNull()?.id
+    private fun currentOwnerId(): String? = client.auth.accountOrNull()?.id
 
     private companion object {
         const val TABLE = "players"

@@ -1,5 +1,6 @@
 package com.badmintontracker.shared.exercises
 
+import com.badmintontracker.shared.auth.accountOrNull
 import com.badmintontracker.shared.repo.selectAllPages
 import com.badmintontracker.shared.util.SyncLock
 import com.badmintontracker.shared.util.backupCorrupt
@@ -103,7 +104,7 @@ class DrillProgressRepository internal constructor(
 
     /** Cloud-synced, account-scoped constructor used by [com.badmintontracker.shared.RallyApp]. */
     constructor(client: SupabaseClient, settings: Settings, nowEpochMs: () -> Long) :
-        this(client = client, settings = settings, nowEpochMs = nowEpochMs, ownerId = { client.auth.currentUserOrNull()?.id })
+        this(client = client, settings = settings, nowEpochMs = nowEpochMs, ownerId = { client.auth.accountOrNull()?.id })
 
     @Serializable
     private data class StoredDrillLog(val log: DrillSessionLog, val dirty: Boolean)

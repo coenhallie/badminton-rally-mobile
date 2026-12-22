@@ -71,7 +71,7 @@ class AnnotationLabelsRepositoryTest {
     @Test
     fun refresh_loads_labels_in_creation_order_and_publishes_them() = runTest {
         var capturedUrl: String? = null
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             capturedUrl = request.url.toString()
             jsonResponse(seeded)
         }
@@ -159,7 +159,7 @@ class AnnotationLabelsRepositoryTest {
     @Test
     fun create_with_no_colour_takes_the_first_unused_swatch() = runTest {
         var posted: String? = null
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             val body = (request.body as? TextContent)?.text
             if (body == null) jsonResponse(seeded)
             else {
@@ -193,7 +193,7 @@ class AnnotationLabelsRepositoryTest {
     @Test
     fun create_trims_the_name_before_posting() = runTest {
         var posted: String? = null
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             val body = (request.body as? TextContent)?.text
             if (body == null) jsonResponse(seeded)
             else {
@@ -245,7 +245,7 @@ class AnnotationLabelsRepositoryTest {
         // server. This is the path a cold-start-offline or not-yet-refreshed user
         // hits, and it is asDuplicateName, not validate(), that must turn the
         // server's rejection into a readable sentence.
-        val client = TestSupabase.client { _ ->
+        val client = TestSupabase.signedInClient { _ ->
             respondError(
                 status = HttpStatusCode.Conflict,
                 content = uniqueViolation,
@@ -262,7 +262,7 @@ class AnnotationLabelsRepositoryTest {
 
     @Test
     fun rename_maps_a_server_side_duplicate_name_rejection_to_the_same_sentence() = runTest {
-        val client = TestSupabase.client { _ ->
+        val client = TestSupabase.signedInClient { _ ->
             respondError(
                 status = HttpStatusCode.Conflict,
                 content = uniqueViolation,
@@ -279,7 +279,7 @@ class AnnotationLabelsRepositoryTest {
 
     @Test
     fun rename_updates_the_published_list() = runTest {
-        val client = TestSupabase.client { jsonResponse(seeded) }
+        val client = TestSupabase.signedInClient { jsonResponse(seeded) }
         val repo = AnnotationLabelsRepositoryImpl(client, MapSettings())
         repo.refresh()
 
@@ -290,7 +290,7 @@ class AnnotationLabelsRepositoryTest {
 
     @Test
     fun delete_drops_the_label_from_the_published_list() = runTest {
-        val client = TestSupabase.client { jsonResponse(seeded) }
+        val client = TestSupabase.signedInClient { jsonResponse(seeded) }
         val repo = AnnotationLabelsRepositoryImpl(client, MapSettings())
         repo.refresh()
 
@@ -302,7 +302,7 @@ class AnnotationLabelsRepositoryTest {
 
     @Test
     fun recolor_updates_the_published_list() = runTest {
-        val client = TestSupabase.client { jsonResponse(seeded) }
+        val client = TestSupabase.signedInClient { jsonResponse(seeded) }
         val repo = AnnotationLabelsRepositoryImpl(client, MapSettings())
         repo.refresh()
 
@@ -403,7 +403,7 @@ class AnnotationLabelsRepositoryTest {
             {"id":"l3","name":"Footwork","color_key":"teal","created_at":"2026-08-24T12:00:02Z","usage":"clips"}
           ]
         """.trimIndent()
-        val client = TestSupabase.client { jsonResponse(rows) }
+        val client = TestSupabase.signedInClient { jsonResponse(rows) }
         val repo = AnnotationLabelsRepositoryImpl(client, MapSettings())
         repo.refresh()
 
@@ -426,7 +426,7 @@ class AnnotationLabelsRepositoryTest {
         val row = """
           [{"id":"l9","name":"Drive","color_key":"red","created_at":"2026-08-24T12:00:00Z","usage":"courtside"}]
         """.trimIndent()
-        val client = TestSupabase.client { jsonResponse(row) }
+        val client = TestSupabase.signedInClient { jsonResponse(row) }
         val repo = AnnotationLabelsRepositoryImpl(client, MapSettings())
         repo.refresh()
 
@@ -444,7 +444,7 @@ class AnnotationLabelsRepositoryTest {
         val row = """
           [{"id":"l1","name":"Good shot","color_key":"green","created_at":"2026-08-24T12:00:00Z","usage":"scoreboard"}]
         """.trimIndent()
-        val client = TestSupabase.client { jsonResponse(row) }
+        val client = TestSupabase.signedInClient { jsonResponse(row) }
         val repo = AnnotationLabelsRepositoryImpl(client, MapSettings())
         repo.refresh()
         repo.scoreboardLabels.first { it.size == 1 } // waits for the refresh to land

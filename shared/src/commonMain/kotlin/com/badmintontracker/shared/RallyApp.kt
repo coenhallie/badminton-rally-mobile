@@ -1,5 +1,6 @@
 package com.badmintontracker.shared
 
+import com.badmintontracker.shared.auth.accountOrNull
 import com.badmintontracker.shared.exercises.DrillProgressRepository
 import com.badmintontracker.shared.invites.PlayerAccessRepository
 import com.badmintontracker.shared.invites.PlayerAccessRepositoryImpl
@@ -88,7 +89,7 @@ class RallyApp(
     // Session restoration can finish between constructing the local stores and
     // starting the collector. Capture the owner before any store reads it so
     // that the first authenticated emission reloads stores created signed out.
-    private val initialOwnerId = client.auth.currentUserOrNull()?.id
+    private val initialOwnerId = client.auth.accountOrNull()?.id
     private val clipsImpl = ClipsRepositoryImpl(client)
     private val mediaImpl = MediaRepositoryImpl(client)
     private val videosImpl = VideosRepositoryImpl(client)
@@ -122,7 +123,7 @@ class RallyApp(
     // told the session changed when it did not.
     val authState: Flow<AuthState> = auth.sessionFlow.map { it.toAuthState() }.distinctUntilChanged()
 
-    private val currentOwnerId: () -> String? = { client.auth.currentUserOrNull()?.id }
+    private val currentOwnerId: () -> String? = { client.auth.accountOrNull()?.id }
 
     // On-device local video registry + annotations (account-scoped persistence, native UI).
     val rallyReviews = RallyReviews(settings, currentOwnerId)
@@ -195,7 +196,7 @@ class RallyApp(
                 }
                 is SessionStatus.RefreshFailure -> {
                     // Offline cold start: cached session restored without emitting Authenticated.
-                    val nextOwner = client.auth.currentUserOrNull()?.id
+                    val nextOwner = client.auth.accountOrNull()?.id
                     if (nextOwner != lastOwner) {
                         if (lastOwner != null) {
                             clearAccountCaches(explicitSignOut = false)

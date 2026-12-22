@@ -1,5 +1,6 @@
 package com.badmintontracker.shared
 
+import com.badmintontracker.shared.auth.HeldSessionManager
 import com.russhwolf.settings.Settings
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.Auth
@@ -39,7 +40,7 @@ fun buildSupabaseClient(
         install(Auth) {
             scheme = config.deeplinkScheme
             host   = config.deeplinkHost
-            sessionManager = SettingsSessionManager(sessionSettings)
+            sessionManager = HeldSessionManager(SettingsSessionManager(sessionSettings))
             // The PKCE verifier is auth material with the same lifetime as the
             // session, so it belongs beside it rather than wherever the platform
             // default puts it - on iOS that means the Keychain-backed store the
@@ -49,8 +50,15 @@ fun buildSupabaseClient(
             // or not a PKCE flow was ever used. Only signInWith(Email) is, today.
             codeVerifierCache = SettingsCodeVerifierCache(sessionSettings)
         }
-        install(Postgrest)
+        // Without a valid token supabase-kt sends a request with the public key.
+        // Row level security then answers as it does to a stranger: reads are
+        // empty, which a sync takes for "deleted elsewhere", and writes are
+        // refused for good. Functions stay open, an invite is redeemed signed out.
+        install(Postgrest) {
+            requireValidSession = true
+        }
         install(Storage) {
+            requireValidSession = true
             resumable {
                 cache = resumableCache ?: SettingsResumableCache(settings)
             }

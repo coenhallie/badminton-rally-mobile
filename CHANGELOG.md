@@ -109,6 +109,13 @@ The mobile app is versioned independently from the web app.
   not fit says which, because the two need different fixes.
 
 ### Fixed
+- **A match scored without a signal stays.** An hour without a signal is enough
+  for the sign-in to need a refresh, and the app then lost track of whose phone
+  it was. The match list was empty, a match being scored vanished from the board
+  with every point after that, and a new match was gone as soon as the signal
+  came back or the app was restarted. Your matches, recordings, players and
+  labels now stay where they are, and what you scored syncs when the signal is
+  back. Deleting a match without a signal also really deletes it.
 - **Each side keeps its own player.** When the near player walked up to the
   net and her feet crossed it, the far side's heatmap could take her for the
   far player for a moment. Each side now follows its player through the video

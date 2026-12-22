@@ -1,5 +1,6 @@
 package com.badmintontracker.shared.repo
 
+import com.badmintontracker.shared.auth.accountOrNull
 import com.badmintontracker.shared.util.runSuspendCatching
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
@@ -24,12 +25,12 @@ class AuthRepositoryImpl(private val client: SupabaseClient) : AuthRepository {
 
     override val sessionFlow: Flow<SessionStatus> = client.auth.sessionStatus
 
-    override fun currentUserId(): String? = client.auth.currentUserOrNull()?.id
+    override fun currentUserId(): String? = client.auth.accountOrNull()?.id
 
-    override fun currentUserEmail(): String? = client.auth.currentUserOrNull()?.email
+    override fun currentUserEmail(): String? = client.auth.accountOrNull()?.email
 
     override fun accountRole(): AccountRole {
-        val role = (client.auth.currentUserOrNull()
+        val role = (client.auth.accountOrNull()
             ?.appMetadata
             ?.get("account_role") as? JsonPrimitive)
             ?.contentOrNull

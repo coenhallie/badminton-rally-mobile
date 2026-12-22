@@ -1,5 +1,6 @@
 package com.badmintontracker.shared.repo
 
+import com.badmintontracker.shared.auth.accountOrNull
 import com.badmintontracker.shared.model.CourtKeypoints
 import com.badmintontracker.shared.model.MatchMetadata
 import com.badmintontracker.shared.players.MatchPlayers
@@ -338,7 +339,7 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
         nearSide: Side?,
     ): Result<Unit> =
         runSuspendCatching {
-            val uid = client.auth.currentUserOrNull()?.id ?: error("Not signed in")
+            val uid = client.auth.accountOrNull()?.id ?: error("Not signed in")
             client.postgrest.from("videos").insert(
                 NewVideoRow(
                     id = videoId,
@@ -542,7 +543,7 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
         sizeBytes: Long,
         channelProvider: suspend (offset: Long) -> ByteReadChannel,
     ): Flow<UploadState> = channelFlow {
-        val uid = client.auth.currentUserOrNull()?.id ?: error("Not signed in")
+        val uid = client.auth.accountOrNull()?.id ?: error("Not signed in")
         suspend fun createOrContinue() = client.storage.from("videos").resumable.createOrContinueUpload(
             channel = channelProvider,
             source = videoId,          // stable key so retries resume the TUS session

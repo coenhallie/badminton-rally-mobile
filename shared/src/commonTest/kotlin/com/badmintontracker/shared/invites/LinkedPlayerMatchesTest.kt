@@ -76,7 +76,7 @@ class LinkedPlayerMatchesTest {
     fun cloudPoseRepository_uses_get_cloud_pose_artifact_rpc() = runTest {
         var capturedUrl: String? = null
         var capturedBody: String? = null
-        val client = TestSupabase.client { req ->
+        val client = TestSupabase.signedInClient { req ->
             capturedUrl = req.url.toString()
             capturedBody = (req.body as? TextContent)?.text
             jsonResponse(
@@ -106,7 +106,7 @@ class LinkedPlayerMatchesTest {
 
     @Test
     fun cloudReplayFetchesOnlyClipTimesForTheRequestedVideo() = runTest {
-        val client = TestSupabase.client { req ->
+        val client = TestSupabase.signedInClient { req ->
             req.url.encodedPath.shouldContain("/rest/v1/rally_clips")
             req.url.parameters["video_id"] shouldBe "eq.v1"
             req.url.parameters["select"] shouldBe "start_timestamp,end_timestamp"
@@ -288,7 +288,7 @@ class LinkedPlayerMatchesTest {
           "status":"unbound",
           "created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-20T10:00:00Z"
         }]"""
-        val client = TestSupabase.client(settings) { req ->
+        val client = TestSupabase.signedInClient(settings) { req ->
             val path = req.url.encodedPath
             when {
                 path.endsWith("/score_logs") && req.method == HttpMethod.Post -> {
@@ -322,7 +322,7 @@ class LinkedPlayerMatchesTest {
         val gate = CompletableDeferred<Unit>()
         val settings = MapSettings()
         var activeOwner: String? = playerUid
-        val client = TestSupabase.client(settings) { req ->
+        val client = TestSupabase.signedInClient(settings) { req ->
             if (req.url.encodedPath.endsWith("/rpc/list_linked_score_logs")) {
                 gate.await()
                 jsonResponse(

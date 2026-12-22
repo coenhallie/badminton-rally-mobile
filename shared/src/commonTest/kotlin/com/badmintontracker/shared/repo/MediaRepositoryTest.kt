@@ -26,7 +26,7 @@ class MediaRepositoryTest {
     @Test
     fun signedClipUrl_calls_storage_sign_endpoint() = runTest {
         var called: String? = null
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             called = "${request.method.value} ${request.url.encodedPath}"
             jsonResponse("""{"signedURL":"/storage/v1/object/sign/clips/uid/video/clip-7.mp4?token=abc"}""")
         }

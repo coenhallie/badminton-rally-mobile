@@ -1,5 +1,6 @@
 package com.badmintontracker.shared.scoring
 
+import com.badmintontracker.shared.auth.accountOrNull
 import com.badmintontracker.shared.players.MatchPlayers
 import com.badmintontracker.shared.players.forgetting
 import com.badmintontracker.shared.players.holds
@@ -81,7 +82,7 @@ class ScoreLogsRepository internal constructor(
         settings: Settings,
         now: () -> Instant,
         onSynced: (Set<String>) -> Unit = {},
-    ) : this(client, settings, now, { client.auth.currentUserOrNull()?.id }, onSynced)
+    ) : this(client, settings, now, { client.auth.accountOrNull()?.id }, onSynced)
 
     /**
      * A store that never syncs. [sync] and [delete] return a failed Result; every

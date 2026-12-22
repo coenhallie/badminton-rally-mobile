@@ -46,7 +46,7 @@ class CloudPoseRepositoryTest {
 
     @Test
     fun artifact_ignores_unsafe_storage_paths_returned_by_rpc() = runTest {
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             jsonResponse(
                 """[{
                   "poses_artifact_path":"../escape/poses.raw",

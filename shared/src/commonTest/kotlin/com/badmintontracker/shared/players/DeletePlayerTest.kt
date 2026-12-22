@@ -286,7 +286,7 @@ class DeletePlayerTest {
             rows[log.id] = wire.encodeToJsonElement(ScoreLog.serializer(), log).jsonObject
         }
 
-        fun client() = TestSupabase.client { request ->
+        suspend fun client() = TestSupabase.signedInClient { request ->
             when (request.method) {
                 HttpMethod.Get -> jsonResponse(JsonArray(rows.values.toList()).toString())
                 HttpMethod.Post -> {
