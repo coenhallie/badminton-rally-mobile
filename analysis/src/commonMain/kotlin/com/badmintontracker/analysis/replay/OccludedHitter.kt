@@ -27,7 +27,7 @@ internal fun ReplayCamera.recoverOccludedReturns(
             val prior = left?.path?.last()?.takeIf { it.time >= first }
             val start = prior?.time ?: first
             if (right.recovered || end.time > last || end.time - start !in .7..4.5 ||
-                (prior != null && left.recovered) ||
+                (prior != null && !left.isExchange) ||
                 rally.videoContacts.any { it.start < end.time && it.end > start } ||
                 extra.lastOrNull()?.path?.last()?.time?.let { it > start } == true) continue
             val recovered = maskedReturn(raw, players, start, prior, end)

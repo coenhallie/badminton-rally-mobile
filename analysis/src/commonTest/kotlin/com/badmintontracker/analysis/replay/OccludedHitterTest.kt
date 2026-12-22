@@ -106,6 +106,14 @@ class OccludedHitterTest {
         assertEquals(result,recover(s,flights=result))
     }
 
+    @Test fun nothingIsRestoredFromTheFloor() {
+        val s = sample()
+        for (end in listOf(FlightEnd.FLOOR, FlightEnd.NET)) {
+            val flights = listOf(s.flights.first().copy(end = end), s.flights.last())
+            assertEquals(flights, recover(s, flights = flights), "$end")
+        }
+    }
+
     @Test fun aHighClearWithAnObservedApexCanStartTheExchange() {
         val s = sample(opening=true)
         val result = recover(s)

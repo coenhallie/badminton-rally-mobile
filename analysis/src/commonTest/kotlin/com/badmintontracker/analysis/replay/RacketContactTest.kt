@@ -4,6 +4,8 @@ import com.badmintontracker.analysis.camera.CameraMotion
 import com.badmintontracker.analysis.camera.CameraSample
 import com.badmintontracker.analysis.geometry.*
 import com.badmintontracker.analysis.player.*
+import com.badmintontracker.analysis.rally.ClipWindow
+import com.badmintontracker.analysis.rally.Rally
 import com.badmintontracker.analysis.raw.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -98,6 +100,14 @@ class RacketContactTest {
         val outgoing = Flight(listOf(other,first.copy(time = times.last())),2.0,.32)
         val flights = if (joined) listOf(incoming,outgoing) else listOf(incoming)
         return Scene(raw, player, flights)
+    }
+
+    @Test fun nobodyHitsAShuttleThatLandsOrFallsFromTheNet() {
+        val s = scene()
+        val window = ClipWindow(Rally(1, 0, times.lastIndex, times.first(), times.last(), times.last()-times.first()), times.first(), times.last())
+        fun review(end: FlightEnd) = reviewRallies(times, s.flights.map { it.copy(end = end) }, listOf(window), listOf(s.player), 1, s.raw, camera).single()
+        assertEquals(times[12], review(FlightEnd.PLAYER).contacts.single().time)
+        for (end in listOf(FlightEnd.FLOOR, FlightEnd.NET)) assertTrue(review(end).contacts.isEmpty(), "$end")
     }
 
     @Test fun playerRelativeReachAndObservedArmAreIndependentOfCourtLaneAndPan() {

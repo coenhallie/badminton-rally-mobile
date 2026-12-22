@@ -13,12 +13,16 @@ private const val TOP_GAP = 2.4
 private const val SIDE_GAP = .36
 /** Flights that end and start this close together share one racket contact. */
 private const val JOIN = .13
+/** Two flights can place the contact they share this far apart. */
+internal const val SAME_CONTACT = 2.2
 /** Nobody returns a shuttle and gets it back in less. */
 private const val UNSEEN_FLIGHT = .45
 /** A soft net shot changes the shuttle's speed by little more, in px/s at 1920 wide. */
 private const val MIN_TURN = 160
+/** In flight a shuttle moves on in this many seconds. */
+private const val STILL = .3
 /** In detections explained. Keeps a flight whole unless a hit explains them clearly better. */
-private const val HIT_COST = 6
+internal const val HIT_COST = 6
 /** A tall player's jump smash. The pixels hardly show a smash at the camera, but nobody hits it higher. */
 private const val HIGHEST_HIT = 3.1
 /** Where to look for an overhead hit first. Both flights then settle it. */
@@ -33,10 +37,13 @@ private const val OVERHEAD = 2.7
  * sequence that explains most detections with the fewest hits wins.
  */
 internal fun ReplayCamera.flights(raw: RawInference, selections: List<PlayerSelection>): List<Flight> {
-    val flights = mutableListOf<Flight>()
+    val runs = mutableListOf<Pair<List<Observation>, List<Flight>>>()
     val run = mutableListOf<Pair<Int, Observation>>()
     fun flush() {
-        if (run.isNotEmpty()) flights.addAll(chain(raw.withHiddenFrames(withoutOutliers(run), selections)))
+        if (run.isNotEmpty()) {
+            val obs = raw.withHiddenFrames(withoutOutliers(run), selections)
+            runs.add(obs to chain(obs))
+        }
         run.clear()
     }
     for ((i, frame) in raw.frames.withIndex()) {
@@ -55,7 +62,7 @@ internal fun ReplayCamera.flights(raw: RawInference, selections: List<PlayerSele
         run.add(i to obs)
     }
     flush()
-    return flights
+    return withLastShots(runs)
 }
 
 /** Distance from the top of the picture itself, wherever the camera pointed at the time. */
@@ -159,13 +166,18 @@ private class Fits(val camera: ReplayCamera, val obs: List<Observation>) {
 private class Span(val from: Int, val to: Int, val fit: FlightFit, val gain: Double, val unclear: Boolean)
 
 /** One point for a detection on the path, down to minus two for one that is far off. */
-private fun FlightFit.gain(scale: Double) = errors.sumOf { 1-min(3.0,(it/(9*scale)).pow(2)) } - HIT_COST - .002*loss
+internal fun FlightFit.gain(scale: Double) = errors.sumOf { 1-min(3.0,(it/(9*scale)).pow(2)) } - HIT_COST - .002*loss
 
 /** Nothing was in flight just before: the shuttle was held, or not in view. */
-private fun ReplayCamera.wasStill(obs: List<Observation>, at: Int): Boolean {
-    val before = obs.subList(0,at).takeLastWhile { obs[at].time-it.time <= .3 }.filter { it.weight > 0 }
-    return before.all { it.pixel.distance(obs[at].pixel) < 40*scale }
-}
+private fun ReplayCamera.wasStill(obs: List<Observation>, at: Int): Boolean =
+    isStill(obs.subList(0,at).takeLastWhile { obs[at].time-it.time <= STILL }, obs[at])
+
+/** Nothing was hit here: the shuttle lies there, or somebody has it. */
+internal fun ReplayCamera.staysStill(obs: List<Observation>, at: Int): Boolean =
+    isStill(obs.subList(at,obs.size).takeWhile { it.time-obs[at].time <= STILL }, obs[at])
+
+private fun ReplayCamera.isStill(around: List<Observation>, here: Observation): Boolean =
+    around.all { it.weight == 0.0 || it.pixel.distance(here.pixel) < 40*scale }
 
 /** A proposed hit can be a frame early or late, where the shuttle still followed the other flight. */
 private fun ReplayCamera.trimmed(fits: Fits, span: Span): Span {
@@ -261,7 +273,7 @@ internal fun ReplayCamera.chain(obs: List<Observation>): List<Flight> {
             if (hole < UNSEEN_FLIGHT && end.z*start.z <= 0) continue
             if (hole < MIN_FLIGHT) {
                 val miss = end.distance(start)
-                if (miss > 2.2) continue
+                if (miss > SAME_CONTACT) continue
                 total += 4-2*miss
                 if (hole < JOIN) total -= reachCost(before.fit,span.fit)
             }

@@ -211,6 +211,8 @@ struct ReplayStatus: View {
                     Text("Recovered flight · Estimated from video")
                 } else if let clearance = frame.clearance {
                     Text(String(format: "Estimated net clearance %.1f m · Single camera", clearance.doubleValue))
+                } else if frame.shot > 0 {
+                    Text("Estimated flight · Single camera")
                 } else {
                     Text("Shuttle hidden where tracking is uncertain.")
                 }

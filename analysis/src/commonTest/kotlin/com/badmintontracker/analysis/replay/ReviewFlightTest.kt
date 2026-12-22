@@ -67,7 +67,7 @@ class ReviewFlightTest {
         val flight = result[1]
         assertEquals(a,flight.path.first())
         assertEquals(b,flight.path.last())
-        assertTrue(flight.clearance > 0.0)
+        assertTrue(assertNotNull(flight.clearance) > 0.0)
         assertFalse(flight.path.any { it.time == time(22) })
         assertEquals(result,recover(between,rally,result))
     }
@@ -222,7 +222,7 @@ class ReviewFlightTest {
         assertEquals(fast.path.last(),reply.path.first())
         assertEquals(time(66),reply.path.last().time)
         assertTrue(reply.path.last().point.z > 0)
-        assertTrue(result.all { it.recovered && it.clearance > 0 })
+        assertTrue(result.all { it.recovered && assertNotNull(it.clearance) > 0 })
         assertTrue(result.flatMap { it.path }.all { p -> sequence.frames.any { it.timestamp == p.time } })
     }
 

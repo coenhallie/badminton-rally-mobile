@@ -54,6 +54,7 @@ class ReceiverMovementTest {
         contact: Boolean = false,
         laterWindow: Boolean = false,
         recovered: Boolean = false,
+        end: FlightEnd = FlightEnd.PLAYER,
         x: (Double) -> Double = { .2 },
     ): CourtReplay {
         // One-based frame IDs, variable frame rate and a nonzero presentation clock.
@@ -71,7 +72,7 @@ class ReceiverMovementTest {
         val hits = if (contact) listOf(RacketContact(6.0,path.last().point,ContactArm.RIGHT,ContactReach.RIGHT)) else emptyList()
         val gaps = if (laterWindow) listOf(VideoContactWindow(times[32],times[33],times[34],false)) else emptyList()
         val rally = ReplayRally(5.0, 6.0 + tail, 5.0, evidence,hits,gaps)
-        val data = ReplayData(1, times, listOf(Flight(path, 1.0, .25, recovered)), listOf(rally))
+        val data = ReplayData(1, times, listOf(Flight(path, 1.0, .25, recovered, end)), listOf(rally))
         return assertNotNull(CourtReplay.fromTracks(if (far) null else track, if (far) track else null,
             30.0, Json.encodeToString(data)))
     }
@@ -86,6 +87,15 @@ class ReceiverMovementTest {
         assertFalse(review.frameAt(6.2).recovered)
         assertNull(review.originZone(1))
         assertEquals(base.rallyEnding(0)?.key, review.rallyEnding(0)?.key)
+    }
+
+    @Test fun nobodyReceivesAShuttleThatLandsOrFallsFromTheNet() {
+        for (end in listOf(FlightEnd.FLOOR, FlightEnd.NET)) {
+            val r = replay(end = end)
+            assertNull(r.rallyEnding(0)?.receiver, "$end")
+            assertEquals(1, r.frameAt(5.5).shot)
+            assertNotNull(r.originZone(1), "the player who hit it is known")
+        }
     }
 
     @Test fun measuresTheReceiverBeforeArrivalAndIgnoresRecoveryAfterIt() {

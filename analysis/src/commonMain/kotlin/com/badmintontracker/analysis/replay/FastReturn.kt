@@ -60,7 +60,7 @@ internal fun ReplayCamera.recoverFastPair(
 
     val joint = turn.copy(contact = hit)
     val reply = checkedFit(listOf(joint) + samples.drop(i+1), !fromNear) ?: return emptyList()
-    if (reply.pixelError > 4 * scale || reply.clearance < .03 ||
+    if (reply.pixelError > 4 * scale || (reply.clearance ?: 0.0) < .03 ||
         !withinReach(samples.last(), reply.path.last().point)) return emptyList()
 
     // The racket may have struck anywhere from the final visible sample
