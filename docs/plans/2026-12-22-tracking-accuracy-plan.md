@@ -262,7 +262,7 @@ Built on 22 December 2026, on local branches: `feat/tracking-accuracy` here and
 - **Task 3.** The numbers under "Result to reach" were wrong evidence: only three of the prototype's
   ten endings were right in the video. The benchmark compares picture positions, so a wrong
   explanation in 3D can still score. The version that was built shows an ending only when the shuttle
-  turns at the hit. That leaves one on `new_both` and eight over all twenty runs.
+  turns at the hit. That leaves one on `new_both` and seven over all twenty runs.
 - **Task 4.** Both notes are on both platforms. One corpus court (0a654e34) gets the marking note on
   its saved marks.
 - **Task 5.** Clips cover 28 of the 29 rallies on `devA`, from 26, and 27 on `devC`, from 21.
