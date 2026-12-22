@@ -331,11 +331,11 @@ class ObservedExchangeTest {
 
     @Test fun anUnassignedFlightAndAnObservedReturnCanShareOneReviewInEitherOrder() {
         fun reviews(fitFirst: Boolean, raw: RawInference = input(115), both: List<PlayerSelection> = players(),
-                    other: Int = 115): List<ReplayRally> {
+                    other: Int = 115, end: FlightEnd = FlightEnd.PLAYER): List<ReplayRally> {
             val (fit, measured) = if (fitFirst) clip(50,100) to clip(other,other+44)
                 else clip(other,other+44) to clip(50,100)
             val flight = Flight(listOf(TimedPoint(fit.startTimestamp, ReplayPoint(.2,1.2,3.0)),
-                TimedPoint(fit.endTimestamp, ReplayPoint(.1,1.0,-3.0))), 1.0, .2)
+                TimedPoint(fit.endTimestamp, ReplayPoint(.1,1.0,-3.0))), 1.0, .2, end = end)
             return reviewRallies(times, listOf(flight), padRallyWindows(listOf(measured),times.last()),
                 both, 1, raw, view)
         }
@@ -351,6 +351,8 @@ class ObservedExchangeTest {
             assertEquals(2, reviews(first, input(115, missing = absent)).size)
             assertEquals(2, reviews(first, both = players(moving = false)).size)
             assertEquals(2, reviews(first, input(149), other = 149).size)
+            // What follows a last shot is another rally. What came before it is the same one.
+            assertEquals(if (first) 2 else 1, reviews(first, end = FlightEnd.FLOOR).size)
         }
     }
 

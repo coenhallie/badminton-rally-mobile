@@ -25,7 +25,11 @@ internal data class ReplayRally(
 )
 
 private data class ReviewCore(val start: Double, val endInclusive: Double, val first: Int, val last: Int)
-private data class Exchange(val rally: ReplayRally, val core: Int, val fitted: Boolean = true)
+private data class Exchange(
+    val rally: ReplayRally, val core: Int, val fitted: Boolean = true,
+    /** Its last shot is down. The next exchange is another rally, however soon it starts. */
+    val over: Boolean = false,
+)
 internal data class Burst(val action: RallyAction, val support: Int, val returnSeen: Boolean, val flat: Boolean)
 
 /**
@@ -198,8 +202,6 @@ internal fun reviewRallies(
 
     val groups = mutableListOf<Exchange>()
     val covered = BooleanArray(cores.size)
-    // Once the last shot is down, whatever follows is another rally, however soon it starts.
-    var over = false
     for (flight in flights) {
         val start = flight.path.first().time
         val end = flight.path.last().time
@@ -223,15 +225,15 @@ internal fun reviewRallies(
             (owner >= 0 || cores.none { it.start < start && it.endInclusive > previous.rally.end }) &&
             raw.continuesExchange(previous.rally.end, start, players, requireDense = true,
                 sameClipView = if (owner >= 0) view else null)
-        if (previous != null && !over && (start - previous.rally.end <= RALLY_GAP_SECONDS || uninterrupted) &&
+        val over = flight.end != FlightEnd.PLAYER
+        if (previous != null && !previous.over && (start - previous.rally.end <= RALLY_GAP_SECONDS || uninterrupted) &&
             (owner < 0 || previous.core < 0 || owner == previous.core)) {
             val first = previous.rally.start
             groups[groups.lastIndex] = Exchange(ReplayRally(first, end, max(first, start - 1.0)),
-                if (owner >= 0) owner else previous.core)
+                if (owner >= 0) owner else previous.core, over = over)
         } else {
-            groups.add(Exchange(ReplayRally(start, end, start), owner))
+            groups.add(Exchange(ReplayRally(start, end, start), owner, over = over))
         }
-        over = flight.end != FlightEnd.PLAYER
     }
     for ((i, core) in cores.withIndex()) {
         if (covered[i] || groups.any { it.rally.start < core.endInclusive && it.rally.end > core.start }) continue
@@ -310,7 +312,7 @@ internal fun reviewRallies(
             ((previousCore == null && earlier.action == null && !piece.fitted) ||
                 (core == null && !previous.fitted && earlier.action != null)) &&
             raw.flightAndReturn(earlier, current, view, players)
-        if (earlier != null && (continuous || complementary)) {
+        if (earlier != null && previous?.over == false && (continuous || complementary)) {
             rallies[rallies.lastIndex] = ReplayRally(earlier.start, current.end, max(earlier.start, current.end - 1.75),
                 RallyAction(earlier.start, current.end))
         } else {

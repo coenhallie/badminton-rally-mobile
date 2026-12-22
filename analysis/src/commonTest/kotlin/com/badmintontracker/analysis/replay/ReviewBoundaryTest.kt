@@ -45,10 +45,12 @@ class ReviewBoundaryTest {
             TimedPoint(times[b], ReplayPoint(.3, .9, -2.0))), 2.0, .16)
         fun clip(a: Int, b: Int) = ClipWindow(Rally(1, a, b, times[a], times[b], times[b]-times[a]), times[a], times[b])
         val fits = listOf(fit(10, 40), fit(161, 191))
-        fun reviews(clips: List<ClipWindow>, tracks: List<PlayerSelection>) =
-            reviewRallies(times, fits, clips, tracks, 1, raw)
+        fun reviews(clips: List<ClipWindow>, tracks: List<PlayerSelection>, flights: List<Flight> = fits) =
+            reviewRallies(times, flights, clips, tracks, 1, raw)
         assertEquals(1, reviews(listOf(clip(0, 201)), sides).size)
         assertEquals(2, reviews(listOf(clip(0, 201)), sides.take(1)).size)
         assertEquals(2, reviews(listOf(clip(0, 100), clip(101, 201)), sides).size)
+        val down = fits.first().copy(end = FlightEnd.FLOOR)
+        assertEquals(2, reviews(listOf(clip(0, 201)), sides, listOf(down, fits.last())).size)
     }
 }

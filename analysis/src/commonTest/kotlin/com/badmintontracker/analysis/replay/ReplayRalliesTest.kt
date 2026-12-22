@@ -292,7 +292,7 @@ class ReplayRalliesTest {
         separate: Boolean = false, includeFar: Boolean = true, overlapping: Boolean = false,
         adjacent: Boolean = false, missingFar: IntRange = IntRange.EMPTY, pauseInShuttle: Boolean = false,
         omitFirstFit: Boolean = false, badFeet: IntRange = IntRange.EMPTY, noClip: Boolean = false,
-        farStride: Int = 1,
+        farStride: Int = 1, firstEnd: FlightEnd = FlightEnd.PLAYER,
     ): List<ReplayRally> {
         val frames = times.mapIndexed { i, t ->
             val x = 800f + 13f * (i % 40)
@@ -321,7 +321,7 @@ class ReplayRalliesTest {
             else -> listOf(window(1.0,10.3))
         }
         val players = if (includeFar) listOf(player(true),player(false)) else listOf(player(true))
-        val fits = listOf(flight(1.0,2.8),flight(8.0,10.0))
+        val fits = listOf(flight(1.0,2.8).copy(end = firstEnd),flight(8.0,10.0))
         return reviewRallies(times, if (omitFirstFit) fits.drop(1) else fits, windows, players, 1, raw)
     }
 
@@ -332,6 +332,14 @@ class ReplayRalliesTest {
             assertEquals(10.3, joined.end)
             assertEquals(8.55, joined.review, .001)
             assertEquals(joined.end, joined.action?.end)
+        }
+    }
+
+    @Test fun playThatGoesOnAfterALastShotIsAnotherRally() {
+        for (end in listOf(FlightEnd.FLOOR,FlightEnd.NET)) {
+            assertEquals(2, interrupted(firstEnd = end).size, "$end, one clip")
+            assertEquals(2, interrupted(firstEnd = end, overlapping = true).size, "$end, two clips")
+            assertEquals(2, interrupted(firstEnd = end, noClip = true, missingFar = 42..49).size, "$end, no clip")
         }
     }
 
