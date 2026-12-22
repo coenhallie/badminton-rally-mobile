@@ -25,11 +25,11 @@ internal class DistinctPictures(
 
     fun onContentClock(windows: List<ClipWindow>): List<ClipWindow> {
         fun t(time: Double) = interpolate(time, shown, content)
-        val first = raw.frames.first().frame
         // The picture on screen at a source frame, whether or not it is the first showing.
+        // A window counts both from zero, whatever number the first frame has.
         fun picture(frame: Int): Int {
-            val i = shownAt.asList().binarySearch((frame-first).coerceIn(sourceTimes.indices))
-            return first + if (i >= 0) i else -i-2
+            val i = shownAt.asList().binarySearch(frame.coerceIn(sourceTimes.indices))
+            return if (i >= 0) i else -i-2
         }
         return windows.map { w ->
             w.copy(
