@@ -131,6 +131,27 @@ class FootHeightTest {
         assertStandsOn(near, found[CourtSide.NEAR])
     }
 
+    /**
+     * The Skeleton panel measures a pose and the Base panel reads the track.
+     * Both say how far behind the service line the same feet are.
+     */
+    @Test
+    fun the_metrics_read_the_same_feet_where_the_track_has_them() {
+        val fit = NearPlayerSelector(LOW.marks, 1920.0, 1080.0).ankleFit
+        val moved = CameraMotion.of(-1.0, listOf(CameraSample(0.0, betweenViews(LOW, MOVED))))
+        val atNet = listOf(CourtSide.NEAR to Point(3.0, 6.95), CourtSide.FAR to Point(3.0, 6.45))
+        val inCourt = listOf(CourtSide.NEAR to Point(4.6, 10.4), CourtSide.FAR to Point(1.0, .4))
+        for ((side, court) in atNet + inCourt) for ((camera, motion) in listOf(LOW to null, MOVED to moved)) {
+            val player = selectPlayers(recording(motion, standing(camera, court)), LOW.marks).single { it.side == side }
+            val found = assertNotNull(player.track.samples.singleOrNull(), "nobody found on $court").courtPosition
+            val pose = player.poses.single()
+            val metrics = poseMetrics(pose.keypoints, pose.confidence, poseCourtFit(fit, pose), side = side)
+            assertEquals(behindServiceLine(found, side), assertNotNull(metrics.behindServiceLineM, "no depth on $court"), .01)
+            assertEquals(found.x - Court.WIDTH_DOUBLES / 2, assertNotNull(metrics.fromCentreLineM), .01)
+            assertEquals(.24, assertNotNull(metrics.stanceM), .005)
+        }
+    }
+
     @Test
     fun marks_that_give_no_camera_leave_the_ankles_projected_on_the_floor() {
         // From straight above, the court has no perspective to find a camera by.

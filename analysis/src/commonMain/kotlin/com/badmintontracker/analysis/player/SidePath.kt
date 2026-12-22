@@ -154,8 +154,8 @@ fun chooseSidePath(frames: List<List<SideCandidate>>, fps: Double): IntArray {
  *
  * The per-side path cannot see this on its own: when the far player is
  * hidden behind the near player at the net, a foot she lifts, or her ankles
- * where the marks give no camera, show beyond the net line and make her the
- * only person on the far side, and a few frames of her are a cheaper path
+ * where the marks give no camera, read beyond the net and make her the only
+ * person on the far side, and a few frames of her are a cheaper path
  * piece than none (IMG_5892 frames 1376-1380, audited). What gives her away
  * is where the piece starts or ends: exactly where the other side's track
  * just left her, or where it picks her up again.
@@ -166,7 +166,7 @@ fun chooseSidePath(frames: List<List<SideCandidate>>, fps: Double): IntArray {
  * and it starts within reach of [other]'s last sample before it or ends
  * within reach of [other]'s first sample after it. The length bound is what
  * keeps a genuine player re-found at the net beside the other one: a piece
- * of their own lasts longer than a walk across the net line.
+ * of their own lasts longer than a walk across the net.
  */
 fun crossedFrom(own: List<PlayerSample>, other: List<PlayerSample>, fps: Double): Set<Int> {
     if (own.isEmpty() || other.isEmpty() || !fps.isFinite() || fps <= 0.0) return emptySet()

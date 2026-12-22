@@ -434,14 +434,18 @@ final class LocalInferenceEngineTests: XCTestCase {
         XCTAssertFalse(cameraLine?.hasSuffix(", no camera") ?? true, "the camera was not followed: \(cameraLine ?? "")")
 
         let track = result.playerTrack
-        // The reference holds ankles projected on the floor; a track holds where the feet are.
+        // The reference holds ankles read as if they were on the floor; a track
+        // holds where the feet are. Back to pixels, and through the ankle fit.
+        let court = marks.toAnalysis()
         let selector = NearPlayerSelector(
-            keypoints: marks.toAnalysis(),
+            keypoints: court,
             frameWidth: Double(result.videoWidth), frameHeight: Double(result.videoHeight),
             minKeypointConfidence: NearPlayerSelector.companion.MIN_KEYPOINT_CONFIDENCE
         )
+        let floor = try XCTUnwrap(HomographyKt.invert3x3(m: try XCTUnwrap(court.homography())))
+        let toFeet = HomographyKt.multiply3x3(a: try XCTUnwrap(selector.ankleFit), b: floor)
         let reference = try floorHits.mapValues { hit in
-            try XCTUnwrap(selector.standingFor(floorHit: Point(x: hit.x, y: hit.y)))
+            try XCTUnwrap(HomographyKt.apply(toFeet, x: hit.x, y: hit.y))
         }
         var errors: [Double] = []
         var withoutReference = 0

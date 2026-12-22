@@ -50,8 +50,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import com.badmintontracker.analysis.geometry.Matrix3x3
-import com.badmintontracker.analysis.geometry.homography
-import com.badmintontracker.analysis.geometry.maxResidualM
 import com.badmintontracker.analysis.player.CourtSide
 import com.badmintontracker.analysis.player.MetricKind
 import com.badmintontracker.analysis.player.NearPlayerSelector
@@ -103,9 +101,11 @@ private sealed interface SkeletonLoad {
         val stored: SkeletonStore.Stored?,
         val source: String?,
         /**
-         * The resolved court fit from the file's marks; non-null only when
-         * [courtFit] is OK. It fits the marking frame: a pose is measured
-         * through [poseCourtFit], which carries it through that pose's camera.
+         * The court fit for ankles from the file's marks
+         * ([NearPlayerSelector.ankleFit]), the one the tracks were made with;
+         * non-null only when [courtFit] is OK. It fits the marking frame: a
+         * pose is measured through [poseCourtFit], which carries it through
+         * that pose's camera.
          */
         val homography: Matrix3x3?,
         val courtFit: CourtFit,
@@ -166,11 +166,8 @@ fun SkeletonPanel(
             val source = videoUri?.let { runner.analysedSource(entryId, it) }
             val stored = runner.storedSkeleton(entryId, replaySource)
             val marks = stored?.marks
-            val homography = marks?.let { m ->
-                m.homography()?.takeIf { h ->
-                    val residual = m.maxResidualM(h)
-                    residual != null && residual <= NearPlayerSelector.MAX_COURT_RESIDUAL_M
-                }
+            val homography = marks?.let {
+                NearPlayerSelector(it, stored.videoWidth.toDouble(), stored.videoHeight.toDouble()).ankleFit
             }
             val courtFit = when {
                 marks == null -> CourtFit.NONE

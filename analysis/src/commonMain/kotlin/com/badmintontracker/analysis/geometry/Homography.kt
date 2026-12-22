@@ -264,8 +264,7 @@ fun CourtKeypoints.courtPositions(): List<Point> {
 /**
  * The net's y at this x, interpolated between the two marked net points.
  *
- * The same rule the near-player selector uses to decide sides, and for the
- * same reason: on an angled camera a pixel midline puts play near the net on
+ * Not a pixel midline: on an angled camera that puts marks near the net on
  * the wrong side.
  */
 internal fun CourtKeypoints.netYAt(x: Double): Double {

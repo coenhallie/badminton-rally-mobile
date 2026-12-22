@@ -6,6 +6,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.badmintontracker.analysis.camera.CameraMotionTracker
 import com.badmintontracker.analysis.geometry.Point
+import com.badmintontracker.analysis.geometry.apply
+import com.badmintontracker.analysis.geometry.homography
+import com.badmintontracker.analysis.geometry.invert3x3
+import com.badmintontracker.analysis.geometry.multiply3x3
 import com.badmintontracker.analysis.player.NearPlayerSelector
 import com.badmintontracker.analysis.raw.RawInference
 import com.badmintontracker.analysis.raw.RawInferenceCodec
@@ -149,11 +153,14 @@ class CameraFollowedRunTest {
         val passMs = SystemClock.elapsedRealtime() - started
         val inference = raw!!
         val track = outcome.playerTrack
-        // The reference holds ankles projected on the floor; a track holds where the feet are.
+        // The reference holds ankles read as if they were on the floor; a track
+        // holds where the feet are. Back to pixels, and through the ankle fit.
+        val marks = keypoints.toAnalysis()
         val selector = NearPlayerSelector(
-            keypoints.toAnalysis(), inference.header.videoWidth.toDouble(), inference.header.videoHeight.toDouble(),
+            marks, inference.header.videoWidth.toDouble(), inference.header.videoHeight.toDouble(),
         )
-        val reference = floorHits.mapValues { (_, hit) -> checkNotNull(selector.standingFor(hit)) }
+        val toFeet = multiply3x3(selector.ankleFit!!, invert3x3(marks.homography()!!)!!)
+        val reference = floorHits.mapValues { (_, hit) -> checkNotNull(toFeet.apply(hit.x, hit.y)) }
 
         val trackerMs = timeTheTracker(video!!, frames)
 

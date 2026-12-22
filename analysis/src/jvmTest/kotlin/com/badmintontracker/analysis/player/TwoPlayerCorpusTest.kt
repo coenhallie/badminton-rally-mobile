@@ -75,8 +75,9 @@ class TwoPlayerCorpusTest {
             if (gated) check(raw.frames.size == frames) { "$id: incomplete recording (${raw.frames.size} of $frames)" }
             val play = playOffsets(dir, frames)
             val marks = readCorpusMarks(dir)
-            val selector = NearPlayerSelector(marks, raw.header.videoWidth.toDouble(), raw.header.videoHeight.toDouble())
-            val reference = floorHits.sides.mapValues { (_, side) -> side.standing(selector) }
+            val reference = floorHits.sides.mapValues { (_, side) ->
+                side.copy(positions = side.positions.standing(marks, raw.header.videoWidth, raw.header.videoHeight))
+            }
             val selections = selectPlayers(raw, marks)
             println("${id.take(8)} frames=$frames play=${play?.size ?: "unavailable"}")
             val lost = cameraLostFrames(raw)
@@ -163,10 +164,6 @@ class TwoPlayerCorpusTest {
         return RecordingReference(ref.getValue("frames").jsonPrimitive.int,
             CourtSide.entries.associateWith { side -> sideReference(sides.getValue(side.name).jsonObject) })
     }
-
-    /** The reference holds ankles projected on the floor; a track holds where the feet are. */
-    private fun SideReference.standing(selector: NearPlayerSelector): SideReference =
-        copy(positions = positions.mapValues { (_, hit) -> checkNotNull(selector.standingFor(hit)) })
 
     private fun sideReference(side: JsonObject): SideReference = SideReference(
         empty = side["empty"]?.jsonPrimitive?.boolean ?: false,
