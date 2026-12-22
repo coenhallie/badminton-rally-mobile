@@ -5,8 +5,7 @@ import kotlin.math.abs
 /**
  * How far back and forth together the far ankles read when they are off the
  * floor, metres. The smallest such dip in the recordings, from a phone 2.3 m
- * up, is 1.64 m between shoes; it was 1.71 m between ankles read as on the
- * floor.
+ * up, is 1.64 m.
  */
 private const val RAISED_DIP_M = 1.6
 
