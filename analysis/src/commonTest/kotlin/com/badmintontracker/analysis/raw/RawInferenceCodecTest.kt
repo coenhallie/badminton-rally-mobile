@@ -90,10 +90,10 @@ class RawInferenceCodecTest {
     @Test
     fun an_unknown_version_is_rejected_by_name() {
         // A future writer must fail loudly here rather than be misread as a
-        // version this build understands. Version 2 is now readable, so this
-        // pokes 3 instead.
+        // version this build understands. Version 3 is now readable, so this
+        // pokes 4 instead.
         val bytes = RawInferenceCodec.encode(sample)
-        bytes[RawInferenceCodec.VERSION_OFFSET] = 3
+        bytes[RawInferenceCodec.VERSION_OFFSET] = 4
         val e = assertFailsWith<IllegalArgumentException> { RawInferenceCodec.decode(bytes) }
         (e.message?.contains("version") == true) shouldBe true
     }
@@ -112,17 +112,43 @@ class RawInferenceCodecTest {
         RawInferenceCodec.decode(RawInferenceCodec.encode(raw)).camera shouldBe null
     }
 
-    @Test fun encode_writes_version_2() {
+    @Test fun encode_writes_version_3() {
         val bytes = RawInferenceCodec.encode(sample)
-        (bytes[RawInferenceCodec.VERSION_OFFSET].toInt() and 0xFF) shouldBe 2
+        (bytes[RawInferenceCodec.VERSION_OFFSET].toInt() and 0xFF) shouldBe 3
     }
 
     @Test fun a_version_1_stream_still_reads_with_no_camera() {
         // Encode, then rewrite it as the version 1 a deployed worker produced:
-        // version byte 1 and no camera section (the trailing hasCamera byte removed).
-        val v2 = RawInferenceCodec.encode(sample)
-        val v1 = v2.copyOf(v2.size - 1).also { it[RawInferenceCodec.VERSION_OFFSET] = 1 }
+        // version byte 1 and neither trailing section (hasCamera and hasClock removed).
+        val v3 = RawInferenceCodec.encode(sample)
+        val v1 = v3.copyOf(v3.size - 2).also { it[RawInferenceCodec.VERSION_OFFSET] = 1 }
         RawInferenceCodec.decode(v1).camera shouldBe null
+    }
+
+    @Test fun content_times_round_trip() {
+        val raw = sample.copy(contentTimes = DoubleArray(sample.frames.size) { it / 25.0 }.asList())
+        RawInferenceCodec.decode(RawInferenceCodec.encode(raw)) shouldBe raw
+        RawInferenceCodec.decode(RawInferenceCodec.encode(sample)).contentTimes shouldBe null
+    }
+
+    @Test fun content_times_that_do_not_match_the_frames_are_rejected() {
+        val n = sample.frames.size
+        for (times in listOf(List(n + 1) { it / 25.0 }, List(n) { -it / 25.0 }, List(n) { Double.NaN })) {
+            shouldThrow<IllegalArgumentException> {
+                RawInferenceCodec.decode(RawInferenceCodec.encode(sample.copy(contentTimes = times)))
+            }
+        }
+    }
+
+    /** Written by `verify_raw_inference_codec.py --fixture`: the version 2 stream plus one repeated frame. */
+    @Test fun the_python_v3_writer_and_this_reader_agree() {
+        val decoded = RawInferenceCodec.decode(readResourceBytesOrNull("/raw/cloud-poses-v3.rawi") ?: return)
+        decoded.header.version shouldBe 3
+        decoded.contentTimes shouldBe listOf(1.0 / 3.0, 1.0 / 3.0)
+        val v2 = RawInferenceCodec.decode(readResourceBytesOrNull("/raw/cloud-poses-v2.rawi") ?: return)
+        decoded.frames shouldBe v2.frames
+        decoded.camera shouldBe v2.camera
+        v2.contentTimes shouldBe null
     }
 
     @Test fun bytes_after_the_camera_section_are_rejected() {

@@ -72,4 +72,11 @@ data class RawInference(
      * follow. Selection then uses the fixed marks, as before.
      */
     val camera: CameraMotion? = null,
+    /**
+     * When each frame's picture was taken, one per frame, for a recording that
+     * was padded to a higher frame rate. A frame showing its predecessor's
+     * picture again has exactly its predecessor's value. Null when no frame
+     * repeats, or when the pass did not look; timestamps are then the clock.
+     */
+    val contentTimes: List<Double>? = null,
 )

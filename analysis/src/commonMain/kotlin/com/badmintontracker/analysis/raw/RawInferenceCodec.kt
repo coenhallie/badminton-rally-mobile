@@ -32,14 +32,18 @@ import com.badmintontracker.analysis.camera.CameraSample
  *     per sample: timestamp float64, then h00 h01 h02 h10 h11 h12 h20 h21 as
  *       eight float64 (h22 is always 1.0 and is not written)
  *
- * `decode` reads both version 1 and version 2 and rejects any trailing bytes;
- * `encode` always writes version 2.
+ * Version 3 appends the content clock ([RawInference.contentTimes]):
+ *   hasClock          int8
+ *   [if hasClock]:    frameCount x float64
+ *
+ * `decode` reads every version and rejects any trailing bytes; `encode` always
+ * writes version 3.
  */
 object RawInferenceCodec {
 
     private val MAGIC = byteArrayOf('R'.code.toByte(), 'A'.code.toByte(), 'W'.code.toByte(), 'I'.code.toByte())
-    const val VERSION: Int = 2
-    val READABLE_VERSIONS: Set<Int> = setOf(1, VERSION)
+    const val VERSION: Int = 3
+    val READABLE_VERSIONS: Set<Int> = setOf(1, 2, VERSION)
 
     const val VERSION_OFFSET: Int = 4
     const val TOTAL_FRAMES_OFFSET: Int = 16
@@ -55,7 +59,7 @@ object RawInferenceCodec {
                 totalBytes += PERSON_MIN_BYTES.toLong() + p.keypoints.size.toLong() * KEYPOINT_BYTES.toLong()
             }
         }
-        totalBytes += 1L
+        totalBytes += 2L
         val camera = inference.camera
         if (camera != null) {
             for (s in camera.samples) {
@@ -65,6 +69,10 @@ object RawInferenceCodec {
                 }
             }
             totalBytes += 8L + 4L + camera.samples.size.toLong() * CAMERA_SAMPLE_BYTES.toLong()
+        }
+        inference.contentTimes?.let {
+            require(it.size == inference.frames.size) { "${it.size} content times for ${inference.frames.size} frames" }
+            totalBytes += it.size.toLong() * 8L
         }
         require(totalBytes <= Int.MAX_VALUE.toLong()) {
             "RawInference stream exceeds maximum array size ($totalBytes bytes)"
@@ -110,6 +118,9 @@ object RawInferenceCodec {
                 out.double(m[2][0]); out.double(m[2][1])
             }
         }
+        val clock = inference.contentTimes
+        out.byte(if (clock == null) 0 else 1)
+        clock?.forEach(out::double)
         return out.toByteArray()
     }
 
@@ -175,7 +186,7 @@ object RawInferenceCodec {
             frames.add(RawFrame(frame, timestamp, shuttle, boxes, persons))
         }
         var camera: CameraMotion? = null
-        if (version == 2) {
+        if (version >= 2) {
             val hasCamera = r.byte().toInt() != 0
             if (hasCamera) {
                 val referenceTimestamp = r.double()
@@ -204,8 +215,15 @@ object RawInferenceCodec {
                 camera = CameraMotion(referenceTimestamp, samples)
             }
         }
+        val contentTimes = if (version >= 3 && r.byte().toInt() != 0) {
+            List(frames.size) { r.double() }.also { clock ->
+                require(clock.all { it.isFinite() } && (1 until clock.size).all { clock[it] >= clock[it-1] }) {
+                    "content times must be finite and never decrease"
+                }
+            }
+        } else null
         require(r.remaining() == 0) { "trailing bytes after RawInference stream" }
-        return RawInference(header, frames, camera)
+        return RawInference(header, frames, camera, contentTimes)
     }
 
 

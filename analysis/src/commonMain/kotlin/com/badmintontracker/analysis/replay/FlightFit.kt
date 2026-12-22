@@ -19,6 +19,9 @@ internal data class Observation(
 private const val DRAG = .19
 private const val GRAVITY = 9.81
 private const val N = 7
+private const val MIN_OBSERVATIONS = 8
+internal const val MIN_FLIGHT = .22
+internal const val MAX_FLIGHT = 3.2
 private const val MIN_SIDE_DEPTH = .4
 
 /** Midpoint integration with quadratic air resistance. Source PTS can be irregular. */
@@ -109,40 +112,74 @@ private fun refine(seed: DoubleArray, residuals: (DoubleArray) -> DoubleArray): 
     return p to loss
 }
 
-/** A contact away from the net can be constrained even when the hitter is
- * hidden. Never use the opponent as the sole reach constraint. Keep both
- * direction seeds when the hitter is visible. */
-private fun Observation.withoutOpponentFallback(): Observation {
-    val hit = contact ?: return this
-    if (abs(hit.z) < MIN_SIDE_DEPTH) return this
-    if (players.none { it.z * hit.z > 0 }) return copy(players = emptyList(), wrists = emptyList())
-    if (wrists.isNotEmpty() && wrists.none { it.foot.z * hit.z > 0 }) return copy(wrists = emptyList())
-    return this
+/** One physical explanation of some observations, with its pixel error at each weighted one. */
+internal class FlightFit(val flight: Flight, val loss: Double, val side: Int, val errors: List<Double>)
+
+/** Never reports a flight that a launch from the other side of the net explains as well. */
+internal fun ReplayCamera.fit(samples: List<Observation>): Flight? {
+    val fits = fits(samples)
+    val best = fits.minByOrNull { it.loss } ?: return null
+    if (fits.any { it !== best && it.isAsLikelyAs(best) }) return null
+    return best.flight
 }
 
-internal fun ReplayCamera.fit(samples: List<Observation>): Flight? {
-    if (samples.size < 8) return null
-    val first = samples.first().withoutOpponentFallback()
-    val last = samples.last().withoutOpponentFallback()
+internal fun FlightFit.isAsLikelyAs(other: FlightFit): Boolean = max(loss, other.loss) < 1.2 * min(loss, other.loss)
+
+/** The best flight launched from each side of the net, where one fits at all. */
+internal fun ReplayCamera.fits(samples: List<Observation>): List<FlightFit> {
+    if (samples.count { it.weight > 0 } < MIN_OBSERVATIONS) return emptyList()
+    val first = samples.first()
+    val last = samples.last()
     val dt = last.time-first.time
-    if (dt !in .22..3.2 || hypot(last.pixel.x-first.pixel.x,last.pixel.y-first.pixel.y) < 24*scale) return null
-    // Count the same endpoint evidence that the solver can actually use.
-    val supported = samples.indices.count { i ->
-        val sample = when (i) {
-            0 -> first
-            samples.lastIndex -> last
-            else -> samples[i]
+    if (dt !in MIN_FLIGHT..MAX_FLIGHT || hypot(last.pixel.x-first.pixel.x,last.pixel.y-first.pixel.y) < 24*scale) return emptyList()
+    return listOf(1,-1).mapNotNull { fitFrom(it, samples) }
+}
+
+/**
+ * A server lets go of the shuttle and hits it. Along the court that fall looks
+ * like a fast drive to the other side. It is a drop when free fall from rest
+ * beside a player explains it.
+ */
+internal fun ReplayCamera.isDropped(samples: List<Observation>): Boolean {
+    if (samples.last().time-samples.first().time > .6) return false
+    val seen = samples.filter { it.weight > 0 }
+    return seen[seen.size/2].players.any { player ->
+        val points = seen.map { atDepth(it.pixel,player.z) ?: return@any false }
+        val t = seen.map { it.time-seen.first().time }
+        fun line(values: List<Double>): Pair<Double, Double> {
+            val mt = t.average()
+            val mv = values.average()
+            val slope = t.indices.sumOf { (t[it]-mt)*(values[it]-mv) } / t.sumOf { (it-mt)*(it-mt) }
+            return mv-slope*mt to slope
         }
-        sample.weight > 0 && sample.players.isNotEmpty()
+        val (x, vx) = line(points.map { it.x })
+        val (y, vy) = line(points.indices.map { points[it].y+GRAVITY/2*t[it]*t[it] })
+        if (abs(vx) > 1.5 || abs(vy) > 2 || abs(x-player.x) > 1.5 || y !in .3..2.5) return@any false
+        val errors = t.indices.map { i ->
+            val p = project(ReplayPoint(x+vx*t[i],y+vy*t[i]-GRAVITY/2*t[i]*t[i],player.z)) ?: return@any false
+            hypot(p.x-seen[i].pixel.x,p.y-seen[i].pixel.y)
+        }.sorted()
+        errors[errors.size/2] < 5*scale && errors[errors.size*3/4] < 9*scale
     }
-    if (supported < samples.size/3) return null
-    fun seed(side: Int): DoubleArray? {
+}
+
+private fun ReplayCamera.fitFrom(side: Int, samples: List<Observation>): FlightFit? {
+    val first = samples.first()
+    val last = samples.last()
+    val dt = last.time-first.time
+    // At either end only the player there says anything about the contact.
+    val supported = samples.indices.count { i ->
+        val sign = when (i) { 0 -> side; samples.lastIndex -> -side; else -> 0 }
+        samples[i].weight > 0 && samples[i].players.any { it.z*sign >= 0 }
+    }
+    if (supported < samples.count { it.weight > 0 }/3) return null
+    fun seed(lift: Double): DoubleArray? {
         fun endpoint(o: Observation, sign: Int): ReplayPoint? {
             // A receiver hidden at contact can still have a depth supported
             // by the surrounding frames. Only seed the matching court side.
             val depth = o.players.firstOrNull { it.z * sign > 0 }?.z
                 ?: o.contact?.z?.takeIf { it * sign >= MIN_SIDE_DEPTH }
-                ?: sign * 3.5
+                ?: (sign * 3.5)
             return atDepth(o.pixel,depth)
         }
         val a = endpoint(first,side) ?: return null
@@ -150,13 +187,14 @@ internal fun ReplayCamera.fit(samples: List<Observation>): Flight? {
         val d = DRAG*hypot(a.x-b.x,a.z-b.z)
         if (d !in .01..4.0) return null
         val speed = expm1(d)/(dt*d)
-        return doubleArrayOf(a.x,a.y,a.z,(b.x-a.x)*speed,(b.y-a.y)*speed+8*dt,(b.z-a.z)*speed,DRAG)
+        return doubleArrayOf(a.x,a.y,a.z,(b.x-a.x)*speed,(b.y-a.y)*speed+lift*dt,(b.z-a.z)*speed,DRAG)
     }
     fun residuals(p: DoubleArray): DoubleArray {
         val path = integrate(p,samples)
         val result = DoubleArray(2*samples.size+20)
         var i = 0
         for ((j,obs) in samples.withIndex()) {
+            if (obs.weight == 0.0) { i += 2; continue }
             val q = project(path[j]) ?: return DoubleArray(result.size) { Double.NaN }
             val x = (q.x-obs.pixel.x)/scale
             val y = (q.y-obs.pixel.y)/scale
@@ -165,41 +203,54 @@ internal fun ReplayCamera.fit(samples: List<Observation>): Flight? {
             val w = obs.weight * if (r>1e-9) sqrt(ln1p(r)/r) else 1.0
             result[i++] = x*w; result[i++] = y*w
         }
-        fun contact(q: ReplayPoint, obs: Observation) {
+        fun contact(q: ReplayPoint, obs: Observation, sign: Int) {
             result[i++] = 18*max(0.0,abs(q.x)-3.5)
             result[i++] = 15*max(0.0,abs(q.z)-7.2)
             result[i++] = 35*max(0.0,-q.y)
             result[i++] = 12*max(0.0,q.y-3.5)
-            val reach = obs.players.minOfOrNull { hypot(q.x-it.x,q.z-it.z) }
-            result[i++] = 12*max(0.0,(reach ?: 0.0)-.9)
+            // Only the player on this side of the net can be the one hitting.
+            // Reaching for the opponent instead turned flights around whenever
+            // the hitter was not tracked. Nobody needs to be near a landing.
+            val racket = (q.y/.6).coerceIn(0.0,1.0)
+            val reach = obs.players.filter { it.z*sign > 0 }.minOfOrNull { hypot(q.x-it.x,q.z-it.z) }
+            result[i++] = racket*12*max(0.0,(reach ?: 0.0)-.9)
             // A wrist is a soft reach bound, never the shuttle's actual position.
-            val wrist = obs.wrists.mapNotNull { atDepth(it.pixel,q.z) }.minOfOrNull { it.distance(q) }
-            result[i++] = 8*max(0.0,(wrist ?: 0.0)-.85)
+            val wrist = obs.wrists.filter { it.foot.z*sign > 0 }
+                .mapNotNull { atDepth(it.pixel,q.z) }.minOfOrNull { it.distance(q) }
+            result[i++] = racket*8*max(0.0,(wrist ?: 0.0)-.85)
             obs.contact?.let {
-                result[i++] = 75*(q.x-it.x); result[i++] = 75*(q.y-it.y); result[i++] = 75*(q.z-it.z)
+                result[i] = 75*(q.x-it.x); result[i+1] = 75*(q.y-it.y); result[i+2] = 75*(q.z-it.z)
             }
+            i += 3
         }
-        contact(path.first(),first)
-        contact(path.last(),last)
+        contact(path.first(),first,side)
+        contact(path.last(),last,-side)
         result[i++] = 85*(p[6]-DRAG)
         result[i] = 45*min(0.0,clearance(path) ?: 0.0)
         return result
     }
-    val fits = listOf(1,-1).mapNotNull { seed(it)?.let { s -> refine(s,::residuals) } }
-        .filter { it.second.isFinite() }.sortedBy { it.second }
-    val (best,loss) = fits.firstOrNull() ?: return null
-    if (fits.size>1 && fits[1].second < loss*1.2 && abs(best[2]-fits[1].first[2])>1) return null
+    // A long flight can be a flat drive or a high clear with much the same
+    // ends. The refinement only finds the one it starts near.
+    val lifts = if (dt < .8) listOf(8.0) else listOf(6.0,10.0,16.0)
+    val (best,loss) = lifts.mapNotNull { lift -> seed(lift)?.let { refine(it,::residuals) } }
+        .filter { it.second.isFinite() }.minByOrNull { it.second } ?: return null
     if (hypot(hypot(best[3],best[4]),best[5]) > 135) return null
-    val path = integrate(best,samples)
+    val path = integrate(best,samples).mapIndexed { j,q ->
+        // The detector follows a landed shuttle for a frame or two.
+        if (j >= samples.size-2 && q.y in -.25..0.0) q.copy(y = 0.0) else q
+    }
     if (path.any { it.y !in 0.0..12.0 || abs(it.x)>4.5 || abs(it.z)>8.5 }) return null
+    if (path.first().z*side <= 0) return null
+    // Shaving the tape is within the error of the marks. Passing below it is not.
     val gap = clearance(path) ?: return null
-    if (gap < 0) return null
+    if (gap < -.08) return null
     val errors = path.mapIndexedNotNull { j,q ->
         if (samples[j].weight == 0.0) return@mapIndexedNotNull null
         val projected = project(q) ?: return null
         hypot(projected.x-samples[j].pixel.x,projected.y-samples[j].pixel.y)
-    }.sorted()
-    val median = errors[errors.size/2]
-    if (median > 9*scale || errors[errors.size*3/4] > 18*scale) return null
-    return Flight(path.mapIndexed { j,q -> TimedPoint(samples[j].time,q) },median,gap)
+    }
+    val sorted = errors.sorted()
+    val median = sorted[sorted.size/2]
+    if (median > 9*scale || sorted[sorted.size*3/4] > 18*scale) return null
+    return FlightFit(Flight(path.mapIndexed { j,q -> TimedPoint(samples[j].time,q) },median,max(0.0,gap)),loss,side,errors)
 }

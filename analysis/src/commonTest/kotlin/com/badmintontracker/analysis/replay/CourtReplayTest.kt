@@ -134,7 +134,9 @@ class CourtReplayTest {
         val path = record.flights.single().path
         assertEquals(samples.first().first, path.first().time)
         assertEquals(samples.last().first, path.last().time)
-        assertEquals(samples.indices.filterNot { it in 21..22 }.map { samples[it].first }, path.map { it.time })
+        assertEquals(samples.map { it.first }, path.map { it.time })
+        val clean = Json.decodeFromString<ReplayData>(assertNotNull(reconstructReplay(raw, marks, sides))).flights.single().path
+        for (i in 21..22) assertTrue(path[i].point.distance(clean[i].point) < .05, "${path[i].point}")
         assertEquals(1791f, disturbed.frames[21].shuttle?.x)
         val replay = assertNotNull(CourtReplay.fromTracks(sides[0].track, sides[1].track, 25.0,
             reconstructReplay(disturbed, marks, sides)))
