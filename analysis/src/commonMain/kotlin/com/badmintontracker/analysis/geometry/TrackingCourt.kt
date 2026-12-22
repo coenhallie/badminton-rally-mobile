@@ -20,40 +20,21 @@ internal fun CourtKeypoints.trackingCourt(
     val pixels = pixels()
     if (pixels.any { it.x !in 0.0..width || it.y !in 0.0..height }) return this
     val court = courtPositions()
+    val fits = MarkFits(pixels, court)
     val span = hypot(netRight.x - netLeft.x, netRight.y - netLeft.y)
     val minMiss = .01 * span
-    // Each fit is small. Share the solver and input arrays across all the
-    // checks at calibration time, without keeping any state on the camera.
-    val n = court.size
-    val solver = HomographySolver(n)
-    val x = DoubleArray(n) { court[it].x }
-    val y = DoubleArray(n) { court[it].y }
-    val u = DoubleArray(n) { pixels[it].x }
-    val v = DoubleArray(n) { pixels[it].y }
-    val indices = IntArray(n)
-    val result = DoubleArray(9)
-    fun excluding(first: Int, second: Int = -1): Matrix3x3? {
-        var count = 0
-        for (i in court.indices) if (i != first && i != second) indices[count++] = i
-        if (!solver.fit(x, y, u, v, indices, count, result)) return null
-        return result.toMatrix3x3()
-    }
-    fun error(h: Matrix3x3, i: Int): Double {
-        val projected = h.apply(x[i], y[i]) ?: return Double.POSITIVE_INFINITY
-        return hypot(projected.x - u[i], projected.y - v[i])
-    }
     var corrected: CourtKeypoints? = null
     for (missing in pixels.indices) {
-        val h = excluding(missing) ?: continue
-        val miss = error(h, missing)
+        val h = fits.excluding(missing) ?: continue
+        val miss = fits.error(h, missing)
         if (miss !in minMiss.. .05 * span) continue
         // Scale the tolerance with the projected court, including cropped video.
         val limit = minOf(.008 * span, miss / 4)
-        if (pixels.indices.any { it != missing && error(h, it) !in 0.0..limit }) continue
+        if (pixels.indices.any { it != missing && fits.error(h, it) !in 0.0..limit }) continue
         // A second wrong corner can still look good in a fit that includes
         // itself. Each of the remaining marks must be predictable from ten.
         if (!pixels.indices.all { i ->
-                i == missing || error(excluding(missing, i) ?: return@all false, i) < minMiss
+                i == missing || fits.error(fits.excluding(missing, i) ?: return@all false, i) < minMiss
             }) continue
         val inverse = invert3x3(h) ?: continue
         val tap = pixels[missing]

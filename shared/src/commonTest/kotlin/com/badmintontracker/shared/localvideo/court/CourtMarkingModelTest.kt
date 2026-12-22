@@ -5,11 +5,15 @@ import com.badmintontracker.analysis.geometry.COURT_KEYPOINT_POSITIONS
 import com.badmintontracker.analysis.geometry.Point
 import com.badmintontracker.analysis.geometry.apply
 import com.badmintontracker.analysis.geometry.calculateHomography
+import com.badmintontracker.analysis.geometry.markingErrorPx
 import com.badmintontracker.shared.model.CourtKeypoints
+import com.badmintontracker.shared.model.toAnalysis
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.doubles.shouldBeLessThan
 import io.kotest.matchers.floats.plusOrMinus
+import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import kotlin.test.Test
 
@@ -430,6 +434,78 @@ class CourtMarkingModelTest {
         var s = CourtMarkingState(1920, 1080)
         repeat(12) { s = s.place(100f + 10f * it, 100f + 10f * it, 1920f, 1080f) }
         s.courtLines().shouldBeEmpty()
+    }
+
+    // --- marks that do not fit a court ------------------------------------
+
+    /** [idealMarks] with one point tapped again [px] to the right of where it belongs. */
+    private fun withPointMoved(index: Int, px: Float): CourtMarkingState {
+        val s = idealMarks()
+        return s.copy(points = s.points.mapIndexed { i, p -> if (i == index) p.copy(x = p.x + px) else p })
+    }
+
+    @Test
+    fun marks_that_fit_a_court_have_no_misfit_note() {
+        idealMarks().misfitNote.shouldBeNull()
+    }
+
+    @Test
+    fun marks_that_do_not_fit_name_the_point_that_is_furthest_off() {
+        withPointMoved(4, 80f).misfitNote shouldBe
+            "These points don't fit a court. Net-Left looks furthest off: tap it to move it, or use Find court."
+        for (i in 0 until CourtMarkingSpec.TOTAL) {
+            withPointMoved(i, 80f).misfitNote shouldBe CourtMarkingSpec.misfitNote(i)
+        }
+    }
+
+    @Test
+    fun marks_that_fix_no_court_are_to_be_cleared() {
+        val spot = CourtMarkingState(1920, 1080, points = List(12) { CourtPoint(700f, 400f) })
+        val line = CourtMarkingState(1920, 1080, points = List(12) { CourtPoint(100f + 10 * it, 100f + 10 * it) })
+        for (s in listOf(spot, line)) {
+            s.misfitNote shouldBe
+                "These points don't fit a court. Clear them and tap the corners again, or use Find court."
+        }
+    }
+
+    @Test
+    fun an_incomplete_marking_has_no_misfit_note() {
+        CourtMarkingState(1920, 1080).misfitNote.shouldBeNull()
+        withPointMoved(4, 80f).let { it.copy(points = it.points.take(11)) }.misfitNote.shouldBeNull()
+    }
+
+    @Test
+    fun the_misfit_note_starts_above_seven_pixels() {
+        CourtMarkingSpec.MAX_MARKING_ERROR_PX shouldBe 7.0
+        val noted = (0..80).filter { withPointMoved(0, it.toFloat()).misfitNote != null }
+        val above = (0..80).filter {
+            withPointMoved(0, it.toFloat()).toCourtKeypoints().toAnalysis().markingErrorPx(1920)!! > 7.0
+        }
+        noted shouldBe above
+        // Both sides of the limit are in the range.
+        noted.first() shouldBeGreaterThan 0
+        noted.last() shouldBe 80
+    }
+
+    @Test
+    fun the_misfit_is_measured_against_the_width_of_the_video() {
+        // The same picture at a third of the size: the same marks, the same note.
+        val small = withPointMoved(4, 80f).let { s ->
+            CourtMarkingState(640, 360, points = s.points.map { CourtPoint(it.x / 3, it.y / 3) })
+        }
+        small.misfitNote shouldBe CourtMarkingSpec.misfitNote(4)
+    }
+
+    @Test
+    fun the_misfit_note_ends_with_the_edit_that_fixes_the_marks() {
+        val wrong = withPointMoved(4, 80f)
+        val at = wrong.points[4]
+        val picked = tap(wrong, at.x, at.y)
+        picked.selected shouldBe 4
+        picked.misfitNote shouldBe CourtMarkingSpec.misfitNote(4)
+        val fixed = tap(picked, at.x - 80f, at.y)
+        fixed.misfitNote.shouldBeNull()
+        fixed.undo().misfitNote shouldBe CourtMarkingSpec.misfitNote(4)
     }
 
     @Test

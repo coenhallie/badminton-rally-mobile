@@ -255,9 +255,7 @@ fun CourtKeypoints.courtPositions(): List<Point> {
             positions[farIndex] = COURT_KEYPOINT_POSITIONS[nearIndex]
         }
     }
-    resolve(SERVICE_NEAR_LEFT, SERVICE_FAR_LEFT)
-    resolve(SERVICE_NEAR_RIGHT, SERVICE_FAR_RIGHT)
-    resolve(CENTER_NEAR, CENTER_FAR)
+    for ((near, far) in NEAR_FAR_PAIRS) resolve(near, far)
     return positions
 }
 
@@ -295,12 +293,8 @@ fun CourtKeypoints.maxResidualM(h: Matrix3x3): Double? {
     return worst
 }
 
-private const val SERVICE_NEAR_LEFT = 6
-private const val SERVICE_NEAR_RIGHT = 7
-private const val SERVICE_FAR_LEFT = 8
-private const val SERVICE_FAR_RIGHT = 9
-private const val CENTER_NEAR = 10
-private const val CENTER_FAR = 11
+/** The marks named "near" and "far" of one line, as indices in [pixels]: service left, service right, centre. */
+internal val NEAR_FAR_PAIRS: List<Pair<Int, Int>> = listOf(6 to 8, 7 to 9, 10 to 11)
 
 /**
  * Hartley normalisation of the [count] points `indices[0 until count]`:

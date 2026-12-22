@@ -105,6 +105,7 @@ import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.analytics.METRIC_PICKER_LINE
 import com.badmintontracker.shared.local.AnalysisMetric
 import com.badmintontracker.shared.local.DeviceThroughput
+import com.badmintontracker.shared.localvideo.LocalVideoLimits
 import com.badmintontracker.shared.localvideo.court.CourtFinderStatus
 import com.badmintontracker.shared.localvideo.court.CourtMarkingSpec
 import com.badmintontracker.shared.localvideo.court.CourtMarkingState
@@ -272,6 +273,8 @@ fun CourtMarkingScreen(
                     },
                 )
                 else -> OptionsStep(
+                    videoWidth = marking.videoWidth,
+                    videoHeight = marking.videoHeight,
                     frames = state.frameCount,
                     fps = state.fps,
                     throughput = throughput,
@@ -522,24 +525,11 @@ private fun MappingGuidance(
     val stackEditButtons = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
     InstructionRow(marking, status, horizontalPadding = horizontalPadding)
     PlacementProgress(placed = marking.points.size, horizontalPadding = horizontalPadding)
-    // Said above the guide, not below it: the guide is telling him
-    // to tap landmarks that are already down, and this is the line
-    // that explains why they are. iOS says the same, from the same
-    // constant. The finder's note sits in the same place and wins
-    // over it: the two only meet when Find court over saved marks
-    // finds nothing, which would otherwise go unsaid.
-    val note = status.screenNote(showsSavedMarks)
-    if (note != null) {
-        Text(
-            text = note,
-            style = MaterialTheme.typography.bodySmall,
-            color = VolleyaTheme.extended.textTertiary,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = horizontalPadding)
-                .padding(top = 12.dp),
-        )
-    }
+    // Said above the guide, not below it: over saved marks the guide is
+    // telling him to tap landmarks that are already down, and this is the
+    // line that explains why they are. Which note wins is shared with iOS.
+    val note = status.screenNote(marking, showsSavedMarks)
+    if (note != null) SetupNote(note, Modifier.padding(horizontal = horizontalPadding))
     SchematicCourtGuide(
         nextIndex = marking.nextIndex,
         placedCount = marking.points.size,
@@ -600,6 +590,19 @@ private fun MappingGuidance(
             modifier = Modifier.fillMaxWidth(),
         )
     }
+}
+
+/** A line about this video or its marks, on either step. It never blocks the button under it. */
+@Composable
+private fun SetupNote(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = VolleyaTheme.extended.textTertiary,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp),
+    )
 }
 
 @Composable
@@ -885,6 +888,8 @@ private fun FrameWithOverlay(
 
 @Composable
 private fun ColumnScope.OptionsStep(
+    videoWidth: Int,
+    videoHeight: Int,
     frames: Int,
     fps: Double,
     throughput: DeviceThroughput,
@@ -955,6 +960,7 @@ private fun ColumnScope.OptionsStep(
                 color = VolleyaTheme.extended.textTertiary,
                 modifier = Modifier.padding(top = 8.dp),
             )
+            LocalVideoLimits.lowResolutionNote(videoWidth, videoHeight)?.let { SetupNote(it) }
             MetricSelector(
                 frames = frames,
                 fps = fps,

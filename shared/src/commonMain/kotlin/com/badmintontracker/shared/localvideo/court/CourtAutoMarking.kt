@@ -78,13 +78,21 @@ enum class CourtFinderStatus(val note: String?, val busyLine: String?) {
     }
 
     /**
-     * The note under the instruction line, where the saved-marks note also
-     * sits. The finder's note wins: the two meet only when Find court over
-     * saved marks finds nothing ([FIND_FAILED]), and a silent failure there
-     * would leave the coach waiting for a court that is not coming.
+     * The one note under the instruction line, or null for none.
+     *
+     * None while the finder works: its answer is about to replace what a note
+     * would be about. [FIND_FAILED] comes first after that, because it answers
+     * the button the coach just pressed, and a silent failure would leave him
+     * waiting for a court that is not coming. Then marks that do not fit a
+     * court ([CourtMarkingState.misfitNote]), which would spoil the analysis
+     * whatever placed them; then the finder's other notes; then where the
+     * saved marks came from.
      */
-    fun screenNote(showsSavedMarks: Boolean): String? =
-        note ?: CourtMarkingSpec.SAVED_MARKS_NOTE.takeIf { showsSavedMarks }
+    fun screenNote(marking: CourtMarkingState, showsSavedMarks: Boolean): String? = when {
+        isBusy -> null
+        this == FIND_FAILED -> note
+        else -> marking.misfitNote ?: note ?: CourtMarkingSpec.SAVED_MARKS_NOTE.takeIf { showsSavedMarks }
+    }
 }
 
 /**

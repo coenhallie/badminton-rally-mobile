@@ -404,6 +404,38 @@ class CourtMarkingViewModelTest {
     }
 
     @Test
+    fun marks_that_do_not_fit_are_said_and_do_not_block_continue() = runTest {
+        // A real court's marks, with Net-Left 80 px to the right of its place at (550, 664).
+        val saved = CourtKeypoints(
+            topLeft = listOf(650f, 485f), topRight = listOf(1277f, 481f),
+            bottomRight = listOf(1579f, 999f), bottomLeft = listOf(360f, 1004f),
+            netLeft = listOf(630f, 664f), netRight = listOf(1382f, 666f),
+            serviceLineNearLeft = listOf(505f, 744f), serviceLineNearRight = listOf(1422f, 738f),
+            serviceLineFarLeft = listOf(588f, 595f), serviceLineFarRight = listOf(1339f, 595f),
+            centerNear = listOf(966f, 593f), centerFar = listOf(966f, 736f),
+        )
+        val vm = vm(savedKeypoints = saved, finder = CourtFinderPort(find = { notFound() }, fromCorners = { _, _ -> notFound() }))
+        vm.screenNote() shouldBe CourtMarkingSpec.misfitNote(4)
+        vm.state.value.canContinue.shouldBeTrue()
+
+        // Find court was just pressed, so its answer is said first.
+        vm.onFindCourt()
+        vm.screenNote() shouldBe CourtMarkingSpec.FIND_FAILED_NOTE
+
+        // Moving another point leaves the marks wrong; moving Net-Left back fixes them.
+        vm.onTap(650f, 485f, 1920f, 1080f, 22f, 6f)
+        vm.onTap(650f, 493f, 1920f, 1080f, 22f, 6f)
+        vm.screenNote() shouldBe CourtMarkingSpec.misfitNote(4)
+        vm.onTap(630f, 664f, 1920f, 1080f, 22f, 6f)
+        vm.onTap(550f, 664f, 1920f, 1080f, 22f, 6f)
+        vm.screenNote() shouldBe null
+        vm.state.value.canContinue.shouldBeTrue()
+    }
+
+    private fun CourtMarkingViewModel.screenNote() =
+        state.value.run { status.screenNote(marking!!, showsSavedMarks) }
+
+    @Test
     fun leaving_the_mapping_step_cancels_the_finder() = runTest {
         val saved = savedKeypoints()
         val gate = CompletableDeferred<CourtFinding>()

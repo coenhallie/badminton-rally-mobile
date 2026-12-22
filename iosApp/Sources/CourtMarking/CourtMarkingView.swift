@@ -261,18 +261,14 @@ struct CourtMarkingView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         instructionRow(marking: marking)
-                        // Above the guide, not below it: the guide is asking
-                        // him to tap landmarks that are already down, and this
-                        // is the line that says why they are. androidApp says
-                        // the same, from the same constant. The finder's note
-                        // sits in the same place and wins over it: the two only
-                        // meet when Find court over saved marks finds nothing,
-                        // which would otherwise go unsaid.
-                        if let note = finderStatus.screenNote(showsSavedMarks: showsSavedMarks) {
-                            Text(note)
-                                .volleyaType(VolleyaType.bodySmall)
-                                .foregroundStyle(Volleya.textTertiary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                        // Above the guide, not below it: over saved marks the
+                        // guide is asking him to tap landmarks that are already
+                        // down, and this is the line that says why they are.
+                        // Which note wins is shared with androidApp.
+                        if let note = finderStatus.screenNote(
+                            marking: marking, showsSavedMarks: showsSavedMarks
+                        ) {
+                            setupNote(note)
                                 .padding(.horizontal, 16)
                                 .padding(.top, 10)
                         }
@@ -318,6 +314,15 @@ struct CourtMarkingView: View {
             .padding(.bottom, 16)
     }
 
+    /// A line about this video or its marks, on either step. It never blocks
+    /// the button under it.
+    private func setupNote(_ text: String) -> some View {
+        Text(text)
+            .volleyaType(VolleyaType.bodySmall)
+            .foregroundStyle(Volleya.textTertiary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     // MARK: - Step two: what the run should produce
 
     @ViewBuilder
@@ -350,6 +355,11 @@ struct CourtMarkingView: View {
                     .volleyaType(VolleyaType.bodySmall)
                     .foregroundStyle(Volleya.textTertiary)
                     .padding(.top, 8)
+                if let note = LocalVideoLimits.shared.lowResolutionNote(
+                    width: marking.videoWidth, height: marking.videoHeight
+                ) {
+                    setupNote(note).padding(.top, 12)
+                }
                 MetricSelector(
                     frames: courtFrame.frameCount,
                     fps: courtFrame.fps,

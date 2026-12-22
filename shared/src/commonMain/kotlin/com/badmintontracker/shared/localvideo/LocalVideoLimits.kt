@@ -1,17 +1,20 @@
 package com.badmintontracker.shared.localvideo
 
 /**
- * The intake size cap, shared so Android and iOS cannot drift apart on either
- * the number or the wording. Both platforms check this before an entry is
- * created; nothing downstream re-checks, so this is the app's only size gate.
- *
- * The cap only bounds what the client will attempt. Supabase Storage applies
- * its own per-project upload limit at TUS session creation, and an upload above
- * that fails there regardless of what this says.
+ * What the app says about a video's size, shared so Android and iOS cannot
+ * drift apart on either the numbers or the wording: the file size above which
+ * intake refuses it, and the resolution below which an analysis is warned about.
  */
 object LocalVideoLimits {
 
-    /** 10 GiB. */
+    /**
+     * 10 GiB. Both platforms check this before an entry is created; nothing
+     * downstream re-checks, so this is the app's only size gate.
+     *
+     * The cap only bounds what the client will attempt. Supabase Storage
+     * applies its own per-project upload limit at TUS session creation, and an
+     * upload above that fails there regardless of what this says.
+     */
     const val MAX_SIZE_BYTES: Long = 10_737_418_240L
 
     /**
@@ -23,6 +26,28 @@ object LocalVideoLimits {
     fun oversizeMessage(sizeBytes: Long): String? =
         if (sizeBytes > MAX_SIZE_BYTES) {
             "Video is larger than 10GB. Please use a shorter recording."
+        } else {
+            null
+        }
+
+    /**
+     * The shorter side, in pixels, below which the far player gets too small
+     * to find. On one scene they were found in 94% of the frames at 1080p and
+     * 88% at 720p; a 640x368 match kept 21 positions of them in nine minutes.
+     */
+    const val CLEAR_SHORT_SIDE_PX: Int = 720
+
+    /**
+     * What to say before analysing a video of [width] x [height] pixels, or
+     * null when it is large enough. A note and not a gate: rally clips do not
+     * need the players.
+     *
+     * A size of 0 means it is not known, and says nothing.
+     */
+    fun lowResolutionNote(width: Int, height: Int): String? =
+        if (minOf(width, height) in 1 until CLEAR_SHORT_SIDE_PX) {
+            "This video is $width x $height. Players and the shuttle are small at that size and can be missed. " +
+                "Use the original recording if you have it."
         } else {
             null
         }
