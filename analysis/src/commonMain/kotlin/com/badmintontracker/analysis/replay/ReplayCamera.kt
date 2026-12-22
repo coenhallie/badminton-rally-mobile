@@ -3,6 +3,9 @@ package com.badmintontracker.analysis.replay
 import com.badmintontracker.analysis.geometry.*
 import kotlin.math.*
 
+/** Metres from the sole to the ankle joint the pose model marks, in a shoe. */
+internal const val ANKLE_HEIGHT_M = .09
+
 /**
  * Source pixels from centred court metres. +Z points towards the near player,
  * +Y up. A floor homography alone cannot locate a flying object. Estimate the
@@ -36,20 +39,20 @@ internal class ReplayCamera private constructor(
         return ReplayPoint((u*d-v*b)/det, (a*v-c*u)/det, z).takeIf { it.x.isFinite() && it.y.isFinite() }
     }
 
-    fun onFloor(pixel: Point, height: Double): ReplayPoint? {
-        val x = pixel.x * (h[2][2] + up.z * height) - up.x * height
-        val y = pixel.y * (h[2][2] + up.z * height) - up.y * height
-        // Solve the two perspective equations directly with Y fixed.
-        val a = h[0][0] - pixel.x*h[2][0]
-        val b = h[0][1] - pixel.x*h[2][1]
-        val c = h[1][0] - pixel.y*h[2][0]
-        val d = h[1][1] - pixel.y*h[2][1]
-        val u = x - h[0][2]
-        val v = y - h[1][2]
-        val det = a*d-b*c
-        if (!det.isFinite() || !(abs(det) >= 1e-9)) return null
-        return ReplayPoint((u*d-v*b)/det, height, (a*v-c*u)/det).takeIf { it.x.isFinite() && it.z.isFinite() }
+    /**
+     * Pixels to court metres for whatever is [height] metres above the floor.
+     * A level plane has a homography of its own: the floor's, with the
+     * vertical axis times [height] added to the origin column.
+     */
+    fun courtFit(height: Double): Matrix3x3? {
+        val level = listOf(up.x, up.y, up.z).mapIndexed { i, rise -> listOf(h[i][0], h[i][1], h[i][2] + rise*height) }
+        val fromCorner = listOf(listOf(1.0, 0.0, Court.WIDTH_DOUBLES/2), listOf(0.0, 1.0, Court.LENGTH/2), listOf(0.0, 0.0, 1.0))
+        return invert3x3(level)?.let { multiply3x3(fromCorner, it) }
     }
+
+    fun onFloor(pixel: Point, height: Double): ReplayPoint? =
+        courtFit(height)?.apply(pixel.x, pixel.y)
+            ?.let { ReplayPoint(it.x - Court.WIDTH_DOUBLES/2, height, it.y - Court.LENGTH/2) }
 
     companion object {
         fun calibrate(marks: CourtKeypoints, width: Int, height: Int): ReplayCamera? {

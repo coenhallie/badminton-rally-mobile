@@ -294,9 +294,16 @@ final class SkeletonPanelTests: XCTestCase {
 
         guard case .loaded(let loaded) = model.load else { return XCTFail("still loading") }
         XCTAssertEqual(loaded.courtFit, .ok)
+        // The fit the tracks are made with, which the floor's is not: the
+        // panel and the heatmap have to say the same about the same feet.
+        let ankleFit = NearPlayerSelector(
+            keypoints: fittingMarks(), frameWidth: 1920, frameHeight: 1080,
+            minKeypointConfidence: NearPlayerSelector.companion.MIN_KEYPOINT_CONFIDENCE
+        ).ankleFit
+        XCTAssertNotEqual(ankleFit, fittingMarks().homography())
         let expected = PoseMetricsKt.poseMetrics(
             keypoints: still.keypoints, confidence: still.confidence,
-            homography: loaded.homography,
+            homography: ankleFit,
             minConfidence: NearPlayerSelector.companion.MIN_KEYPOINT_CONFIDENCE,
             side: .near
         )

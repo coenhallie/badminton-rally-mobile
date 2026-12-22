@@ -4,6 +4,7 @@ import com.badmintontracker.analysis.geometry.CourtKeypoints
 import com.badmintontracker.analysis.geometry.Point
 import com.badmintontracker.analysis.player.CourtSide
 import com.badmintontracker.analysis.player.selectPlayers
+import com.badmintontracker.analysis.player.standing
 import com.badmintontracker.analysis.raw.RawInferenceCodec
 import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.doubles.shouldBeGreaterThanOrEqual
@@ -86,7 +87,7 @@ class CloudLocalRunCorpusTest {
         val raw = RawInferenceCodec.decode(posesFile.readBytes())
         val camera = raw.camera.shouldNotBeNull()
         val marks = parseMarks(marksFile)
-        val reference = parseReference(referenceFile)
+        val reference = parseReference(referenceFile).standing(marks, raw.header.videoWidth, raw.header.videoHeight)
 
         val near = selectPlayers(raw, marks).first { it.side == CourtSide.NEAR }
         val track = near.track
@@ -134,7 +135,7 @@ class CloudLocalRunCorpusTest {
         return CourtKeypoints.fromMap(points) ?: error("$file does not hold all 12 marks")
     }
 
-    /** `ref_track`: 0-based frame index to the near player's court position in metres. */
+    /** `ref_track`: 0-based frame index to the near player's ankles projected on the floor, in court metres. */
     private fun parseReference(file: File): Map<Int, Point> =
         readJson(file).jsonObject.getValue("ref_track").jsonObject.entries.associate { (key, value) ->
             val xy = value.jsonArray

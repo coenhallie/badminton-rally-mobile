@@ -115,6 +115,12 @@ private fun RawInference.alignedFlight(left: Int, right: Int): Boolean {
     return true
 }
 
+/** A player who is still playing gets this far from their last spot within
+ * two seconds, metres. From the lowest camera in the recordings, 1.8 m up,
+ * that is 55 cm between ankles read as if they were on the floor, which is
+ * the distance the rule was tried out on. */
+private const val ACTIVE_STEP_M = .52
+
 /** Require continuous, correctly sided feet and sustained movement from both players. */
 internal fun RawInference.activePlayer(
     player: PlayerSelection, first: Int, last: Int, intermittent: Boolean = false,
@@ -151,7 +157,7 @@ internal fun RawInference.activePlayer(
             continue
         }
         if (anchor == null) anchor = p
-        else if (hypot(p.x - anchor.x, p.y - anchor.y) >= .55) {
+        else if (hypot(p.x - anchor.x, p.y - anchor.y) >= ACTIVE_STEP_M) {
             moved = true
             anchor = p
             movedAt = t

@@ -2,18 +2,20 @@ package com.badmintontracker.analysis.player
 
 import com.badmintontracker.analysis.camera.CameraMotion
 import com.badmintontracker.analysis.camera.CameraSample
+import com.badmintontracker.analysis.geometry.Court
 import com.badmintontracker.analysis.geometry.CourtKeypoints
 import com.badmintontracker.analysis.geometry.Matrix3x3
 import com.badmintontracker.analysis.geometry.Point
 import com.badmintontracker.analysis.geometry.apply
-import com.badmintontracker.analysis.geometry.homography
-import com.badmintontracker.analysis.geometry.invert3x3
 import com.badmintontracker.analysis.raw.RawBox
 import com.badmintontracker.analysis.raw.RawFrame
 import com.badmintontracker.analysis.raw.RawHeader
 import com.badmintontracker.analysis.raw.RawInference
 import com.badmintontracker.analysis.raw.RawKeypoint
 import com.badmintontracker.analysis.raw.RawPerson
+import com.badmintontracker.analysis.replay.ANKLE_HEIGHT_M
+import com.badmintontracker.analysis.replay.ReplayCamera
+import com.badmintontracker.analysis.replay.ReplayPoint
 import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -356,13 +358,13 @@ class SelectPlayersTest {
     }
 
     /**
-     * A plausible figure whose ankle midpoint stands on [court], in the
-     * marking frame's pixels: the court point taken back through the marks'
-     * own fit, so the test and the selector agree on the geometry by
-     * construction.
+     * A plausible figure standing on [court], in the marking frame's pixels:
+     * the ankles above that point taken back through the marks' own camera,
+     * so the test and the selector agree on the geometry by construction.
      */
     private fun personAt(court: Point, confidence: Float = 0.9f): RawPerson {
-        val pixel = invert3x3(keypoints.homography()!!)!!.apply(court.x, court.y)!!
+        val camera = ReplayCamera.calibrate(keypoints, 1920, 1080)!!
+        val pixel = camera.project(ReplayPoint(court.x - Court.WIDTH_DOUBLES / 2, ANKLE_HEIGHT_M, court.y - Court.LENGTH / 2))!!
         return person(pixel.x, pixel.y, confidence = confidence)
     }
 

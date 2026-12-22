@@ -31,10 +31,11 @@ final class SkeletonPanelModel {
     struct Loaded {
         let stored: SkeletonStore.Stored?
         let scene: ReplayScene?
-        /// The resolved court fit from the file's marks; non-nil only when
-        /// `courtFit` is `.ok`. It fits the marking frame: a pose is measured
-        /// through `poseCourtFit(h:pose:)`, which carries it through that
-        /// pose's camera.
+        /// The court fit for ankles from the file's marks
+        /// (`NearPlayerSelector.ankleFit`), the one the tracks were made with;
+        /// non-nil only when `courtFit` is `.ok`. It fits the marking frame: a
+        /// pose is measured through `poseCourtFit(h:pose:)`, which carries it
+        /// through that pose's camera.
         let homography: [[KotlinDouble]]?
         let courtFit: CourtFit
         /// Pure-Swift cached poses per side for O(log N) lookup and zero-bridge
@@ -210,11 +211,14 @@ final class SkeletonPanelModel {
         let loaded = await Task.detached(priority: .userInitiated) { () -> Loaded in
             let stored = runner.storedSkeleton(entryId: entryId, source: source)
             let marks = stored?.marks
-            let homography = marks?.homography().flatMap { candidate -> [[KotlinDouble]]? in
-                guard let residual = marks?.maxResidualM(h: candidate)?.doubleValue,
-                      residual <= NearPlayerSelector.companion.MAX_COURT_RESIDUAL_M
-                else { return nil }
-                return candidate
+            let homography = stored.flatMap { file in
+                file.marks.flatMap {
+                    NearPlayerSelector(
+                        keypoints: $0,
+                        frameWidth: Double(file.videoWidth), frameHeight: Double(file.videoHeight),
+                        minKeypointConfidence: NearPlayerSelector.companion.MIN_KEYPOINT_CONFIDENCE
+                    ).ankleFit
+                }
             }
             let courtFit: CourtFit = marks == nil ? .none : (homography == nil ? .bad : .ok)
             // Per side, and here rather than on selection: the metrics for a

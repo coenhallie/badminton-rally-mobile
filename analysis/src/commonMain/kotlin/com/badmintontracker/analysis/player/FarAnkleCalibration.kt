@@ -47,9 +47,11 @@ internal class FarAnkleCalibration(private val raw: RawInference, far: PlayerSel
             while (i < raw.frames.size && raw.frames[i].frame < pose.frame) i++
             val frame = raw.frames.getOrNull(i) ?: break
             if (frame.frame != pose.frame || !frame.timestamp.isFinite()) continue
-            // Avoid nudging a player across the net, or adjusting a bystander.
+            // Avoid adjusting a bystander, or nudging a player across the net.
+            // MAX_SHIFT moves somebody at the net 30 cm from the lowest camera
+            // in the recordings (1.8 m up, 10 m away). Stay 50 cm clear.
             val floor = far.track.samples[j].courtPosition
-            if (floor.x !in -.5..6.6 || floor.y !in -1.5..5.8) continue
+            if (floor.x !in -.5..6.6 || floor.y !in -1.5..6.2) continue
             val target = body(pose.keypoints, pose.confidence) ?: continue
             if (target.span !in width * .025..width * .14) continue
             val person = frame.persons.indexOfFirst { p ->

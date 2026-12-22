@@ -5,11 +5,14 @@ import com.badmintontracker.analysis.geometry.CourtKeypoints
 import com.badmintontracker.analysis.geometry.Matrix3x3
 import com.badmintontracker.analysis.geometry.Point
 import com.badmintontracker.analysis.geometry.apply
+import com.badmintontracker.analysis.geometry.courtPositions
 import com.badmintontracker.analysis.geometry.homography
 import com.badmintontracker.analysis.geometry.maxResidualM
 import com.badmintontracker.analysis.geometry.metresPerPixelAt
 import com.badmintontracker.analysis.geometry.trackingCourt
 import com.badmintontracker.analysis.geometry.validNetLine
+import com.badmintontracker.analysis.replay.ANKLE_HEIGHT_M
+import com.badmintontracker.analysis.replay.ReplayCamera
 import kotlin.math.sqrt
 
 /** COCO-17 indices, the layout every YOLO pose model emits. */
@@ -42,9 +45,10 @@ data class PoseFrame(val frame: Int, val people: List<PosePerson>)
 /**
  * One accepted position, in court metres.
  *
- * Always the ankle midpoint. There used to be a hip fallback here, flagged so
- * quality reporting could see how much of a track stood on it; it was measured
- * on 2026-09-07 and removed. See [NearPlayerSelector.groundPoint].
+ * The spot on the floor under the ankle midpoint. There used to be a hip
+ * fallback here, flagged so quality reporting could see how much of a track
+ * stood on it; it was measured on 2026-09-07 and removed. See
+ * [NearPlayerSelector.ankleMidpoint] and [NearPlayerSelector.ankleFit].
  */
 data class PlayerSample(
     val frame: Int,
@@ -98,9 +102,9 @@ enum class RejectionReason {
 /**
  * Which half of the court a player stands on.
  *
- * Decided by the marked net line, never by a pixel midline: on an angled
- * camera a midline misclassifies play at the net, and the net is already
- * marked by hand. See [NearPlayerSelector.isFarSide].
+ * Decided by where the shoes are on the court, never by a pixel midline: on
+ * an angled camera a midline misclassifies play at the net, and the ankles of
+ * a near player there can already show above it.
  *
  * NEAR is the half the camera sits behind. Both local and cloud analyses
  * can populate both halves. Either track can have gaps.
@@ -116,7 +120,7 @@ enum class CourtSide { NEAR, FAR }
  * far player. Either way, test candidates in the court marking frame.
  *
  * Four gates in order, cheapest first, each rejecting something different: a
- * person with no usable ground point, a person on the side of the net that
+ * person with no usable ankles, a person on the side of the net that
  * was not requested, a person who is not on the court at all, and a person
  * whose torso is too long for the court scale where they stand. The third is
  * not optional: when NEAR is requested it is what keeps the crowd on the far
@@ -134,10 +138,9 @@ class NearPlayerSelector(
     private val measuredHomography = keypoints.homography()
 
     /**
-     * Whether the net line can be trusted to decide sides.
-     *
-     * A degenerate line silently classifies every point in the frame as one
-     * side, which switches player identity off entirely rather than failing.
+     * Whether the marked net line runs across the court. It decides which end
+     * each service mark is on ([courtPositions]), so a degenerate line can
+     * turn the court around.
      */
     val netLineUsable: Boolean =
         validNetLine(keypoints.netLeft, keypoints.netRight, frameWidth, frameHeight)
@@ -162,6 +165,22 @@ class NearPlayerSelector(
     internal val trackingMarks = keypoints.trackingCourt(frameWidth, frameHeight, courtFitResidualM)
     private val homography: Matrix3x3? =
         if (trackingMarks === keypoints) measuredHomography else trackingMarks.homography()
+
+    /**
+     * Marking-frame pixels to court metres for an ankle; null when the marks
+     * cannot be trusted.
+     *
+     * An ankle is [ANKLE_HEIGHT_M] above the floor, so the ray through it
+     * passes over the shoe and meets the floor behind it: 0.9 m at the far
+     * baseline and 0.4 m at near mid court for a camera 1.8 m up and 10 m from
+     * the net. This fit stops the ray at ankle height, over the shoe. The
+     * Skeleton panels measure with it too, so a player has one position.
+     *
+     * Marks that do not give a camera leave only the floor's fit, which says
+     * nothing about height. The position is then where the ray lands.
+     */
+    val ankleFit: Matrix3x3? = if (!courtUsable) null else
+        ReplayCamera.calibrate(keypoints, frameWidth.toInt(), frameHeight.toInt())?.courtFit(ANKLE_HEIGHT_M) ?: homography
 
     /** The near player, which is what every caller wanted before there were two. */
     fun select(frame: PoseFrame): Result = select(frame, CourtSide.NEAR)
@@ -196,26 +215,25 @@ class NearPlayerSelector(
      * the whole run which of them is the side's player.
      */
     fun candidates(frame: PoseFrame, side: CourtSide): Candidates {
-        if (homography == null || !usable) return Candidates(emptyList(), RejectionReason.BAD_COURT)
+        if (ankleFit == null || !usable) return Candidates(emptyList(), RejectionReason.BAD_COURT)
         if (frame.people.isEmpty()) return Candidates(emptyList(), RejectionReason.NO_PEOPLE)
 
         val passed = ArrayList<Passed>()
         var reason = RejectionReason.NO_GROUND_POINT
 
         for ((index, person) in frame.people.withIndex()) {
-            val ground = groundPoint(person) ?: continue
-            if (sideOf(ground) != side) {
+            val ankles = ankleMidpoint(person) ?: continue
+            // Null for ankles on the horizon line, where the projection has no answer.
+            val court = ankleFit.apply(ankles.x, ankles.y)
+            if (court != null && sideOf(court) != side) {
                 reason = worse(reason, RejectionReason.WRONG_SIDE)
                 continue
             }
-            // Nullable: the projection has no answer for a point on the
-            // horizon line, where the perspective divisor vanishes.
-            val court = homography.apply(ground.x, ground.y)
             if (court == null || !onCourt(court)) {
                 reason = worse(reason, RejectionReason.OFF_COURT)
                 continue
             }
-            if (!plausibleScale(person, ground)) {
+            if (!plausibleScale(person, ankles)) {
                 reason = worse(reason, RejectionReason.WRONG_SCALE)
                 continue
             }
@@ -231,11 +249,10 @@ class NearPlayerSelector(
     data class Candidates(val passed: List<Passed>, val rejection: RejectionReason?)
 
     /**
-     * The point on the court plane this person is standing on: the ankle
-     * midpoint, or nothing.
+     * Midway between this person's ankles, in pixels, or nothing.
      *
-     * The homography maps the ground plane, so only a point on the ground
-     * projects correctly. The hips used to stand in when the ankles were not
+     * [ankleFit] knows how high an ankle is, and no other joint stays at one
+     * height. The hips used to stand in when the ankles were not
      * confident, on the belief that they sit "about a metre" above the court
      * and project a little long. Measured against confident ankles on the two
      * corpus videos with the deployed nano model (2026-09-07, 150 frames each,
@@ -256,11 +273,11 @@ class NearPlayerSelector(
      * be used. A missing sample costs coverage, which the summary reports; a
      * wrong one costs the map its meaning.
      *
-     * A NaN ankle is no ground point either, however confident: NaN is what
+     * A NaN ankle does not count either, however confident: NaN is what
      * an ankle becomes when the camera's inverse sends it to the horizon line
      * on the way into the marking frame.
      */
-    private fun groundPoint(person: PosePerson): Point? {
+    private fun ankleMidpoint(person: PosePerson): Point? {
         if (person.keypoints.size < Coco.COUNT || person.keypointConfidence.size < Coco.COUNT) return null
         if (!(person.keypointConfidence[Coco.LEFT_ANKLE] >= minKeypointConfidence)) return null
         if (!(person.keypointConfidence[Coco.RIGHT_ANKLE] >= minKeypointConfidence)) return null
@@ -271,10 +288,10 @@ class NearPlayerSelector(
     }
 
     /**
-     * Whether the person is the size a person at their ground point would be.
+     * Whether the person is the size a person standing there would be.
      *
      * The torso (shoulder midpoint to hip midpoint) in pixels, times the
-     * court's metres per pixel at the ankles. Measured on the two corpus
+     * court's metres per pixel at the ankles' own pixel. Measured on the two corpus
      * videos (2026-09-07): no real frame exceeded 0.8m; broadcast close-ups
      * from another camera, which the marks do not describe, read 0.8 to
      * 1.4m and were being drawn onto the heatmap as on-court positions. A
@@ -302,15 +319,15 @@ class NearPlayerSelector(
      * distance from the camera, so ankles off the floor project further up the
      * court than the player stands, at a larger scale, and the same torso
      * measures longer. An airborne frame can therefore fail the gate. The
-     * heatmap does not mind, because that frame's ground point was wrong for
+     * heatmap does not mind, because that frame's position was wrong for
      * exactly the same reason.
      */
-    private fun plausibleScale(person: PosePerson, ground: Point): Boolean {
+    private fun plausibleScale(person: PosePerson, ankles: Point): Boolean {
         val c = person.keypointConfidence
         val needed = listOf(Coco.LEFT_SHOULDER, Coco.RIGHT_SHOULDER, Coco.LEFT_HIP, Coco.RIGHT_HIP)
         if (needed.any { !(c[it] >= minKeypointConfidence) }) return true
         val h = homography ?: return true
-        val metresPerPixel = h.metresPerPixelAt(ground) ?: return true
+        val metresPerPixel = h.metresPerPixelAt(ankles) ?: return true
         val k = person.keypoints
         if (needed.any { !k[it].x.isFinite() || !k[it].y.isFinite() }) return true
         val sx = (k[Coco.LEFT_SHOULDER].x + k[Coco.RIGHT_SHOULDER].x) / 2.0
@@ -322,27 +339,12 @@ class NearPlayerSelector(
         return torsoM <= MAX_TORSO_M
     }
 
-    /**
-     * Side of the net, by the net's y interpolated at this x.
-     *
-     * Not a pixel midline: on an angled camera a midline misclassifies play near
-     * the net, and the net line is already marked by hand.
-     */
-    private fun isFarSide(point: Point): Boolean {
-        val left = trackingMarks.netLeft
-        val right = trackingMarks.netRight
-        val span = right.x - left.x
-        if (span == 0.0) return point.y < (left.y + right.y) / 2.0
-        val t = (point.x - left.x) / span
-        return point.y < left.y + t * (right.y - left.y)
-    }
-
-    private fun sideOf(point: Point): CourtSide =
-        if (isFarSide(point)) CourtSide.FAR else CourtSide.NEAR
+    private fun sideOf(court: Point): CourtSide =
+        if (court.y < Court.LENGTH / 2) CourtSide.FAR else CourtSide.NEAR
 
     private fun onCourt(court: Point): Boolean =
-        court.x >= -OUT_OF_COURT_MARGIN_M &&
-            court.x <= Court.WIDTH_DOUBLES + OUT_OF_COURT_MARGIN_M &&
+        court.x >= -OUT_OF_SIDELINE_MARGIN_M &&
+            court.x <= Court.WIDTH_DOUBLES + OUT_OF_SIDELINE_MARGIN_M &&
             court.y >= -OUT_OF_COURT_MARGIN_M &&
             court.y <= Court.LENGTH + OUT_OF_COURT_MARGIN_M
 
@@ -371,12 +373,29 @@ class NearPlayerSelector(
         const val MIN_KEYPOINT_CONFIDENCE = 0.5f
 
         /**
-         * How far outside the court a player may legitimately be, in metres.
+         * How far behind a baseline a player may legitimately be, in metres.
          *
-         * Players lunge past the baseline and wide of the tramlines; spectators,
-         * officials and the next court over do not come this close.
+         * The near player was never more than 1.0 m behind it in the
+         * recordings. The far player's ankles, lifted in a jump, project
+         * further back than that.
          */
         const val OUT_OF_COURT_MARGIN_M = 2.0
+
+        /**
+         * How far beyond a sideline a player may legitimately be, in metres.
+         *
+         * Closer than behind a baseline, because people sit and work beside a
+         * court. In seven recordings no player read more than 0.8 m outside the
+         * doubles line; a service judge sat 1.5 m out, a spectator 1.75 m and
+         * an umpire 2.0 m. The margin alone does not keep the judge out, the
+         * path over the whole run does (SidePath.kt).
+         *
+         * Lifted ankles read further out here as well. From a camera 1.8 m up,
+         * a near player 0.5 m outside the line with the ankles 0.4 m higher
+         * than when standing reads 1.6 m out and is refused for those frames.
+         * No recording has such a jump.
+         */
+        const val OUT_OF_SIDELINE_MARGIN_M = 1.5
 
         /**
          * The worst reprojection residual a set of court marks may have and

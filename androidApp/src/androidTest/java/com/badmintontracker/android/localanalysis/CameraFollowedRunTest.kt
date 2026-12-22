@@ -6,6 +6,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.badmintontracker.analysis.camera.CameraMotionTracker
 import com.badmintontracker.analysis.geometry.Point
+import com.badmintontracker.analysis.geometry.apply
+import com.badmintontracker.analysis.geometry.homography
+import com.badmintontracker.analysis.geometry.invert3x3
+import com.badmintontracker.analysis.geometry.multiply3x3
+import com.badmintontracker.analysis.player.NearPlayerSelector
 import com.badmintontracker.analysis.raw.RawInference
 import com.badmintontracker.analysis.raw.RawInferenceCodec
 import com.badmintontracker.shared.local.LocalAnalysisCoordinator
@@ -112,7 +117,7 @@ class CameraFollowedRunTest {
         )
         val frames = arguments.getString(FRAMES)?.toIntOrNull() ?: Int.MAX_VALUE
         val keypoints = parseMarks(marksFile!!)
-        val reference = parseReference(referenceFile!!)
+        val floorHits = parseReference(referenceFile!!)
 
         val lines = java.util.Collections.synchronizedList(ArrayList<String>())
         val log: (String) -> Unit = { line ->
@@ -148,6 +153,14 @@ class CameraFollowedRunTest {
         val passMs = SystemClock.elapsedRealtime() - started
         val inference = raw!!
         val track = outcome.playerTrack
+        // The reference holds ankles read as if they were on the floor; a track
+        // holds where the feet are. Back to pixels, and through the ankle fit.
+        val marks = keypoints.toAnalysis()
+        val selector = NearPlayerSelector(
+            marks, inference.header.videoWidth.toDouble(), inference.header.videoHeight.toDouble(),
+        )
+        val toFeet = multiply3x3(selector.ankleFit!!, invert3x3(marks.homography()!!)!!)
+        val reference = floorHits.mapValues { (_, hit) -> checkNotNull(toFeet.apply(hit.x, hit.y)) }
 
         val trackerMs = timeTheTracker(video!!, frames)
 
@@ -319,7 +332,7 @@ class CameraFollowedRunTest {
         )
     }
 
-    /** `ref_track`: 0-based frame to the near player's court position in metres. */
+    /** `ref_track`: 0-based frame to the near player's ankles projected on the floor, in court metres. */
     private fun parseReference(file: File): Map<Int, Point> {
         val track = JSONObject(file.readText()).getJSONObject("ref_track")
         return track.keys().asSequence().associate { key ->

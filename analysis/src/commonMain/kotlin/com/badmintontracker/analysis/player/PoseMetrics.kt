@@ -30,8 +30,8 @@ enum class BodySide { LEFT, RIGHT }
  * not project. A number is never estimated from a joint the model was unsure
  * of, because a coach reading "174°" cannot tell a guess from a measurement.
  *
- * The court-plane fields are in metres and rest on the same footing as the
- * heatmap (ankles on the floor, the homography maps the floor). The angles are
+ * The court-plane fields are in metres and say where the shoes are, like the
+ * heatmap, when the fit is [NearPlayerSelector.ankleFit]. The angles are
  * image-plane angles: the true angle projected onto the camera, exact when
  * the joint's plane faces the camera and increasingly wrong as it turns
  * edge-on. See the 2026-09-07 research, §3 and §4.
@@ -191,16 +191,16 @@ fun jointAngleDeg(a: Point, vertex: Point, c: Point): Double? {
  * camera cannot be inverted and so has no way back to the marking frame.
  *
  * One function both Skeleton panels call, so neither platform composes
- * matrices itself (design §5.3). [h] is the residual-gated fit: whether the
- * marks fit is a property of the marking frame, and the camera does not
- * change it.
+ * matrices itself (design §5.3). [h] is [NearPlayerSelector.ankleFit]:
+ * whether the marks fit is a property of the marking frame, and the camera
+ * does not change it.
  */
 fun poseCourtFit(h: Matrix3x3?, pose: PlayerPose): Matrix3x3? = h?.let { courtFitAt(it, pose.camera) }
 
 /**
- * Measures one frame. [homography] is the resolved court fit
- * (`CourtKeypoints.homography()`), or null when the court is not known, in
- * which case only the angles are produced.
+ * Measures one frame. [homography] takes this frame's ankles to the court
+ * ([poseCourtFit]), or is null when the court is not known, in which case only
+ * the angles are produced.
  */
 fun poseMetrics(
     keypoints: List<Point>,

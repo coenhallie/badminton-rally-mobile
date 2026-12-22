@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
 /**
  * One person on one side of the net in one frame, who passed the gates.
  *
- * [outsideM] is how far their ground point lies outside that half's court
+ * [outsideM] is how far their position lies outside that half's court
  * lines, in metres (0 inside): [outsideLinesM].
  */
 data class SideCandidate(
@@ -54,7 +54,7 @@ fun outsideLinesM(court: Point, side: CourtSide): Double {
  *  - joining two candidates up to [MAX_SKIP_S] apart costs [SKIP_PER_FRAME]
  *    for each frame skipped plus [MOVE_PER_M] per metre, and is impossible
  *    further than [MAX_SPEED_MPS] allows plus [NOISE_M]. The allowance is
- *    there because a far player's ground point moves a metre between frames
+ *    there because a far player's position moves a metre between frames
  *    when a foot lifts; a jump to another person is several metres;
  *  - a path starts free, and picking up again after an earlier piece costs
  *    [RESTART] when that piece ended within [MAX_SKIP_S] (a jump to someone
@@ -153,12 +153,12 @@ fun chooseSidePath(frames: List<List<SideCandidate>>, fps: Double): IntArray {
  * Frames of [own] that are the other side's player, reaching across the net.
  *
  * The per-side path cannot see this on its own: when the far player is
- * hidden behind the near player at the net, the near player's ankles
- * crossing the net line make her the only person on the far side, and a few
- * frames of her are a cheaper path piece than none (IMG_5892 frames
- * 1376-1380, audited). What gives her away is where the piece starts or
- * ends: exactly where the other side's track just left her, or where it
- * picks her up again.
+ * hidden behind the near player at the net, a foot she lifts, or her ankles
+ * where the marks give no camera, read beyond the net and make her the only
+ * person on the far side, and a few frames of her are a cheaper path
+ * piece than none (IMG_5892 frames 1376-1380, audited). What gives her away
+ * is where the piece starts or ends: exactly where the other side's track
+ * just left her, or where it picks her up again.
  *
  * So a piece of [own] (samples joined within [MAX_SKIP_S] and within reach
  * at [MAX_SPEED_MPS] plus [NOISE_M]) is the other player's when it lasts no
@@ -166,7 +166,7 @@ fun chooseSidePath(frames: List<List<SideCandidate>>, fps: Double): IntArray {
  * and it starts within reach of [other]'s last sample before it or ends
  * within reach of [other]'s first sample after it. The length bound is what
  * keeps a genuine player re-found at the net beside the other one: a piece
- * of their own lasts longer than a walk across the net line.
+ * of their own lasts longer than a walk across the net.
  */
 fun crossedFrom(own: List<PlayerSample>, other: List<PlayerSample>, fps: Double): Set<Int> {
     if (own.isEmpty() || other.isEmpty() || !fps.isFinite() || fps <= 0.0) return emptySet()

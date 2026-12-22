@@ -38,6 +38,16 @@ class GroundSupportTest {
         assertEquals(151, far.samples.size)
     }
 
+    /** The far player's depths in seven frames of a jump, from a phone 2.3 m up. */
+    @Test fun aJumpSeenFromALowCameraIsOnlyAnEstimate() {
+        fun estimated(vararg depths: Double): Double {
+            val far = track { i -> Point(2.0, depths.toList().getOrElse(i - 47) { .5 }) }
+            return analyze(null, far).second.heat(CourtSide.FAR, true, true).estimatedSeconds
+        }
+        assertEquals(.2, estimated(.38, .09, .19, -.31, .35, .38, .64), 1e-6)
+        assertEquals(0.0, estimated(.38, .09, .19, -.2, .35, .38, .64), 1e-6)
+    }
+
     @Test fun aLungeARealRetreatAndACameraGapAreNotReplacedByAnArc() {
         val lunge = track { i -> Point(2.0, if (i == 50) 5.8 else 4.8) }
         val retreat = track { i -> Point(2.0, -.7 + minOf(12, kotlin.math.abs(i - 50)) * .18) }
