@@ -19,11 +19,28 @@ data class ReplayPoint(val x: Double, val y: Double, val z: Double) {
 @Serializable
 internal data class TimedPoint(val time: Double, val point: ReplayPoint)
 
+/** Where a flight stops. */
+@Serializable
+internal enum class FlightEnd {
+    /** Across the net to the other player, who may also have let it land. */
+    PLAYER,
+    /** The last shot of a rally, straight to the floor. */
+    FLOOR,
+    /** The last shot of a rally, stopped by the net. Its path goes on down to the floor. */
+    NET,
+}
+
 @Serializable
 internal data class Flight(
-    val path: List<TimedPoint>, val pixelError: Double, val clearance: Double,
+    val path: List<TimedPoint>, val pixelError: Double,
+    /** Null when the shuttle did not pass over the net. */
+    val clearance: Double?,
     val recovered: Boolean = false,
-)
+    val end: FlightEnd = FlightEnd.PLAYER,
+) {
+    /** Measured from one player to the other. Only such a flight says anything about a stroke or about who received it. */
+    val isExchange get() = !recovered && end == FlightEnd.PLAYER
+}
 
 /** Stored atomically with the source clock and player tracks, even for runs
  * without exported clips. Null timing denotes a pre-analytics recording. */
@@ -156,7 +173,7 @@ class CourtReplay private constructor(
     }
 
     // A display-only fit must never become independent evidence of pressure.
-    internal val evidenceFlights = flights.filterNot { it.recovered }
+    internal val evidenceFlights = flights.filter { it.isExchange }
     val shotCount = flights.size
     val start = listOfNotNull(near.firstOrNull(), far.firstOrNull(), flights.firstOrNull()?.path?.first()).minOf { it.time }
     val end = listOfNotNull(near.lastOrNull(), far.lastOrNull(), flights.lastOrNull()?.path?.last()).maxOf { it.time }
@@ -506,7 +523,7 @@ class CourtReplay private constructor(
                 d.times.isNotEmpty() && d.covers(near) && d.covers(far) &&
                     d.times.indices.all { d.times[it].isFinite() && (it==0 || d.times[it] > d.times[it-1]) } &&
                     d.flights.all { f ->
-                        f.pixelError.isFinite() && f.clearance.isFinite() &&
+                        f.pixelError.isFinite() && f.clearance?.isFinite() != false &&
                             f.path.size >= 2 && f.path.all {
                                 it.time.isFinite() &&
                                     it.point.x.isFinite() && it.point.y.isFinite() && it.point.z.isFinite() &&

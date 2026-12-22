@@ -48,6 +48,21 @@ class ReplayRalliesTest {
         assertEquals(9.0,segments.last().start)
     }
 
+    @Test fun theRallyLastsUntilTheLastShotIsDown() {
+        val landing = flight(3.0,3.8).copy(clearance = null, end = FlightEnd.FLOOR)
+        val rally = reviewRallies(times,listOf(flight(1.0,2.0),flight(2.0,3.0),landing),
+            listOf(window(1.0,3.0)), emptyList()).single()
+        assertEquals(3.8,rally.end)
+    }
+
+    @Test fun theNextRallyDoesNotJoinOneWhoseLastShotIsDown() {
+        // From the last return to the next serve is long enough for two rallies. From the landing it is not.
+        val landing = flight(3.0,3.8).copy(clearance = null, end = FlightEnd.FLOOR)
+        val rallies = reviewRallies(times,listOf(flight(1.0,2.0),flight(2.0,3.0),landing,flight(6.3,7.3)),
+            listOf(window(1.0,8.0)), emptyList())
+        assertEquals(listOf(1.0,6.3),rallies.map { it.start })
+    }
+
     @Test fun separateCoresSurviveShortGapAndPaddingOverlap() {
         val segments = reviewRallies(times,listOf(flight(1.0,2.0),flight(3.0,4.0)),
             listOf(window(1.0,2.0),window(3.0,4.0)), emptyList())

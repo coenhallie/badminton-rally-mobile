@@ -438,6 +438,7 @@ internal fun ReplayStatus(replay: CourtReplay, positionSeconds: () -> Double, se
                         frame.estimatedReceiver != null -> "Recovered flight · Ring shows estimated position"
                         frame.recovered -> "Recovered flight · Estimated from video"
                         frame.clearance != null -> String.format(Locale.US, "Estimated net clearance %.1f m · Single camera", frame.clearance)
+                        frame.shot > 0 -> "Estimated flight · Single camera"
                         else -> "Shuttle hidden where tracking is uncertain."
                     },
                     style = MaterialTheme.typography.bodyMedium,

@@ -76,6 +76,21 @@ If the receiver disappears behind the opponent, a floor ring can show the estima
 - **Doubtful direction.** A few frames in mid-air can fit both ways round. Such a flight is shown only when a clear neighbour settles who hit it. Otherwise it is left out.
 - **Serve.** A server letting go of the shuttle is recognised as free fall and is not shown as a flight.
 
+### The last shot of a rally
+
+The chain above only finds shots that cross the net to the other player. The shot that ends a rally usually does not. `LastShot.kt` looks for it where no flight follows within 3.1 s of a settled one, so it cannot take the place of a return the chain found. The player the shuttle came to is the one who hits it.
+
+The shot can end in two ways. It comes down on the floor on either side of the net, or the net stops it at or below the tape and it falls from there. The app draws a net shot and its fall as one shot. `Flight.end` stores which of the two it was.
+
+A shot is only shown when all of this holds:
+
+- The shuttle leaves within 300 ms of arriving, from within a racket's reach of the player's wrist and above 25 cm. A shuttle that stays where it is was not hit.
+- After it lands it stays below half a metre and slides less than three metres. It comes no closer than 30 cm to any wrist, because then somebody caught it or picked it up.
+- When tracking stops at the landing, the other player was seen and could not reach the shuttle. Otherwise it may have been returned.
+- The path explains more of what was seen than a fall from the net without a hit, or than a longer flight that reaches the other player.
+
+A last shot counts in the shot list. The rally runs until it is down, and the next flight starts a new one. Nobody received it, so it gives no racket contact, receiver, shot type or ending check. The net clearance is only shown for a shot that passed over the net.
+
 Review timing keeps its own rules. An exit and reappearance in the top 2% of the image can extend the review window across a gap of up to 180 ms if the vertical turn, horizontal movement and available camera tracking support it. Review can also follow a rising or falling shuttle through a gap of up to 180 ms. Three observations on each side must agree with the direction and speed across the gap after camera compensation.
 
 ### Recordings with repeated pictures
@@ -105,7 +120,7 @@ On a newly analysed recording, tap **Show ending estimate** in **Rally ending**.
 
 - **Check the singles sideline** or **Check the back line** is a neutral prompt. A descending fitted path ending within 12 cm of the floor can trigger a check within 20 cm of a line. The fit must end within 80 ms of the last action and match a measured shuttle pixel. A miss beyond the 20 cm band can suggest **Possibly wide in singles** or **Possibly long**. These are provisional tolerances. The last fitted sample may precede the landing.
 - If the fit does not reach the floor, the camera can still show a descending shuttle outside singles at both ends of the court. The final run must contain at least four consecutive detections. A wide suggestion requires more than 16 cm of margin at both baselines with outward movement or sustained descent outside the line. A fast outward trace with a smaller margin can prompt a neutral check. The app never projects an airborne shuttle straight onto the floor to decide a line call.
-- **Possible net fault** requires a fitted incoming flight followed by a visible reversal, sideways travel, an abrupt lateral stop at or below tape height and a drop of at least 55 cm in a narrow strip along the projected mesh. This uses camera-stabilized observations on one continuous run. A shuttle in front of or behind the net can look similar. Straight-on net faults, missing detections and events away from the camera's view may go unflagged. The check never creates a 3D flight through the net.
+- **Possible net fault** requires a fitted incoming flight followed by a visible reversal, sideways travel, an abrupt lateral stop at or below tape height and a drop of at least 55 cm in a narrow strip along the projected mesh. This uses camera-stabilized observations on one continuous run. A shuttle in front of or behind the net can look similar. Straight-on net faults, missing detections and events away from the camera's view may go unflagged. The check itself never creates a 3D flight. When the solver finds the last shot going into the net, that shot is drawn but does not count as evidence for this check.
 - **Possible unforced error** or **Possible forced error** requires a net or out suggestion and a supported approach by the same player. For a net return this uses the incoming flight before the reversal. For a fitted boundary shot, the incoming end and outgoing start must share a timestamp and agree within 45 cm. A wide trace alone cannot establish the hitter. When the coach saves a Net or Out call with a player and leaves pressure unclear, the receiver card can also suggest a classification for that player. These prompts never set the outcome, player, opportunity, stroke, cause or score.
 
 ### Review racket contacts
@@ -150,7 +165,7 @@ The approach card can flag a late approach, a stretched reach, a low contact, a 
 - A floor marker can bridge plausible positions at most 280 ms apart. Interpolation of a joint requires observations on both sides within roughly three frame intervals, capped at 105 ms. Unsupported joints disappear. A floor marker without a body can therefore be expected during overlap.
 - The flight fit uses raw TrackNet observations above and inside the court. A class 2 YOLO centre with confidence at least 0.65 can fill a missing observation at reduced weight. TrackNet and YOLO use the same source image, so agreement receives no extra weight. InpaintNet output is excluded from replay. The existing rally segmentation path stays independent.
 - Court marks constrain a pinhole camera with square pixels and a centred principal point. Available camera motion transforms measurements back to the marking frame. The fit tries both flight directions, applies gravity and quadratic drag, uses player and wrist proximity as soft constraints, and refines compatible neighbouring flights at a shared contact.
-- The solver rejects invalid calibration, ambiguous direction, poor image fit and paths without a plausible crossing above the net. It splits on missing camera tracking or observation gaps longer than 120 ms. This intentionally omits some real shots, including net faults. The count refers to **accepted flights**. Height and clearance are estimates. Do not use this for line calls.
+- The solver rejects invalid calibration, ambiguous direction, poor image fit and paths without a plausible crossing above the net, except for the last shot of a rally. It splits on missing camera tracking or observation gaps longer than 120 ms. This intentionally omits some real shots. The count refers to **accepted flights**. Height and clearance are estimates. Do not use this for line calls.
 - The current identity model follows one player per side. Validate four-player tracking separately before using this for doubles.
 
 ## Data and rollout
@@ -171,18 +186,20 @@ For 3D fitting a YOLO candidate can supply a missing observation. When TrackNet 
 
 Five clips of two to three minutes or less: an arena recording, a second clip of it that was not used for tuning, a broadcast match and two phone recordings. The reference positions and hits were marked by AI annotators who did not see the tracker's output. They are not human labels. A position counts when the 3D path, projected into the video, is within 30 pixels of the mark.
 
-"Before" is the solver of 21 December on the deployed worker's shuttle track. "After" adds the joint solver and the new worker track.
+"Before" is the solver of 21 December on the deployed worker's shuttle track. "After" adds the joint solver, the last shot of each rally and the new worker track.
 
 | Clip | 3D positions before | after | Hits before | after | Shots the right way before | after |
 |---|---|---|---|---|---|---|
-| Arena, used for tuning | 24/85 | 74/85 | 21/60 | 54/60 | 15/50 | 45/50 |
-| Arena, not used for tuning | 19/49 | 37/49 | - | - | - | - |
-| Broadcast | 27/76 | 69/76 | 47/85 | 82/85 | 29/77 | 71/77 |
+| Arena, used for tuning | 24/85 | 77/85 | 21/60 | 55/60 | 15/50 | 45/50 |
+| Arena, not used for tuning | 19/49 | 38/49 | - | - | - | - |
+| Broadcast | 27/76 | 70/76 | 47/85 | 82/85 | 29/77 | 71/77 |
 | Phone 1 | 0/19 | 14/19 | 0/8 | 7/8 | 0/7 | 6/7 |
-| Phone 2 | 12/37 | 24/37 | 8/20 | 15/20 | 4/15 | 13/15 |
-| **Total** | **82/266** | **218/266** | **76/173** | **158/173** | **48/149** | **135/149** |
+| Phone 2 | 12/37 | 25/37 | 8/20 | 15/20 | 4/15 | 13/15 |
+| **Total** | **82/266** | **224/266** | **76/173** | **159/173** | **48/149** | **135/149** |
 
-With the far player removed from the same recordings, positions went from 2/266 to 208/266. No position was wrong after the change; the rest are missing. One of the 149 shots runs the wrong way. Reconstruction takes one to six seconds per clip on a laptop. It has not been timed on a phone.
+With the far player removed from the same recordings, positions went from 2/266 to 210/266. No position was wrong after the change; the rest are missing. One of the 149 shots runs the wrong way. Reconstruction takes one to six seconds per clip on a laptop. It has not been timed on a phone.
+
+**Last shots.** With both players tracked, the solver finds four last shots in the five clips: one into the net, one that falls beside the court and two smashes that land. All four match the video. The check above only compares pictures, so a shot with the wrong hitter could still score there. That is why we looked at every last shot, also with three other sets of detections for the same clips. We also tested how easily a rally in progress is taken for a finished one. For each of 121 flights that were returned, we acted as if the solver had missed the return. With all later detections in place, one return was taken for a last shot: a tight net shot picked up just above the floor. With tracking lost at the end of the return, none was.
 
 ### Feet at ankle height on 22 December 2026
 

@@ -26,7 +26,7 @@ internal fun likelyOpeningHandoff(
     val from = feed.path.first()
     val to = feed.path.last()
     if (feed.recovered || from.time < action.start || to.time > action.end ||
-        to.time - from.time !in .8..2.0 || feed.clearance <= 0 ||
+        to.time - from.time !in .8..2.0 || (feed.clearance ?: 0.0) <= 0 ||
         flights[1].path.first().time < next.start) return false
     val receivingNear = to.point.z > 0
     val sign = if (receivingNear) 1 else -1
@@ -55,7 +55,7 @@ internal fun likelyOpeningHandoff(
     // A video-only touch at receipt may be the pickup itself. Insist on two
     // measured flights in the subsequent play, never a display-only recovery.
     if (flights.asSequence().drop(1).takeWhile { it.path.first().time <= play.end }
-            .filter { !it.recovered && it.path.first().time >= play.start && it.path.last().time <= play.end }
+            .filter { it.isExchange && it.path.first().time >= play.start && it.path.last().time <= play.end }
             .take(2).count() < 2) return false
     return pickupAt(to.time, action.end, times, marks)
 }

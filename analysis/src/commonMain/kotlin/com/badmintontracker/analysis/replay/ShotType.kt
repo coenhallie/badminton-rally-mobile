@@ -11,7 +11,8 @@ enum class ShotType { CLEAR, LIFT, DROP, SMASH, DRIVE, NET }
 internal fun Flight.shotType(
     hit: RacketContact, next: RacketContact?, end: Double, gaps: List<VideoContactWindow>,
 ): ShotType? {
-    if (recovered || path.size < 8 || clearance < .03) return null
+    val clearance = clearance ?: return null
+    if (!isExchange || path.size < 8 || clearance < .03) return null
     val (start, a) = path.first()
     val (finish, b) = path.last()
     val duration = finish - start

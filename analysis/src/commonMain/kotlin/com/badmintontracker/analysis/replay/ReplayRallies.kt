@@ -198,6 +198,8 @@ internal fun reviewRallies(
 
     val groups = mutableListOf<Exchange>()
     val covered = BooleanArray(cores.size)
+    // Once the last shot is down, whatever follows is another rally, however soon it starts.
+    var over = false
     for (flight in flights) {
         val start = flight.path.first().time
         val end = flight.path.last().time
@@ -221,7 +223,7 @@ internal fun reviewRallies(
             (owner >= 0 || cores.none { it.start < start && it.endInclusive > previous.rally.end }) &&
             raw.continuesExchange(previous.rally.end, start, players, requireDense = true,
                 sameClipView = if (owner >= 0) view else null)
-        if (previous != null && (start - previous.rally.end <= RALLY_GAP_SECONDS || uninterrupted) &&
+        if (previous != null && !over && (start - previous.rally.end <= RALLY_GAP_SECONDS || uninterrupted) &&
             (owner < 0 || previous.core < 0 || owner == previous.core)) {
             val first = previous.rally.start
             groups[groups.lastIndex] = Exchange(ReplayRally(first, end, max(first, start - 1.0)),
@@ -229,6 +231,7 @@ internal fun reviewRallies(
         } else {
             groups.add(Exchange(ReplayRally(start, end, start), owner))
         }
+        over = flight.end != FlightEnd.PLAYER
     }
     for ((i, core) in cores.withIndex()) {
         if (covered[i] || groups.any { it.rally.start < core.endInclusive && it.rally.end > core.start }) continue
@@ -316,11 +319,13 @@ internal fun reviewRallies(
     }
     // Work only on the final evidence per exchange, after later flights have extended it.
     if (raw == null || view == null) return rallies
+    // The last shot of a rally lands or falls from the net. Nobody hits it there.
+    val exchanges = flights.filter { it.isExchange }
     return rallies.map { rally ->
-        val contacts = raw.racketContacts(view, players, flights, rally)
+        val contacts = raw.racketContacts(view, players, exchanges, rally)
         val windows = if (rally.action == null) emptyList() else raw.recoverContacts(view, players, flights, rally, contacts)
         val action = rally.action?.let {
-            val last = flights.getOrNull(flights.lastFlightIndex(it.end))
+            val last = exchanges.getOrNull(exchanges.lastFlightIndex(it.end))
             val cue = raw.endingCue(view, it, last)
             val returnedAt = contacts.lastOrNull()?.time?.takeIf { t ->
                 cue == null && last?.path?.last()?.time == t && windows.none { w -> w.time > t } &&

@@ -64,9 +64,8 @@ private fun reconstruct(
     val reviews = reviewRallies(times, flights, windows, selections, first, raw, camera)
     // Recover display paths only after freezing the contact, ending and review evidence.
     val display = camera?.recoverReviewFlights(raw, selections, flights, reviews) ?: flights
-    val extended = camera?.recoverFinalDescent(raw, selections, display, reviews) ?: display
     val rallies = if (camera == null) reviews else raw.reviewSettledEndings(reviews, selections, camera)
-    return ReplayData(first,times,extended,rallies,raw.videoShuttles(rallies, windows))
+    return ReplayData(first,times,display,rallies,raw.videoShuttles(rallies, windows))
 }
 
 internal fun Point.distance(b: Point) = hypot(x-b.x,y-b.y)
