@@ -62,7 +62,8 @@ private fun ReplayCamera.lastShot(obs: List<Observation>, before: List<TimedPoin
     val side = if (arrival.point.z > 0) 1 else -1
     val after = moving(obs,arrival.time)
     val hits = after.filter { obs[it].time-arrival.time <= HIT_WINDOW && !staysStill(obs,it) && turn(obs,it,before) >= LEAST_TURN }
-    // Once it lies there it has landed. In the air it would have fallen on.
+    // Once it is seen to lie still it has landed. In the air it moves on in the picture,
+    // unless it flies along the line of sight. The end of such a shot can be missed here.
     val landings = after.filter { !wasLying(obs,it,SEEN_DOWN) && staysDown(obs,it) }
     val drops = after.mapNotNull { netDrop(obs,it,landings,side) }
     var best: Flight? = null

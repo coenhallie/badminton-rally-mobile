@@ -84,10 +84,10 @@ The shot can end in two ways. It comes down on the floor on either side of the n
 
 A shot is only shown when all of this holds:
 
-- The shuttle turns within 300 ms of arriving. Over the next 100 ms its velocity across the view differs by at least 1.5 m/s from that of a shuttle nobody touches. Such a shuttle flies on, or lies where its path meets the floor. The smaller difference counts. If it is less, the settled flight was cut short and the shuttle only fell on. A shot straight at or away from the camera hardly turns in the picture, so it can be missed.
+- The shuttle turns within 300 ms of arriving. Over the next 100 ms its velocity across the view differs by at least 1.5 m/s from that of a shuttle nobody touches. Such a shuttle flies on, or lies where its path meets the floor. The smaller difference counts. If it is less, the settled flight was cut short and the shuttle only fell on. A shot straight at or away from the camera hardly turns in the picture or even seems to lie still, so it can be missed.
 - It is hit in the air: above 25 cm, and not where the shuttle has come to a stop. The settled flight itself has to end above 25 cm as well.
 - The shot starts within 2.2 m of where that flight ended. When the player's wrist is in view, it also starts within a racket's reach of it. Without a wrist only the turn says that somebody hit it.
-- It lands no later than the shuttle is seen to lie. A shuttle that has not moved in the picture for 100 ms is down, because in the air it would have fallen about half a metre.
+- It lands no later than the shuttle is seen to lie. A shuttle that has not moved in the picture for 100 ms counts as down. In the air it would have moved on, except along the camera's line of sight: there it can seem to lie still.
 - After it lands it stays below half a metre and slides less than three metres. It comes no closer than 30 cm to any wrist, because then somebody caught it or picked it up.
 - The path explains more of what was seen than a flight that reaches the other player above 25 cm, and more than a fall from the net without a hit. When the shuttle was seen for less than 100 ms after it landed, it has to be clearly more than the flight, because the shot may have been returned. That flight then counts at any height. A return that was lost on its way ends where it was last seen, and that can be low.
 
