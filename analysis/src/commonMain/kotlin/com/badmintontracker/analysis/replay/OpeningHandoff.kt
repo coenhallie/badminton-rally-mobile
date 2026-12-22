@@ -26,8 +26,9 @@ internal fun likelyOpeningHandoff(
     val from = feed.path.first()
     val to = feed.path.last()
     if (feed.recovered || from.time < action.start || to.time > action.end ||
-        to.time - from.time !in .8..2.0 || (feed.clearance ?: 0.0) <= 0 ||
-        flights[1].path.first().time < next.start) return false
+        to.time - from.time !in .8..2.0 || (feed.clearance ?: 0.0) <= 0) return false
+    // Whoever hits the feed plays it, also into the net or to the floor: that is how a point ends.
+    if (flights[1].path.first().time < next.start) return false
     val receivingNear = to.point.z > 0
     val sign = if (receivingNear) 1 else -1
     val backLine = Court.LENGTH / 2

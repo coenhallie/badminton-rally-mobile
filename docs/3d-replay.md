@@ -80,14 +80,15 @@ If the receiver disappears behind the opponent, a floor ring can show the estima
 
 The chain above only finds shots that cross the net to the other player. The shot that ends a rally usually does not. `LastShot.kt` looks for it where no flight follows within 3.1 s of a settled one, so it cannot take the place of a return the chain found. The player the shuttle came to is the one who hits it.
 
-The shot can end in two ways. It comes down on the floor on either side of the net, or the net stops it at or below the tape and it falls from there. The app draws a net shot and its fall as one shot. `Flight.end` stores which of the two it was.
+The shot can end in two ways. It comes down on the floor on either side of the net, or the net stops it and it falls from there. The stop has to be at least 15 cm below the tape. Closer to the tape a stopped shuttle and one that tumbled over look the same. The app draws a net shot and its fall as one shot. `Flight.end` stores which of the two it was.
 
 A shot is only shown when all of this holds:
 
-- The shuttle leaves within 300 ms of arriving, from within a racket's reach of the player's wrist and above 25 cm. A shuttle that stays where it is was not hit.
+- The shuttle turns within 300 ms of arriving. Over the next 100 ms its velocity across the view differs by at least 1.5 m/s from what it would be flying on. Otherwise the settled flight was cut short and the shuttle only fell on. In the reference clips, 128 landings cut short read at most 1.3 m/s, and 331 of 340 returns read more than 1.5. A shot straight at or away from the camera hardly turns in the picture, so it can be missed.
+- It is hit in the air: above 25 cm, and not where the shuttle has come to a stop.
+- The shot starts within 2.2 m of where that flight ended. When the player's wrist is in view, it also starts within a racket's reach of it. Without a wrist only the turn says that somebody hit it.
 - After it lands it stays below half a metre and slides less than three metres. It comes no closer than 30 cm to any wrist, because then somebody caught it or picked it up.
-- When tracking stops at the landing, the other player was seen and could not reach the shuttle. Otherwise it may have been returned.
-- The path explains more of what was seen than a fall from the net without a hit, or than a longer flight that reaches the other player.
+- The path explains more of what was seen than a flight that reaches the other player, and more than a fall from the net without a hit. When the shuttle was seen for less than 100 ms after it landed, it has to be clearly more than the flight, because the shot may have been returned.
 
 A last shot counts in the shot list. The rally runs until it is down, and the next flight starts a new one. Nobody received it, so it gives no racket contact, receiver, shot type or ending check. The net clearance is only shown for a shot that passed over the net.
 
@@ -186,26 +187,38 @@ For 3D fitting a YOLO candidate can supply a missing observation. When TrackNet 
 
 Five clips of two to three minutes or less: an arena recording, a second clip of it that was not used for tuning, a broadcast match and two phone recordings. The reference positions and hits were marked by AI annotators who did not see the tracker's output. They are not human labels. A position counts when the 3D path, projected into the video, is within 30 pixels of the mark.
 
-"Before" is the solver of 21 December on the deployed worker's shuttle track. "After" adds the joint solver, the last shot of each rally and the new worker track.
+"Before" is the solver of 21 December on the deployed worker's shuttle track. "After" adds the joint solver, players who stand under their ankles, the last shot of each rally and the new worker track.
 
 | Clip | 3D positions before | after | Hits before | after | Shots the right way before | after |
 |---|---|---|---|---|---|---|
-| Arena, used for tuning | 24/85 | 77/85 | 21/60 | 55/60 | 15/50 | 45/50 |
-| Arena, not used for tuning | 19/49 | 38/49 | - | - | - | - |
-| Broadcast | 27/76 | 70/76 | 47/85 | 82/85 | 29/77 | 71/77 |
-| Phone 1 | 0/19 | 14/19 | 0/8 | 7/8 | 0/7 | 6/7 |
-| Phone 2 | 12/37 | 25/37 | 8/20 | 15/20 | 4/15 | 13/15 |
-| **Total** | **82/266** | **224/266** | **76/173** | **159/173** | **48/149** | **135/149** |
+| Arena, used for tuning | 24/85 | 78/85 | 21/60 | 53/60 | 15/50 | 46/50 |
+| Arena, not used for tuning | 19/49 | 36/49 | - | - | - | - |
+| Broadcast | 27/76 | 70/76 | 47/85 | 82/85 | 29/77 | 72/77 |
+| Phone 1 | 0/19 | 16/19 | 0/8 | 7/8 | 0/7 | 7/7 |
+| Phone 2 | 12/37 | 25/37 | 8/20 | 14/20 | 4/15 | 13/15 |
+| **Total** | **82/266** | **225/266** | **76/173** | **156/173** | **48/149** | **138/149** |
 
-With the far player removed from the same recordings, positions went from 2/266 to 210/266. No position was wrong after the change; the rest are missing. One of the 149 shots runs the wrong way. Reconstruction takes one to six seconds per clip on a laptop. It has not been timed on a phone.
+With the far player removed from the same recordings, positions went from 2/266 to 208/266. No position was wrong after the change; the rest are missing. One of the 149 shots runs the wrong way. Reconstruction takes one to six seconds per clip on a laptop. It has not been timed on a phone.
 
 **Clips from the flights.** The same clips hold 29 rallies, also marked by AI. With the shuttle as the phone tracks it, the clips covered at least half of 26 of them. With the rallies the flights add it is 28, and every added clip holds a rally. The one still missed is already under way when its video starts, and only one of its flights is solved. With a shuttle track from overlapping windows and without repeated pictures the count goes from 21 to 27. There one added clip holds no rally: a player knocks the shuttle back and the other tosses it up with the racket, which the solver takes for a flight across the net.
 
-**Last shots.** With both players tracked, the solver finds four last shots in the five clips: one into the net, one that falls beside the court and two smashes that land. All four match the video. The check above only compares pictures, so a shot with the wrong hitter could still score there. That is why we looked at every last shot, also with three other sets of detections for the same clips. We also tested how easily a rally in progress is taken for a finished one. For each of 121 flights that were returned, we acted as if the solver had missed the return. With all later detections in place, one return was taken for a last shot: a tight net shot picked up just above the floor. With tracking lost at the end of the return, none was.
+**Last shots.** With both players tracked, the solver finds one last shot in the five clips. It falls beside the court on the side of the player who hit it. The check above only compares pictures, so a shot with the wrong hitter could still score there. That is why we looked at every last shot, also with three other sets of detections for the same clips. Together the four sets give six different ones. Five match the video. In the sixth the racket passes the shuttle, but the video does not show whether it touched it.
+
+We also tested how easily something else is taken for a last shot, on all four sets. In each test the right answer is that there is none.
+
+| What the solver was given | Taken for a last shot |
+|---|---:|
+| A flight that lands, settled up to 0.1-0.5 s before it does | 0 of 274 |
+| A flight that was returned, with the return missed by the solver | 5 of 301 |
+| The same, and tracking lost at the end of the return | 0 of 301 |
+| The same, and tracking lost three quarters of the way | 2 of 301 |
+| The same, and tracking lost halfway | 1 of 301 |
+
+The five are two returns, each seen in two or three of the sets. A shot that clips the tape and drops just behind it can be drawn as one the net stopped, because one camera cannot tell the two sides of the net apart there.
 
 ### Feet at ankle height on 22 December 2026
 
-The same five clips and labels, solved on the same worker output. The only difference is where the players stand: under the ankles as described in [Measurement and uncertainty](#measurement-and-uncertainty), or where the rays through the ankles reach the floor.
+The same five clips and labels, solved on the same worker output, without the last shots. The only difference is where the players stand: under the ankles as described in [Measurement and uncertainty](#measurement-and-uncertainty), or where the rays through the ankles reach the floor.
 
 | | On the floor | Under the ankles |
 |---|---:|---:|
@@ -895,7 +908,7 @@ For a local clip with multiple candidate exchanges, split the analytics window o
 
 Frame inspection of the club recording shows a likely shuttle handoff before the serve. The far player sends the shuttle from beyond the back line. The near player stays in place, lifts it a short distance and waits several seconds before starting play. Counting that pass as a rally also gave each player an extra base estimate.
 
-The shared Kotlin code checks for this pattern only at the start of a recording. It requires a supported sender and receiver, a measured pickup in the video, a clear pause, a later exchange with a return and at least two measured flights, and separate resolved windows for both candidates. A camera break, missing evidence, a confirmed racket contact in the opening, or a possible fault keeps the candidate in review. The original flight and video remain seekable. Whole-match maps, cloud windows and clip identifiers remain intact. An existing change of ends on the first retained rally can still be undone.
+The shared Kotlin code checks for this pattern only at the start of a recording. It requires a supported sender and receiver, a measured pickup in the video, a clear pause, a later exchange with a return and at least two measured flights, and separate resolved windows for both candidates. A camera break, missing evidence, a confirmed racket contact in the opening, or a possible fault keeps the candidate in review. So does a last shot after the pass: the receiver played it into the net or to the floor, which is how a point ends. The original flight and video remain seekable. Whole-match maps, cloud windows and clip identifiers remain intact. An existing change of ends on the first retained rally can still be undone.
 
 In the same clip, Android lost three observations during a fast rising serve. When the observed steps on both sides of a short gap follow the same rising line and slow consistently, the review includes the launch. This timing check alone adds no position, contact, height or outcome. The separate playback recovery described above can display an estimated path.
 

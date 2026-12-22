@@ -20,7 +20,7 @@ private const val UNSEEN_FLIGHT = .45
 /** A soft net shot changes the shuttle's speed by little more, in px/s at 1920 wide. */
 private const val MIN_TURN = 160
 /** In flight a shuttle moves on in this many seconds. */
-private const val STILL = .3
+internal const val STILL = .3
 /** In detections explained. Keeps a flight whole unless a hit explains them clearly better. */
 internal const val HIT_COST = 6
 /** A tall player's jump smash. The pixels hardly show a smash at the camera, but nobody hits it higher. */
@@ -36,14 +36,15 @@ private const val OVERHEAD = 2.7
  * hits. Every span between two proposals is tried as one flight, and the
  * sequence that explains most detections with the fewest hits wins.
  */
-internal fun ReplayCamera.flights(raw: RawInference, selections: List<PlayerSelection>): List<Flight> {
-    val runs = mutableListOf<Pair<List<Observation>, List<Flight>>>()
+internal fun ReplayCamera.flights(raw: RawInference, selections: List<PlayerSelection>): List<Flight> =
+    withLastShots(runs(raw,selections).map { it to chain(it) })
+
+/** Stretches in which the shuttle is never lost for longer than a flight can hide it. */
+internal fun ReplayCamera.runs(raw: RawInference, selections: List<PlayerSelection>): List<List<Observation>> {
+    val runs = mutableListOf<List<Observation>>()
     val run = mutableListOf<Pair<Int, Observation>>()
     fun flush() {
-        if (run.isNotEmpty()) {
-            val obs = raw.withHiddenFrames(withoutOutliers(run), selections)
-            runs.add(obs to chain(obs))
-        }
+        if (run.isNotEmpty()) runs.add(raw.withHiddenFrames(withoutOutliers(run), selections))
         run.clear()
     }
     for ((i, frame) in raw.frames.withIndex()) {
@@ -62,7 +63,7 @@ internal fun ReplayCamera.flights(raw: RawInference, selections: List<PlayerSele
         run.add(i to obs)
     }
     flush()
-    return withLastShots(runs)
+    return runs
 }
 
 /** Distance from the top of the picture itself, wherever the camera pointed at the time. */

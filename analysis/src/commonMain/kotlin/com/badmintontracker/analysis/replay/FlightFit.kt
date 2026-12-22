@@ -28,17 +28,19 @@ private const val MIN_SIDE_DEPTH = .4
 internal const val RESTING = .03
 /** The error of the marks and of a single frame, along the court. */
 private const val AT_NET = .3
+/** The same in height, where the marks place the tape. */
+private const val AT_TAPE = .15
 /** How fast a shuttle still moves once the net has stopped it, in m/s. */
 private const val NET_DROP_SPEED = 2
 
 /** Runge-Kutta integration with quadratic air resistance. Source PTS can be irregular. */
-private fun integrate(p: DoubleArray, samples: List<Observation>): List<ReplayPoint> {
+private fun integrate(p: DoubleArray, times: DoubleArray): List<ReplayPoint> {
     var x = p[0]; var y = p[1]; var z = p[2]
     var u = p[3]; var v = p[4]; var w = p[5]
     val drag = p[6]
-    var time = samples.first().time
-    return samples.map {
-        val dt = it.time-time
+    var time = times.first()
+    return times.map {
+        val dt = it-time
         // A smash loses half its speed in 60 ms. Later the flight is smooth.
         val steps = ceil(dt*(12+.5*sqrt(u*u+v*v+w*w))).toInt().coerceAtLeast(1)
         val h = dt/steps
@@ -56,9 +58,17 @@ private fun integrate(p: DoubleArray, samples: List<Observation>): List<ReplayPo
             x += h/6*(u+2*u2+2*u3+u4); y += h/6*(v+2*v2+2*v3+v4); z += h/6*(w+2*w2+2*w3+w4)
             u += h/6*(au+2*bu+2*cu+k4*u4); v += h/6*(av+2*bv+2*cv+k4*v4-GRAVITY); w += h/6*(aw+2*bw+2*cw+k4*w4)
         }
-        time = it.time
+        time = it
         ReplayPoint(x,y,z)
     }
+}
+
+/** Where the shuttle would be at [times] after the end of [path] when nothing touches it. */
+internal fun fliesOn(path: List<TimedPoint>, vararg times: Double): List<ReplayPoint> {
+    val (a, b) = path.takeLast(2)
+    val dt = b.time-a.time
+    val state = doubleArrayOf(b.point.x,b.point.y,b.point.z,(b.point.x-a.point.x)/dt,(b.point.y-a.point.y)/dt,(b.point.z-a.point.z)/dt,DRAG)
+    return integrate(state,doubleArrayOf(b.time,*times)).drop(1)
 }
 
 internal fun netHeight(x: Double) = 1.524 + .026 * (x / 3.05).pow(2)
@@ -189,31 +199,30 @@ internal fun ReplayCamera.isDropped(samples: List<Observation>): Boolean {
 }
 
 /**
- * One flight launched from [side]. It starts at a player there, or [from] the
- * net it was stopped by. It goes [to] the player across the net, to the floor
+ * One flight launched from [side], by the player there or, once the net has
+ * stopped it, [offNet]. It goes [to] the player across the net, to the floor
  * on either side, or into the net. Null when nothing can fly and be seen like this.
  */
 private fun ReplayCamera.fitFrom(
-    side: Int, samples: List<Observation>, from: FlightEnd = FlightEnd.PLAYER, to: FlightEnd = FlightEnd.PLAYER,
+    side: Int, samples: List<Observation>, to: FlightEnd = FlightEnd.PLAYER, offNet: Boolean = false,
 ): FlightFit? {
     val first = samples.first()
     val last = samples.last()
     val dt = last.time-first.time
+    val times = DoubleArray(samples.size) { samples[it].time }
     // At either end only the player there says anything about the contact.
     val supported = samples.indices.count { i ->
         val sign = when {
-            i == 0 && from == FlightEnd.PLAYER -> side
+            i == 0 && !offNet -> side
             i == samples.lastIndex && to == FlightEnd.PLAYER -> -side
             else -> 0
         }
         samples[i].weight > 0 && samples[i].players.any { it.z*sign >= 0 }
     }
     if (supported < samples.count { it.weight > 0 }/3) return null
-    val stopped = from == FlightEnd.NET || to == FlightEnd.NET
+    val stopped = offNet || to == FlightEnd.NET
     fun seed(lift: Double): DoubleArray? {
-        fun endpoint(o: Observation, sign: Int, at: FlightEnd): ReplayPoint? {
-            if (at == FlightEnd.NET) return atDepth(o.pixel,0.0)
-            if (at == FlightEnd.FLOOR) return onFloor(o.pixel,RESTING)
+        fun contact(o: Observation, sign: Int): ReplayPoint? {
             // A receiver hidden at contact can still have a depth supported
             // by the surrounding frames. Only seed the matching court side.
             val depth = o.players.firstOrNull { it.z * sign > 0 }?.z
@@ -221,8 +230,12 @@ private fun ReplayCamera.fitFrom(
                 ?: (sign * 3.5)
             return atDepth(o.pixel,depth)
         }
-        val a = endpoint(first,side,from) ?: return null
-        val b = endpoint(last,-side,to) ?: return null
+        val a = (if (offNet) atDepth(first.pixel,0.0) else contact(first,side)) ?: return null
+        val b = when (to) {
+            FlightEnd.PLAYER -> contact(last,-side)
+            FlightEnd.FLOOR -> onFloor(last.pixel,RESTING)
+            FlightEnd.NET -> atDepth(last.pixel,0.0)
+        } ?: return null
         // Straight down along the net it hardly moves across the court.
         val d = max(1e-6,DRAG*hypot(a.x-b.x,a.z-b.z))
         if (d > 4) return null
@@ -230,7 +243,7 @@ private fun ReplayCamera.fitFrom(
         return doubleArrayOf(a.x,a.y,a.z,(b.x-a.x)*speed,(b.y-a.y)*speed+lift*dt,(b.z-a.z)*speed,DRAG)
     }
     fun residuals(p: DoubleArray): DoubleArray {
-        val path = integrate(p,samples)
+        val path = integrate(p,times)
         val result = DoubleArray(2*samples.size+20)
         var i = 0
         for ((j,obs) in samples.withIndex()) {
@@ -268,21 +281,24 @@ private fun ReplayCamera.fitFrom(
             result[i++] = 18*max(0.0,abs(q.x)-4.2)
             result[i++] = 15*max(0.0,abs(q.z)-8.0)
         }
-        fun endpoint(q: ReplayPoint, obs: Observation, sign: Int, at: FlightEnd) {
-            when (at) {
-                FlightEnd.PLAYER -> contact(q,obs,sign)
-                FlightEnd.NET -> atNet(q)
-                FlightEnd.FLOOR -> onFloor(q)
-            }
-            obs.contact?.let {
+        fun shared(q: ReplayPoint, contact: ReplayPoint?) {
+            contact?.let {
                 result[i] = 75*(q.x-it.x); result[i+1] = 75*(q.y-it.y); result[i+2] = 75*(q.z-it.z)
             }
             i += 3
         }
-        endpoint(path.first(),first,side,from)
-        endpoint(path.last(),last,-side,to)
+        val start = path.first()
+        val end = path.last()
+        if (offNet) atNet(start) else contact(start,first,side)
+        shared(start,first.contact)
+        when (to) {
+            FlightEnd.PLAYER -> contact(end,last,-side)
+            FlightEnd.FLOOR -> onFloor(end)
+            FlightEnd.NET -> atNet(end)
+        }
+        shared(end,last.contact)
         // The net takes nearly all of the shuttle's speed.
-        if (from == FlightEnd.NET) result[i++] = 30*max(0.0,hypot(hypot(p[3],p[4]),p[5])-NET_DROP_SPEED)
+        if (offNet) result[i++] = 30*max(0.0,hypot(hypot(p[3],p[4]),p[5])-NET_DROP_SPEED)
         result[i++] = 85*(p[6]-DRAG)
         if (!stopped) result[i] = 45*min(0.0,clearance(path) ?: 0.0)
         return result
@@ -295,13 +311,13 @@ private fun ReplayCamera.fitFrom(
     val (best,loss) = lifts.mapNotNull { lift -> seed(lift)?.let { refine(it,hopeless,::residuals) } }
         .filter { it.second.isFinite() }.minByOrNull { it.second } ?: return null
     if (hypot(hypot(best[3],best[4]),best[5]) > 135) return null
-    val path = integrate(best,samples).mapIndexed { j,q ->
+    val path = integrate(best,times).mapIndexed { j,q ->
         // Hit just above the floor, or followed for a frame or two after landing.
         if ((j <= 1 || j >= samples.size-2) && q.y in -.25..0.0) q.copy(y = 0.0) else q
     }
     if (path.any { it.y !in 0.0..12.0 || abs(it.x)>4.5 || abs(it.z)>8.5 }) return null
     // Stopped by the net, it stays on the side it came from.
-    val launched = if (from == FlightEnd.NET) path.first().isAtNet() && path.none { it.z*side < -AT_NET } else path.first().z*side > 0
+    val launched = if (offNet) path.first().isAtNet() && path.none { it.z*side < -AT_NET } else path.first().z*side > 0
     // Shaving the tape is within the error of the marks. Passing below it is not.
     val gap = if (stopped) null else clearance(path)
     if (!launched || (gap ?: 0.0) < -.08) return null
@@ -322,13 +338,16 @@ private fun ReplayCamera.fitFrom(
     return FlightFit(Flight(path.mapIndexed { j,q -> TimedPoint(samples[j].time,q) },median,gap?.let { max(0.0,it) }),loss,side,errors)
 }
 
-/** Within the error of the marks of the net itself. */
-internal fun ReplayPoint.isAtNet() = abs(z) < AT_NET && y < netHeight(x)+.15
+/**
+ * In the net, clearly below the tape. At the tape a shuttle that the net
+ * stopped and one that tumbled over it are the same within the error of the marks.
+ */
+internal fun ReplayPoint.isAtNet() = abs(z) < AT_NET && y in -AT_TAPE..netHeight(x)-AT_TAPE
 
 /** From the player on [side] to where it ends. */
 internal fun ReplayCamera.fitToEnd(side: Int, samples: List<Observation>, to: FlightEnd): FlightFit? =
-    if (canBeFlight(samples)) fitFrom(side,samples,to = to) else null
+    if (canBeFlight(samples)) fitFrom(side,samples,to) else null
 
 /** From the net down to the floor on the side it was hit from. */
 internal fun ReplayCamera.fitDrop(side: Int, samples: List<Observation>): FlightFit? =
-    if (canBeFlight(samples)) fitFrom(side,samples,FlightEnd.NET,FlightEnd.FLOOR) else null
+    if (canBeFlight(samples)) fitFrom(side,samples,FlightEnd.FLOOR,offNet = true) else null

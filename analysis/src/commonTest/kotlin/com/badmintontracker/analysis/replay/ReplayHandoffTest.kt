@@ -69,6 +69,15 @@ class ReplayHandoffTest {
             CourtAnalysis(near, far, 25.0, rep, emptyList(), false, "").windows)
     }
 
+    @Test fun aShotIntoTheNetOrTheFloorAfterTheFeedMakesItAPoint() {
+        for (end in listOf(FlightEnd.NET, FlightEnd.FLOOR)) {
+            val missed = flight(41, 53, 2.0, if (end == FlightEnd.NET) .1 else 4.0).copy(end = end)
+            val rep = replay(data.copy(flights = listOf(feed, missed) + rally))
+            assertEquals(2, rep.rallyCount, "$end")
+            assertEquals(feed.path.first().time, rep.openingTime, "$end")
+        }
+    }
+
     @Test fun retainPossiblePointsAndUncertainTracking() {
         val contact = RacketContact(1.6, feed.path.last().point, null, ContactReach.UNCLEAR)
         for (opening in listOf(

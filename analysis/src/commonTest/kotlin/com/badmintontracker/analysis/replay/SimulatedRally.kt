@@ -49,14 +49,25 @@ internal fun rally(vararg stops: Pair<ReplayPoint, Double>): List<Shot> {
     return stops.toList().zipWithNext { (a, seconds), (b, _) -> Shot(a, b, t, seconds).also { t += seconds } }
 }
 
+/** Where the shuttle goes from the last of these shots, with nobody there to play it. */
+internal fun List<Shot>.then(vararg stops: Pair<ReplayPoint, Double>): List<Shot> {
+    var from = last().to
+    var t = last().end
+    return stops.map { (to, seconds) -> Shot(from, to, t, seconds).also { from = to; t += seconds } }
+}
+
 internal class Scene(val raw: RawInference, val shots: List<Shot>, val players: List<PlayerSelection>, val content: List<Double>)
 
-/** The players walk between the ends of [shots]. Nobody goes after the shuttle in [ending], and it stays where it lands. */
+/**
+ * The players walk between the ends of [shots]. Nobody goes after the shuttle
+ * in [ending], and it stays where it lands. With [wrists] their hands are seen
+ * as well: at the waist, and at a hit out towards the shuttle.
+ */
 internal fun scene(
     shots: List<Shot>, fps: Double = 30.0, far: Boolean = true, content: ((Int) -> Double)? = null,
     nearFoot: ReplayPoint? = null, ending: List<Shot> = emptyList(), quiet: Double = .2,
     held: (Double) -> ReplayPoint? = { t -> ending.lastOrNull()?.takeIf { t > it.end }?.to },
-    seen: (Double, Point) -> Boolean = { _, p -> p.y >= 0 },
+    wrists: Boolean = false, seen: (Double, Point) -> Boolean = { _, p -> p.y >= 0 },
 ): Scene {
     val random = Random(5)
     val flown = shots + ending
@@ -70,9 +81,10 @@ internal fun scene(
         }
         RawFrame(i+1, i/fps, p?.let { RawShuttle(it.x.toFloat(), it.y.toFloat(), 1f, true) }, emptyList(), emptyList())
     }
+    fun hits(sign: Int) = (shots.map { it.start to it.from } + (shots.last().end to shots.last().to)).filter { it.second.z*sign > 0 }
     // Each player walks between the places where they hit.
     fun feet(sign: Int): List<PlayerSample> {
-        val hits = (shots.map { it.start to it.from } + (shots.last().end to shots.last().to)).filter { it.second.z*sign > 0 }
+        val hits = hits(sign)
         return clock.mapIndexed { i, t ->
             val b = hits.firstOrNull { it.first >= t } ?: hits.last()
             val a = hits.lastOrNull { it.first <= t } ?: hits.first()
@@ -82,9 +94,23 @@ internal fun scene(
             PlayerSample(i+1, Point(x+3.05, z+6.7))
         }
     }
+    fun pose(sample: PlayerSample, sign: Int): PlayerPose {
+        val t = clock[sample.frame-1]
+        val x = sample.courtPosition.x-3.05
+        val z = sample.courtPosition.y-6.7
+        val waist = ReplayPoint(x-.3, 1.0, z)
+        val (hit, shuttle) = hits(sign).minBy { abs(it.first-t) }
+        val away = shuttle.distance(waist)
+        // The arm goes out up to a metre from there, and the racket is .6 m longer.
+        val reach = max(0.0, 1-abs(hit-t)/.3)*(away-.6).coerceIn(0.0, 1.0)/away
+        val hand = ReplayPoint(waist.x+(shuttle.x-waist.x)*reach, waist.y+(shuttle.y-waist.y)*reach, waist.z+(shuttle.z-waist.z)*reach)
+        val joints = List(17) { if (it == 9) simulatedPixel(hand) else simulatedPixel(ReplayPoint(x+.3, 1.0, z)) }
+        return PlayerPose(sample.frame, t, joints, List(17) { if (it == 9 || it == 10) .9f else 0f })
+    }
     val players = CourtSide.entries.map { side ->
-        val samples = if (side == CourtSide.NEAR) feet(1) else if (far) feet(-1) else emptyList()
-        PlayerSelection(side, PlayerTrack(samples, n, emptyMap()), emptyList())
+        val sign = if (side == CourtSide.NEAR) 1 else -1
+        val samples = if (side == CourtSide.NEAR || far) feet(sign) else emptyList()
+        PlayerSelection(side, PlayerTrack(samples, n, emptyMap()), if (wrists) samples.map { pose(it, sign) } else emptyList())
     }
     val raw = RawInference(RawHeader(RawInferenceCodec.VERSION, fps, n, 1920, 1080, "test"), frames,
         contentTimes = content?.let { clock })

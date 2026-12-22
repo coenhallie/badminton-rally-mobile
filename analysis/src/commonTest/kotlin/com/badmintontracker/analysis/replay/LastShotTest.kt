@@ -15,11 +15,6 @@ class LastShotTest {
     private fun toFar(far: ReplayPoint) = rally(
         ReplayPoint(.5, 1.1, -2.2) to 1.6, ReplayPoint(-1.4, 2.5, 5.4) to .6, far to 0.0,
     )
-    private fun List<Shot>.then(vararg stops: Pair<ReplayPoint, Double>): List<Shot> {
-        var from = last().to
-        var t = last().end
-        return stops.map { (to, seconds) -> Shot(from, to, t, seconds).also { from = to; t += seconds } }
-    }
     private fun ending(data: ReplayData, played: List<Shot>, where: String): Flight {
         assertEquals(played.size+1, data.flights.size, "$where: ${data.flights.map { it.path.first().time to it.path.last().time }}")
         assertTrue(data.flights.dropLast(1).all { it.end == FlightEnd.PLAYER }, where)
