@@ -99,11 +99,11 @@ class FarCourtRecoveryTest {
         assertFalse(FarCourtRecovery(input,marks.copy(netRight=marks.netLeft)).needed)
     }
 
-    private fun calibrationSource(count: Int = 501): RawInference {
-        val original = stationary(450f, count, 274f)
-        // The full-frame shoulders are at y=174. Frame 17 needs ordinary recovery.
-        val large = far.copy(keypoints = far.keypoints.mapIndexed { i, k ->
-            if (i == 5 || i == 6) k.copy(y = 174f) else k
+    private fun calibrationSource(count: Int = 501, feet: Float = 274f): RawInference {
+        val original = stationary(450f, count, feet)
+        // The full-frame shoulders are 100 px above the feet. Frame 17 needs ordinary recovery.
+        val large = person(450f, feet).copy(keypoints = person(450f, feet).keypoints.mapIndexed { i, k ->
+            if (i == 5 || i == 6) k.copy(y = feet - 100f) else k
         })
         return original.copy(frames = original.frames.mapIndexed { i, f ->
             f.copy(persons = if (i == 17) listOf(near) else listOf(near,large))
@@ -112,15 +112,15 @@ class FarCourtRecoveryTest {
 
     private fun feedPairs(
         source: RawInference, shift: (Int) -> Double, x: Double = 450.0,
-        duplicate: Boolean = false,
+        duplicate: Boolean = false, feet: Double = 274.0,
     ): RawInference {
         val pass = FarCourtRecovery(source, marks)
         for (i in source.frames.indices step 50) {
             val t = source.frames[i].timestamp
             val box = pass.cropFor(i, t) ?: continue
-            val pose = candidate(x - box.left, 274.0 + shift(i) - box.top)
+            val pose = candidate(x - box.left, feet + shift(i) - box.top)
             val matched = pose.copy(keypoints = pose.keypoints.mapIndexed { j, p ->
-                if (j == 5 || j == 6) p.copy(y = 174.0 - box.top) else p
+                if (j == 5 || j == 6) p.copy(y = feet - 100 - box.top) else p
             })
             pass.accept(i, t, if (duplicate) listOf(matched, matched) else listOf(matched))
         }
@@ -142,6 +142,16 @@ class FarCourtRecoveryTest {
         assertEquals(raw.frames.map { it.persons.first() }, out.frames.map { it.persons.first() })
         assertEquals(raw.frames.map { it.persons.size }, out.frames.map { it.persons.size })
         assertEquals(out, passThrough(out))
+    }
+
+    @Test fun correctAFarPlayerAtTheFrontOfTheCourtButNobodyOnTheNet() {
+        fun ankleAt(courtY: Double): Float {
+            val feet = 100 + 55 * courtY
+            val out = feedPairs(calibrationSource(feet = feet.toFloat()), { 3.0 }, feet = feet)
+            return out.frames[77].persons[1].keypoints[15].y - feet.toFloat()
+        }
+        assertEquals(3f, ankleAt(6.1), .001f)
+        assertEquals(0f, ankleAt(6.4), .001f)
     }
 
     private fun passThrough(input: RawInference) = FarCourtRecovery(input, marks).result()

@@ -404,7 +404,7 @@ final class LocalInferenceEngineTests: XCTestCase {
         )
 
         let marks = try corpusMarks(marksFile, markedAtSeconds: 0.1)
-        let reference = try corpusReference(referenceFile)
+        let floorHits = try corpusReference(referenceFile)
 
         // Every line to the system log as well, as the app's runner sends it:
         // the test host is the app, so `log show` finds this run's camera line.
@@ -434,6 +434,15 @@ final class LocalInferenceEngineTests: XCTestCase {
         XCTAssertFalse(cameraLine?.hasSuffix(", no camera") ?? true, "the camera was not followed: \(cameraLine ?? "")")
 
         let track = result.playerTrack
+        // The reference holds ankles projected on the floor; a track holds where the feet are.
+        let selector = NearPlayerSelector(
+            keypoints: marks.toAnalysis(),
+            frameWidth: Double(result.videoWidth), frameHeight: Double(result.videoHeight),
+            minKeypointConfidence: NearPlayerSelector.companion.MIN_KEYPOINT_CONFIDENCE
+        )
+        let reference = try floorHits.mapValues { hit in
+            try XCTUnwrap(selector.standingFor(floorHit: Point(x: hit.x, y: hit.y)))
+        }
         var errors: [Double] = []
         var withoutReference = 0
         for sample in track.samples {
@@ -500,8 +509,8 @@ final class LocalInferenceEngineTests: XCTestCase {
         )
     }
 
-    /// `ref_track`: 0-based frame index to the near player's court position in
-    /// metres.
+    /// `ref_track`: 0-based frame index to the near player's ankles projected on
+    /// the floor, in court metres.
     private func corpusReference(_ file: URL) throws -> [Int: (x: Double, y: Double)] {
         let json = try XCTUnwrap(
             try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]

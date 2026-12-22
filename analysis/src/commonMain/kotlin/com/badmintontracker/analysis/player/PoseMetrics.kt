@@ -30,8 +30,11 @@ enum class BodySide { LEFT, RIGHT }
  * not project. A number is never estimated from a joint the model was unsure
  * of, because a coach reading "174°" cannot tell a guess from a measurement.
  *
- * The court-plane fields are in metres and rest on the same footing as the
- * heatmap (ankles on the floor, the homography maps the floor). The angles are
+ * The court-plane fields are in metres, with the ankles read as if they were
+ * on the floor. Each foot therefore lies further from the camera than in the
+ * heatmap, which allows for the ankle's height
+ * ([NearPlayerSelector.shoesOf]): from a camera 1.8 m up the stance reads 5%
+ * long and a position at the far baseline is 0.9 m off. The angles are
  * image-plane angles: the true angle projected onto the camera, exact when
  * the joint's plane faces the camera and increasingly wrong as it turns
  * edge-on. See the 2026-09-07 research, §3 and §4.

@@ -3,6 +3,9 @@ package com.badmintontracker.analysis.replay
 import com.badmintontracker.analysis.geometry.*
 import kotlin.math.*
 
+/** Metres from the sole to the ankle joint the pose model marks, in a shoe. */
+internal const val ANKLE_HEIGHT_M = .09
+
 /**
  * Source pixels from centred court metres. +Z points towards the near player,
  * +Y up. A floor homography alone cannot locate a flying object. Estimate the

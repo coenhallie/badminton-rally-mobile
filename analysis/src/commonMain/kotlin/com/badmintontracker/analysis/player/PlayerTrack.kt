@@ -160,7 +160,7 @@ fun selectPlayers(raw: RawInference, keypoints: CourtKeypoints): List<PlayerSele
         val originals = frame.persons.map { it.toPosePerson() }
         // A joint the inverse sends to the horizon line has no marking-frame
         // pixel. NaN rather than a dropped joint keeps COCO order, and the
-        // gates read a NaN ankle as no ground point and a NaN torso as
+        // gates read a NaN ankle as no ankle and a NaN torso as
         // unmeasurable.
         val inMarkingFrame = if (back == null) originals else originals.map { p ->
             p.copy(keypoints = p.keypoints.map { k -> back.apply(k.x, k.y) ?: Point(Double.NaN, Double.NaN) })

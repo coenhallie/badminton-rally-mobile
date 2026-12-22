@@ -26,7 +26,7 @@ class ReplayMotionTest {
                 in 9..10 -> 1.05
                 in 11..12 -> .89
                 in 13..14 -> .49
-                in 15..16 -> .075
+                in 15..16 -> ANKLE_HEIGHT_M
                 else -> 1.61
             }
             val w = when(k) { in 5..6->.2; in 7..8->.31; in 9..10->.49; in 11..12->.12; in 13..16->.22; else->.0 }
@@ -186,25 +186,26 @@ class ReplayMotionTest {
         assertNull(missing.sample(.08,base)[9])
     }
 
-    @Test fun farFeetKeepTheirStrideWhenBothFloorIntersectionsAreBiased() {
-        val anchor = base.copy(z = -3.0)
-        fun legs(left: Double, right: Double, hidden: Boolean = false): List<ReplayPoint?> {
-            val pose = pose(0).copy(
-                keypoints = pose(0).keypoints.take(15) + listOf(pixel(-.2, .075, left), pixel(.2, .075, right)),
-                confidence = List(17) { if (hidden && it == 15) .1f else .95f },
-            )
-            return ReplayBody(camera, listOf(pose), 25.0).sample(.0, anchor)
+    @Test fun feetStandWhereTheAnklesAreOnBothSidesOfTheNet() {
+        for (centre in listOf(-3.0, 3.0)) {
+            fun legs(left: Double, right: Double, hidden: Boolean = false): List<ReplayPoint?> {
+                val pose = pose(0).copy(
+                    keypoints = pose(0).keypoints.take(15) +
+                        listOf(pixel(-.2, ANKLE_HEIGHT_M, left), pixel(.2, ANKLE_HEIGHT_M, right)),
+                    confidence = List(17) { if (hidden && it == 15) .1f else .95f },
+                )
+                return ReplayBody(camera, listOf(pose), 25.0).sample(.0, base.copy(z = centre))
+            }
+            val step = legs(centre - .1, centre + .3)
+            assertEquals(centre - .1, assertNotNull(step[15]).z, .001)
+            assertEquals(centre + .3, assertNotNull(step[16]).z, .001)
+            val lunge = legs(centre + 1.0, centre - 1.0)
+            assertEquals(centre + .62, assertNotNull(lunge[15]).z, .001)
+            assertEquals(centre - .62, assertNotNull(lunge[16]).z, .001)
+            val single = legs(centre, centre + .2, hidden = true)
+            assertNull(single[15])
+            assertEquals(centre + .2, assertNotNull(single[16]).z, .001)
         }
-        // Clipping each depth separately would put both shoes at the front of the ring.
-        val step = legs(-2.35, -1.95)
-        assertEquals(-3.2, assertNotNull(step[15]).z, .001)
-        assertEquals(-2.8, assertNotNull(step[16]).z, .001)
-        val lunge = legs(-2.0, -4.0)
-        assertEquals(-2.38, assertNotNull(lunge[15]).z, .001)
-        assertEquals(-3.62, assertNotNull(lunge[16]).z, .001)
-        val single = legs(-3.0, -2.8, hidden = true)
-        assertNull(single[15])
-        assertEquals(-2.8, assertNotNull(single[16]).z, .001)
     }
 
     @Test fun shortGapsInterpolateAtSourceTimesButJumpsNeverDo() {

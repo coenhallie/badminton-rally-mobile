@@ -65,23 +65,26 @@ class TwoPlayerCorpusTest {
         for (id in CORPUS_IDS) {
             val dir = File(root, id)
             val poses = File(dir, "cloud-local/$posesName")
-            val reference = references(dir)
-            if (!poses.isFile || reference == null) {
+            val floorHits = references(dir)
+            if (!poses.isFile || floorHits == null) {
                 skip("$id: needs ${poses.path} and ${File(dir, "players_reference.json").path}")
                 continue
             }
-            val frames = maxFrame?.coerceAtMost(reference.frames) ?: reference.frames
+            val frames = maxFrame?.coerceAtMost(floorHits.frames) ?: floorHits.frames
             val raw = read(poses)
             if (gated) check(raw.frames.size == frames) { "$id: incomplete recording (${raw.frames.size} of $frames)" }
             val play = playOffsets(dir, frames)
-            val selections = selectPlayers(raw, readCorpusMarks(dir))
+            val marks = readCorpusMarks(dir)
+            val selector = NearPlayerSelector(marks, raw.header.videoWidth.toDouble(), raw.header.videoHeight.toDouble())
+            val reference = floorHits.sides.mapValues { (_, side) -> side.standing(selector) }
+            val selections = selectPlayers(raw, marks)
             println("${id.take(8)} frames=$frames play=${play?.size ?: "unavailable"}")
             val lost = cameraLostFrames(raw)
             val lostWithPose = raw.frames.count { it.frame in lost && it.persons.isNotEmpty() }
             for (selection in selections) {
                 val score = scoreSide(
                     selection.track.samples, selection.track.framesWithPose,
-                    reference.sides.getValue(selection.side), frames, lost, lostWithPose,
+                    reference.getValue(selection.side), frames, lost, lostWithPose,
                     firstFrame = raw.frames.first().frame, playOffsets = play,
                 )
                 println(row(id, selection.side.name, score, lost.size))
@@ -92,12 +95,12 @@ class TwoPlayerCorpusTest {
             val device = File(dir, "device-style/poses.raw")
             if (device.isFile) {
                 val deviceRaw = read(device)
-                val near = selectPlayers(deviceRaw, readCorpusMarks(dir)).first { it.side == CourtSide.NEAR }
+                val near = selectPlayers(deviceRaw, marks).first { it.side == CourtSide.NEAR }
                 val deviceLost = cameraLostFrames(deviceRaw)
                 val deviceLostWithPose = deviceRaw.frames.count { it.frame in deviceLost && it.persons.isNotEmpty() }
                 val score = scoreSide(
                     near.track.samples, near.track.framesWithPose,
-                    reference.sides.getValue(CourtSide.NEAR), frames, deviceLost, deviceLostWithPose,
+                    reference.getValue(CourtSide.NEAR), frames, deviceLost, deviceLostWithPose,
                     firstFrame = deviceRaw.frames.first().frame, playOffsets = play,
                 )
                 println(row(id, "NEAR-dev", score, deviceLost.size))
@@ -160,6 +163,10 @@ class TwoPlayerCorpusTest {
         return RecordingReference(ref.getValue("frames").jsonPrimitive.int,
             CourtSide.entries.associateWith { side -> sideReference(sides.getValue(side.name).jsonObject) })
     }
+
+    /** The reference holds ankles projected on the floor; a track holds where the feet are. */
+    private fun SideReference.standing(selector: NearPlayerSelector): SideReference =
+        copy(positions = positions.mapValues { (_, hit) -> checkNotNull(selector.standingFor(hit)) })
 
     private fun sideReference(side: JsonObject): SideReference = SideReference(
         empty = side["empty"]?.jsonPrimitive?.boolean ?: false,

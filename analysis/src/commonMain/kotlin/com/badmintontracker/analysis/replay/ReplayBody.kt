@@ -143,22 +143,17 @@ internal class ReplayBody(
             val v = camera.atDepth(p,depth) ?: return null
             return v.takeIf { abs(it.x-base.x)<1.8 && it.y in -.28..3.25 }
         }
-        // The track uses the ankle midpoint on the floor. Intersecting the
-        // same rays at ankle height can push BOTH far shoes well in front of
-        // that midpoint. Keep their relative depth before limiting the stride.
-        fun ankleDepth(k: Int) = pixels[k]?.let { camera.onFloor(it, .075)?.z }?.takeIf { it.isFinite() }
-        val left = ankleDepth(Coco.LEFT_ANKLE)
-        val right = ankleDepth(Coco.RIGHT_ANKLE)
-        val bias = if (base.z < 0 && left != null && right != null) (left + right) / 2 - base.z else 0.0
         for (side in 0..1) {
             val hip = 11+side
             val shoulder = 5+side
             result[hip] = lift(hip,base.z)
             result[shoulder] = lift(shoulder,base.z+.095*forward)
             val ankle = Coco.LEFT_ANKLE + side
-            val depth = if (side == 0) left else right
+            // The base is the spot under the middle of the two ankles, read at
+            // the same height. Each foot is at its own depth, within a stride.
+            val depth = pixels[ankle]?.let { camera.onFloor(it, ANKLE_HEIGHT_M)?.z }
             if (depth != null) {
-                val z = (depth - bias).coerceIn(base.z - .62, base.z + .62)
+                val z = depth.coerceIn(base.z - .62, base.z + .62)
                 result[ankle] = lift(ankle,z)?.let { it.copy(y=it.y.coerceAtLeast(.065)) }
             }
             val footDepth = result[ankle]?.z ?: base.z

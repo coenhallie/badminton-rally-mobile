@@ -36,8 +36,8 @@ class CourtReplayTest {
             val selector = NearPlayerSelector(tapped, 1920.0, 1080.0)
             assertTrue(selector.usable)
             for (z in listOf(-4.5, 4.5)) {
-                val position = pixel(.3, 0.0, z)
-                val person = PosePerson(.95f, List(17) { position }, List(17) { .95f })
+                val ankles = pixel(.3, ANKLE_HEIGHT_M, z)
+                val person = PosePerson(.95f, List(17) { ankles }, List(17) { .95f })
                 val side = if (z > 0) CourtSide.NEAR else CourtSide.FAR
                 val sample = assertNotNull(selector.select(PoseFrame(1, listOf(person)), side).sample)
                 assertEquals(6.7 + z, sample.courtPosition.y, 1e-6, "mark $bad")

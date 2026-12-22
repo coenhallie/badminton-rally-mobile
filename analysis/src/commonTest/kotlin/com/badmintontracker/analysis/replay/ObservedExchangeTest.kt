@@ -67,6 +67,19 @@ class ObservedExchangeTest {
         assertSame(result, result.includeObservedExchanges(input(), marks, players(), times.last()))
     }
 
+    @Test fun aHalfMetreStepKeepsAPlayerActiveAndSwayingDoesNot() {
+        val raw = input()
+        fun active(step: Double): Boolean {
+            val samples = times.indices.map { i ->
+                PlayerSample(i+1, Point(3.05 + if ((times[i] / 1.5).toInt() % 2 == 0) 0.0 else step, 10.2))
+            }
+            val near = PlayerSelection(CourtSide.NEAR, PlayerTrack(samples, samples.size, emptyMap()), emptyList())
+            return raw.activePlayer(near, 0, times.lastIndex)
+        }
+        assertTrue(active(.53))
+        assertFalse(active(.48))
+    }
+
     @Test fun aCameraPanAndUnevenTimestampsPreserveTheSameMovingReturn() {
         for (fps in listOf(24, 25, 30, 60)) {
             val clock = List(fps*4) { i -> 1.25 + i.toDouble()/fps + .002*(i%2) }
