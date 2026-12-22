@@ -6,15 +6,24 @@ import com.badmintontracker.analysis.geometry.Point
 import com.badmintontracker.analysis.geometry.apply
 import com.badmintontracker.analysis.geometry.calculateHomography
 import com.badmintontracker.analysis.geometry.markingErrorPx
+import com.badmintontracker.analysis.player.RejectionReason
+import com.badmintontracker.analysis.player.selectPlayers
+import com.badmintontracker.analysis.raw.RawFrame
+import com.badmintontracker.analysis.raw.RawHeader
+import com.badmintontracker.analysis.raw.RawInference
 import com.badmintontracker.shared.model.CourtKeypoints
 import com.badmintontracker.shared.model.toAnalysis
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.doubles.shouldBeLessThan
 import io.kotest.matchers.floats.plusOrMinus
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.test.Test
 
 class CourtMarkingModelTest {
@@ -485,6 +494,95 @@ class CourtMarkingModelTest {
         // Both sides of the limit are in the range.
         noted.first() shouldBeGreaterThan 0
         noted.last() shouldBe 80
+    }
+
+    /** A marking of a 1920 x 1080 video, its points in table order. */
+    private fun marked(vararg xy: Double) = CourtMarkingState(
+        1920, 1080, points = xy.toList().chunked(2) { (x, y) -> CourtPoint(x.toFloat(), y.toFloat()) },
+    )
+
+    // Courts filmed on a phone that stood low, as the court finder marked them:
+    // they fit exactly. At the far end a pixel is many centimetres deep.
+    private val low = marked(
+        615.9945, 580.96796, 1009.8512, 579.8045, 1873.3046, 897.26373, 303.15527, 1041.8121,
+        563.37305, 658.48474, 1191.8235, 646.70886, 585.0017, 626.62354, 1119.3301, 620.0557,
+        531.192, 705.8907, 1294.2153, 684.35443, 867.6406, 623.1494, 944.6793, 694.22003,
+    )
+    private val lowToo = marked(
+        727.2123, 566.0148, 1353.1614, 557.1450, 1657.9997, 816.2218, 356.0581, 829.2653,
+        606.3133, 651.7654, 1451.7389, 640.9244, 649.9948, 620.7832, 1416.0427, 610.5868,
+        552.6005, 689.8626, 1495.7566, 678.3343, 1030.6834, 615.7161, 1020.6380, 684.1417,
+    )
+
+    private fun CourtMarkingState.moved(index: Int, dx: Double, dy: Double) =
+        copy(points = points.mapIndexed { i, p -> if (i == index) CourtPoint(p.x + dx.toFloat(), p.y + dy.toFloat()) else p })
+
+    private fun CourtMarkingState.markingError() = toCourtKeypoints().toAnalysis().markingErrorPx(videoWidth)!!
+
+    /** What the analysis itself says when it is handed these marks. */
+    private fun CourtMarkingState.isRefused(): Boolean {
+        val raw = RawInference(
+            RawHeader(1, 30.0, 1, videoWidth, videoHeight, "test"),
+            listOf(RawFrame(0, 0.0, null, emptyList(), emptyList())),
+        )
+        return selectPlayers(raw, toCourtKeypoints().toAnalysis())
+            .all { RejectionReason.BAD_COURT in it.track.rejections }
+    }
+
+    @Test
+    fun marks_the_analysis_refuses_are_noted_below_seven_pixels_too() {
+        low.misfitNote.shouldBeNull()
+        lowToo.misfitNote.shouldBeNull()
+        for ((court, index, px) in listOf(
+            Triple(low, 1, 20.0), Triple(low, 10, 20.0), Triple(lowToo, 10, 25.0), Triple(lowToo, 6, 25.0),
+        )) {
+            for (dy in listOf(px, -px)) {
+                val s = court.moved(index, 0.0, dy)
+                s.isRefused() shouldBe true
+                s.markingError() shouldBeLessThan CourtMarkingSpec.MAX_MARKING_ERROR_PX
+                s.misfitNote shouldBe CourtMarkingSpec.misfitNote(index)
+            }
+        }
+    }
+
+    @Test
+    fun the_misfit_note_speaks_for_seven_pixels_or_a_refusal_and_for_nothing_else() {
+        var refusedBelow = 0
+        for (court in listOf(low, lowToo, idealMarks())) {
+            for (index in 0 until CourtMarkingSpec.TOTAL) for (px in listOf(15.0, 20.0, 25.0, 30.0)) for (d in 0 until 16) {
+                val s = court.moved(index, px * cos(d * PI / 8), px * sin(d * PI / 8))
+                val above = s.markingError() > CourtMarkingSpec.MAX_MARKING_ERROR_PX
+                val refused = s.isRefused()
+                if (refused && !above) refusedBelow++
+                s.misfitNote shouldBe if (above || refused) CourtMarkingSpec.misfitNote(index) else null
+            }
+        }
+        // Without such cases the refusal is not tested.
+        refusedBelow shouldBeGreaterThan 200
+    }
+
+    @Test
+    fun a_net_that_does_not_run_across_the_picture_is_what_the_note_is_about() {
+        // Filmed from beside the net post, 2 m up. The marks fit exactly, so no
+        // point is off, and the analysis still cannot use them.
+        val fromTheSide = marked(
+            1444.1, 503.9, 1760.6, 599.7, 159.4, 599.7, 475.9, 503.9, 960.0, 503.9, 960.0, 599.7,
+            1103.1, 503.9, 1196.6, 599.7, 816.9, 503.9, 723.4, 599.7, 1138.3, 540.0, 781.7, 540.0,
+        )
+        fromTheSide.isRefused() shouldBe true
+        fromTheSide.markingError() shouldBeLessThan 0.1
+        val note = "The net has to run across the picture. " +
+            "Check its two points, or use a video filmed from behind the court."
+        fromTheSide.misfitNote shouldBe note
+        // The net decides which half each near/far pair is on. At 3 px it leans
+        // the other way and turns them all round, which is a large error with
+        // every point close to where it belongs.
+        val leaning = fromTheSide.moved(4, 3.0, 0.0)
+        leaning.isRefused() shouldBe true
+        leaning.markingError() shouldBeGreaterThan CourtMarkingSpec.MAX_MARKING_ERROR_PX
+        leaning.misfitNote shouldBe note
+        // Both net points on one post.
+        low.copy(points = low.points.toMutableList().also { it[5] = it[4] }).misfitNote shouldBe note
     }
 
     @Test

@@ -83,10 +83,9 @@ enum class CourtFinderStatus(val note: String?, val busyLine: String?) {
      * None while the finder works: its answer is about to replace what a note
      * would be about. [FIND_FAILED] comes first after that, because it answers
      * the button the coach just pressed, and a silent failure would leave him
-     * waiting for a court that is not coming. Then marks that do not fit a
-     * court ([CourtMarkingState.misfitNote]), which would spoil the analysis
-     * whatever placed them; then the finder's other notes; then where the
-     * saved marks came from.
+     * waiting for a court that is not coming. Then marks that would spoil the
+     * analysis ([CourtMarkingState.misfitNote]), whatever placed them; then
+     * the finder's other notes; then where the saved marks came from.
      */
     fun screenNote(marking: CourtMarkingState, showsSavedMarks: Boolean): String? = when {
         isBusy -> null

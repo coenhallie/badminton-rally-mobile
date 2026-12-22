@@ -160,6 +160,11 @@ class NearPlayerSelector(
     val courtUsable: Boolean =
         courtFitResidualM != null && courtFitResidualM <= MAX_COURT_RESIDUAL_M
 
+    /**
+     * Whether an analysis takes these marks. Without them it has no positions
+     * and no 3D replay. The marking screen asks this before a run, so what
+     * makes marks unusable belongs in here and nowhere else.
+     */
     val usable: Boolean get() = courtUsable && netLineUsable
 
     internal val trackingMarks = keypoints.trackingCourt(frameWidth, frameHeight, courtFitResidualM)

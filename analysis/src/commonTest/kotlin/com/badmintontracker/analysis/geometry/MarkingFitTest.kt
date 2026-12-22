@@ -171,9 +171,9 @@ class MarkingFitTest {
     fun one_displaced_mark_is_named_among_hand_placed_ones() {
         // The other eleven carry the coach's own error here, so a small
         // displacement can be a smaller mistake than one of theirs. Where the
-        // marks read more than 7 px, which is when a point is named on screen,
-        // it must be the displaced one. 0a654e34 reads 11 px before anything
-        // is moved, so it has no single wrong mark to name.
+        // marks read more than 7 px the screen always names a point, and it
+        // must be the displaced one. 0a654e34 reads 11 px before anything is
+        // moved, so it has no single wrong mark to name.
         val noted = byHand.filter { it.name != "0a654e34" }.flatMap { court ->
             displacements.flatMap { px ->
                 displaced(court.marks, court.width, px)

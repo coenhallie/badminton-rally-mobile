@@ -6,6 +6,7 @@ import com.badmintontracker.analysis.geometry.furthestOffMark
 import com.badmintontracker.analysis.geometry.homography
 import com.badmintontracker.analysis.geometry.invert3x3
 import com.badmintontracker.analysis.geometry.markingErrorPx
+import com.badmintontracker.analysis.player.NearPlayerSelector
 import com.badmintontracker.shared.model.CourtKeypoints
 import com.badmintontracker.shared.model.toAnalysis
 
@@ -85,13 +86,19 @@ object CourtMarkingSpec {
 
     /**
      * The marking error, in pixels on a frame 1920 wide, above which the
-     * screen says the points do not fit. An error of 5 px costs the 3D replay
-     * nothing; at 10 px it loses a third of the shuttle, and some courts are
-     * refused.
+     * screen says the points do not fit, even when the analysis takes them: at
+     * 10 px the 3D replay loses a third of the shuttle.
+     *
+     * Smaller errors can still spoil an analysis. With 5 px on every mark the
+     * 3D replay usually loses nothing. But a court filmed from low down, where
+     * a pixel at the far baseline is 15 cm, is refused in 6% of draws, and
+     * another gives no camera for the 3D replay in 7%. A limit in pixels cannot
+     * tell a refusal, so the screen asks the analysis itself
+     * ([CourtMarkingState.misfitNote]).
      */
     const val MAX_MARKING_ERROR_PX = 7.0
 
-    /** The note when the marks are too far off to be a court, and the point at [index] is the worst. */
+    /** The note when the marks do not fit a court well enough, and the point at [index] is the worst. */
     fun misfitNote(index: Int): String =
         "These points don't fit a court. ${fullLabels[index]} looks furthest off: " +
             "tap it to move it, or use Find court."
@@ -99,6 +106,14 @@ object CourtMarkingSpec {
     /** The note when no court can be fitted to the marks at all, so no one point is to blame. */
     const val NO_COURT_NOTE =
         "These points don't fit a court. Clear them and tap the corners again, or use Find court."
+
+    /**
+     * The note when the marked net does not run across the picture. No one
+     * point is to blame: the two are on one spot, or the court was filmed from
+     * the side, where marks that are all in place still cannot be used.
+     */
+    const val NET_NOTE =
+        "The net has to run across the picture. Check its two points, or use a video filmed from behind the court."
 
     /** The button that runs the court finder on demand. */
     const val FIND_COURT = "Find court"
@@ -188,6 +203,16 @@ data class CourtMarkingState(
      * What to say when these marks do not fit a court, or null when they do or
      * the marking is not complete.
      *
+     * Never null for marks the analysis would refuse. Whether it would is
+     * asked of the selector that decides it there
+     * ([NearPlayerSelector.usable]): the coach would otherwise wait for a whole
+     * analysis to find no positions in it.
+     *
+     * The net comes before the point that is furthest off, because it decides
+     * which half each near/far pair is on. A net that does not run across the
+     * picture can turn those pairs round, and the point named would be one that
+     * is in its place.
+     *
      * Worked out once per marking: naming the point takes about a hundred small
      * fits, and the screens ask on every redraw, which on iOS is every frame
      * of a pinch.
@@ -196,8 +221,12 @@ data class CourtMarkingState(
         if (!isComplete) return@lazy null
         val marks = toCourtKeypoints().toAnalysis()
         val error = marks.markingErrorPx(videoWidth) ?: return@lazy CourtMarkingSpec.NO_COURT_NOTE
-        if (error <= CourtMarkingSpec.MAX_MARKING_ERROR_PX) return@lazy null
-        marks.furthestOffMark()?.let(CourtMarkingSpec::misfitNote) ?: CourtMarkingSpec.NO_COURT_NOTE
+        val selector = NearPlayerSelector(marks, videoWidth.toDouble(), videoHeight.toDouble())
+        when {
+            !selector.netLineUsable -> CourtMarkingSpec.NET_NOTE
+            selector.usable && error <= CourtMarkingSpec.MAX_MARKING_ERROR_PX -> null
+            else -> marks.furthestOffMark()?.let(CourtMarkingSpec::misfitNote) ?: CourtMarkingSpec.NO_COURT_NOTE
+        }
     }
 
     /** Same mapping as desktop handleCanvasClick: display coords -> source pixels. */
