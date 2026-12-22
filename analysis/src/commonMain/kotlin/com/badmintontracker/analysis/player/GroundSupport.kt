@@ -3,6 +3,14 @@ package com.badmintontracker.analysis.player
 import kotlin.math.abs
 
 /**
+ * How far back and forth together the far ankles read when they are off the
+ * floor, metres. The smallest such dip in the recordings, from a phone 2.3 m
+ * up, is 1.64 m between shoes; it was 1.71 m between ankles read as on the
+ * floor.
+ */
+private const val RAISED_DIP_M = 1.6
+
+/**
  * A raised pair of ankles can project well past the far baseline and back in
  * a few frames. Flag only a rapid depth reversal with continuous observations
  * on both sides and a plausible path between its edges. This is a floor
@@ -29,7 +37,7 @@ internal fun unsupportedFarFrames(track: PlayerTrack?, clock: CourtClock): Set<I
 
         val before = a.courtPosition.y - y
         val after = b.courtPosition.y - y
-        if (minOf(before, after) < .45 || before + after < 1.7) continue
+        if (minOf(before, after) < .45 || before + after < RAISED_DIP_M) continue
         var rapid = false
         var consistent = true
         for (j in left+1..right) {
