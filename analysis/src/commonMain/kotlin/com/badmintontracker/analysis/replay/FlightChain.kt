@@ -20,7 +20,7 @@ private const val UNSEEN_FLIGHT = .45
 /** A soft net shot changes the shuttle's speed by little more, in px/s at 1920 wide. */
 private const val MIN_TURN = 160
 /** In flight a shuttle moves on in this many seconds. */
-private const val STILL = .3
+internal const val STILL = .3
 /** In detections explained. Keeps a flight whole unless a hit explains them clearly better. */
 internal const val HIT_COST = 6
 /** A tall player's jump smash. The pixels hardly show a smash at the camera, but nobody hits it higher. */

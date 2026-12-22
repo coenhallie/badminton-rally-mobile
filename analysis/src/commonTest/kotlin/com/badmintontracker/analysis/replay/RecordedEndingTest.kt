@@ -87,35 +87,59 @@ class RecordedEndingTest {
         assertReturned(run, 39, view.chain(seen), -1)
     }
 
-    @Test fun aLastClearIsFollowedPastItsTopWhenTheLightsHideItForAMoment() {
-        val court = CourtKeypoints(
-            Point(616.0,581.0), Point(1009.9,579.8), Point(1873.3,897.3), Point(303.2,1041.8),
-            Point(563.4,658.5), Point(1191.8,646.7), Point(585.0,626.6), Point(1119.3,620.1),
-            Point(531.2,705.9), Point(1294.2,684.4), Point(867.6,623.1), Point(944.7,694.2),
-        )
-        val frames = """
-            1077,549 - - 1109,482 1126,447 1145,413 1162,379 1178,347 1194,317 1209,290
-            1225,264 1239,240 1259,212 - - - 1319,130 1331,119 1344,103 1360,90
-            1373,80 1388,68 1400,62 1414,53 1429,49 1442,45 1455,43 1467,44 1481,45 1491,48
-            1507,52 - - 1545,84 1557,97 1569,114 1580,135 1592,154 1604,177 1615,203
-            1625,230 1631,254 1646,297 1655,327 1665,364 1674,401 1682,438 1690,479 1697,525 1704,566
-            1709,609 1716,657 1722,705 1728,756
-        """.trim().split(Regex("\\s+")).mapIndexed { i, pair ->
-            val at = pair.takeIf { it != "-" }?.split(',')?.map { it.toFloat() }
-            RawFrame(i+1, i/30.0, at?.let { (x,y) -> RawShuttle(x, y, 1f, true) }, emptyList(), emptyList())
+    private val club = CourtKeypoints(
+        Point(616.0,581.0), Point(1009.9,579.8), Point(1873.3,897.3), Point(303.2,1041.8),
+        Point(563.4,658.5), Point(1191.8,646.7), Point(585.0,626.6), Point(1119.3,620.1),
+        Point(531.2,705.9), Point(1294.2,684.4), Point(867.6,623.1), Point(944.7,694.2),
+    )
+    /** The last clear of a rally in the club. The lights hide it for a moment. */
+    private val clear = """
+        1077,549 - - 1109,482 1126,447 1145,413 1162,379 1178,347 1194,317 1209,290
+        1225,264 1239,240 1259,212 - - - 1319,130 1331,119 1344,103 1360,90
+        1373,80 1388,68 1400,62 1414,53 1429,49 1442,45 1455,43 1467,44 1481,45 1491,48
+        1507,52 - - 1545,84 1557,97 1569,114 1580,135 1592,154 1604,177 1615,203
+        1625,230 1631,254 1646,297 1655,327 1665,364 1674,401 1682,438 1690,479 1697,525 1704,566
+        1709,609 1716,657 1722,705 1728,756
+    """.trim().split(Regex("\\s+")).map { pair -> pair.takeIf { it != "-" }?.split(',')?.let { (x,y) -> Point(x.toDouble(),y.toDouble()) } }
+
+    /** The flights of the last clear, followed by [more]. The hands of the players are seen at [wrists] m. */
+    private fun clearFlights(more: List<Point> = emptyList(), wrists: Double? = null): List<Flight> {
+        val view = assertNotNull(ReplayCamera.calibrate(club, 1920, 1080))
+        val frames = (clear+more).mapIndexed { i, at ->
+            RawFrame(i+1, i/30.0, at?.let { RawShuttle(it.x.toFloat(), it.y.toFloat(), 1f, true) }, emptyList(), emptyList())
         }
         val players = CourtSide.entries.map { side ->
             val feet = frames.mapIndexed { i, f ->
-                PlayerSample(f.frame, if (side == CourtSide.FAR) Point(4.93, 3.01) else Point(4.15, 9.26+.07*i))
+                PlayerSample(f.frame, if (side == CourtSide.FAR) Point(4.93, 3.01) else Point(4.15, 9.26+.07*minOf(i,clear.size-1)))
             }
-            PlayerSelection(side, PlayerTrack(feet, feet.size, emptyMap()), emptyList())
+            val poses = if (wrists == null) emptyList() else feet.mapIndexed { i, foot ->
+                val joints = List(17) { joint ->
+                    val x = foot.courtPosition.x-3.05+when (joint) { 9 -> -.35; 10 -> .35; else -> 0.0 }
+                    assertNotNull(view.project(ReplayPoint(x, wrists, foot.courtPosition.y-6.7)))
+                }
+                PlayerPose(foot.frame, frames[i].timestamp, joints, List(17) { if (it == 9 || it == 10) .9f else 0f })
+            }
+            PlayerSelection(side, PlayerTrack(feet, feet.size, emptyMap()), poses)
         }
-        val view = assertNotNull(ReplayCamera.calibrate(court, 1920, 1080))
-        val path = view.flights(RawInference(RawHeader(2, 30.0, frames.size, 1920, 1080, "test"), frames), players).single().path
+        return view.flights(RawInference(RawHeader(2, 30.0, frames.size, 1920, 1080, "test"), frames), players)
+    }
+
+    @Test fun aLastClearIsFollowedPastItsTopWhenTheLightsHideItForAMoment() {
+        val path = clearFlights().single().path
         assertTrue(path.first().time < .15 && path.first().point.z < 0, "${path.first()}")
         assertTrue(path.last().point.z > 5, "${path.last()}")
         val top = path.maxBy { it.point.y }
         assertTrue(top.point.y > 4 && path.last().time-top.time > .4, "$top to ${path.last()}")
+    }
+
+    /** The settled flight ends 12 frames before the last of [clear]. What is left of it is no shot, wherever the hands are. */
+    @Test fun aLastClearThatComesDownWasNotHitAgain() {
+        val last = assertNotNull(clear.last())
+        for ((frames, wrists) in listOf(0 to null, 3 to null, 3 to 1.6, 3 to 2.2)) {
+            val fall = List(frames) { Point(last.x+6*(it+1), last.y+50*(it+1)) }
+            val flights = clearFlights(fall+List(40) { Point(last.x+6*frames+it%3-1, last.y+50*frames+it%2) }, wrists)
+            assertEquals(1, flights.size, "down $frames frames later, wrists at $wrists: ${flights.map { it.end to it.path.first() }}")
+        }
     }
 
     @Test fun aFewFramesBeforeALandingAreNotAFlight() {

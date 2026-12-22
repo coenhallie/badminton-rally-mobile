@@ -80,14 +80,15 @@ If the receiver disappears behind the opponent, a floor ring can show the estima
 
 The chain above only finds shots that cross the net to the other player. The shot that ends a rally usually does not. `LastShot.kt` looks for it where no flight follows within 3.1 s of a settled one, so it cannot take the place of a return the chain found. The player the shuttle came to is the one who hits it.
 
-The shot can end in two ways. It comes down on the floor on either side of the net, or the net stops it at or below the tape and it falls from there. The app draws a net shot and its fall as one shot. `Flight.end` stores which of the two it was.
+The shot can end in two ways. It comes down on the floor on either side of the net, or the net stops it and it falls from there. The stop has to be at least 15 cm below the tape. Closer to the tape a stopped shuttle and one that tumbled over look the same. The app draws a net shot and its fall as one shot. `Flight.end` stores which of the two it was.
 
 A shot is only shown when all of this holds:
 
-- The shuttle leaves within 300 ms of arriving, from within a racket's reach of the player's wrist and above 25 cm. A shuttle that stays where it is was not hit.
+- The shuttle turns within 300 ms of arriving. Over the next 100 ms its velocity across the view differs by at least 1.5 m/s from what it would be flying on. Otherwise the settled flight was cut short and the shuttle only fell on. In the reference clips, 128 landings cut short read at most 1.3 m/s, and 331 of 340 returns read more than 1.5. A shot straight at or away from the camera hardly turns in the picture, so it can be missed.
+- It is hit in the air: above 25 cm, and not where the shuttle has come to a stop.
+- The shot starts within 2.2 m of where that flight ended. When the player's wrist is in view, it also starts within a racket's reach of it. Without a wrist only the turn says that somebody hit it.
 - After it lands it stays below half a metre and slides less than three metres. It comes no closer than 30 cm to any wrist, because then somebody caught it or picked it up.
-- When tracking stops at the landing, the other player was seen and could not reach the shuttle. Otherwise it may have been returned.
-- The path explains more of what was seen than a fall from the net without a hit, or than a longer flight that reaches the other player.
+- The path explains more of what was seen than a flight that reaches the other player, and more than a fall from the net without a hit. When the shuttle was seen for less than 100 ms after it landed, it has to be clearly more than the flight, because the shot may have been returned.
 
 A last shot counts in the shot list. The rally runs until it is down, and the next flight starts a new one. Nobody received it, so it gives no racket contact, receiver, shot type or ending check. The net clearance is only shown for a shot that passed over the net.
 
@@ -199,7 +200,19 @@ Five clips of two to three minutes or less: an arena recording, a second clip of
 
 With the far player removed from the same recordings, positions went from 2/266 to 210/266. No position was wrong after the change; the rest are missing. One of the 149 shots runs the wrong way. Reconstruction takes one to six seconds per clip on a laptop. It has not been timed on a phone.
 
-**Last shots.** With both players tracked, the solver finds four last shots in the five clips: one into the net, one that falls beside the court and two smashes that land. All four match the video. The check above only compares pictures, so a shot with the wrong hitter could still score there. That is why we looked at every last shot, also with three other sets of detections for the same clips. We also tested how easily a rally in progress is taken for a finished one. For each of 121 flights that were returned, we acted as if the solver had missed the return. With all later detections in place, one return was taken for a last shot: a tight net shot picked up just above the floor. With tracking lost at the end of the return, none was.
+**Last shots.** With both players tracked, the solver finds one last shot in the five clips. It falls beside the court on the side of the player who hit it. The check above only compares pictures, so a shot with the wrong hitter could still score there. That is why we looked at every last shot, also with three other sets of detections for the same clips. Together the four sets give six different ones. Five match the video. In the sixth the racket passes the shuttle, but the video does not show whether it touched it.
+
+We also tested how easily something else is taken for a last shot, on all four sets. In each test the right answer is that there is none.
+
+| What the solver was given | Taken for a last shot |
+|---|---:|
+| A flight that lands, settled up to 0.1-0.5 s before it does | 0 of 274 |
+| A flight that was returned, with the return missed by the solver | 5 of 301 |
+| The same, and tracking lost at the end of the return | 0 of 301 |
+| The same, and tracking lost three quarters of the way | 2 of 301 |
+| The same, and tracking lost halfway | 1 of 301 |
+
+The five are two returns, each seen in two or three of the sets. A shot that clips the tape and drops just behind it can be drawn as one the net stopped, because one camera cannot tell the two sides of the net apart there.
 
 ### Feet at ankle height on 22 December 2026
 

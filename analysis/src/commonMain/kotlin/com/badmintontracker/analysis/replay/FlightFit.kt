@@ -28,6 +28,8 @@ private const val MIN_SIDE_DEPTH = .4
 internal const val RESTING = .03
 /** The error of the marks and of a single frame, along the court. */
 private const val AT_NET = .3
+/** The same in height, where the marks place the tape. */
+private const val AT_TAPE = .15
 /** How fast a shuttle still moves once the net has stopped it, in m/s. */
 private const val NET_DROP_SPEED = 2
 
@@ -59,6 +61,14 @@ private fun integrate(p: DoubleArray, times: DoubleArray): List<ReplayPoint> {
         time = it
         ReplayPoint(x,y,z)
     }
+}
+
+/** Where the shuttle would be at [times] after the end of [path] when nothing touches it. */
+internal fun fliesOn(path: List<TimedPoint>, vararg times: Double): List<ReplayPoint> {
+    val (a, b) = path.takeLast(2)
+    val dt = b.time-a.time
+    val state = doubleArrayOf(b.point.x,b.point.y,b.point.z,(b.point.x-a.point.x)/dt,(b.point.y-a.point.y)/dt,(b.point.z-a.point.z)/dt,DRAG)
+    return integrate(state,doubleArrayOf(b.time,*times)).drop(1)
 }
 
 internal fun netHeight(x: Double) = 1.524 + .026 * (x / 3.05).pow(2)
@@ -328,8 +338,11 @@ private fun ReplayCamera.fitFrom(
     return FlightFit(Flight(path.mapIndexed { j,q -> TimedPoint(samples[j].time,q) },median,gap?.let { max(0.0,it) }),loss,side,errors)
 }
 
-/** Within the error of the marks of the net itself. */
-internal fun ReplayPoint.isAtNet() = abs(z) < AT_NET && y < netHeight(x)+.15
+/**
+ * In the net, clearly below the tape. At the tape a shuttle that the net
+ * stopped and one that tumbled over it are the same within the error of the marks.
+ */
+internal fun ReplayPoint.isAtNet() = abs(z) < AT_NET && y in -AT_TAPE..netHeight(x)-AT_TAPE
 
 /** From the player on [side] to where it ends. */
 internal fun ReplayCamera.fitToEnd(side: Int, samples: List<Observation>, to: FlightEnd): FlightFit? =
