@@ -66,14 +66,21 @@ Both Android and iOS call the same Kotlin reconstruction through `LocalAnalysisC
 
 If the receiver disappears behind the opponent, a floor ring can show the estimated position through the shared turn. The bounding positions must be on the correct side, within one metre of each other, no more than 450 ms apart and each within 300 ms of the turn. The app draws no skeleton or racket for the ring. It leaves the recorded player track, heatmap, contact list and error estimates unchanged.
 
-### Recovering the final flight
+### How hits and flights are found
 
-The shared Kotlin solver retries a rejected segment ending within 450 ms of the end of a continuous detection run. It preserves accepted paths. A retry still needs the normal camera, net crossing and fit checks.
+`FlightChain.kt` solves the hits and the flights of one stretch of play together. A turn in the picture only proposes a hit. So do the edges of a gap and a shuttle falling within a player's reach, because a smash straight at the camera hardly turns at all. Every span between two proposals is tried as one flight from each side of the net. The sequence that explains the most detections with the fewest hits wins.
 
-- After a sustained descent and short upward reversal, the solver tries ending the path one observation earlier. It requires a low endpoint within 25 cm of the floor, a small image error and close agreement with the last retained observation. This does not establish a landing or line call.
-- An overhead reply can continue in the same direction on screen. The solver tests the closest plausible elevated wrist and, if needed, the immediately preceding observation within 50 ms. The wrist must belong to the player on the contact side. Both flights must fit independently, then cross the net again after fitting to a shared contact. The two resulting positions must agree within 45 cm.
-- An exit and reappearance in the top 2% of the image can extend the review window across a gap of up to 180 ms if the vertical turn, horizontal movement and available camera tracking support it. The 3D solver keeps its 120 ms gap limit. No video markers are generated inside the gap.
-- Review can also follow a rising or falling shuttle through a gap of up to 180 ms. Three observations on each side must agree with the direction and speed across the gap after camera compensation. This changes only the review timing.
+- **Missing far player.** Only the player on the hitting side constrains a contact. If that player was not tracked, the fit relies on the shuttle and the net alone. It no longer turns the flight around to reach the opponent.
+- **Hidden stretches.** A flight continues above the picture for up to 2.4 s and through other gaps for up to 360 ms. The path is drawn there as an estimate. The yellow video marker still needs a real detection.
+- **Contact.** The two flights around a hit settle its frame. A contact above 3.1 m counts against them. Consecutive flights must meet on the same side of the net, within 2.2 m.
+- **Doubtful direction.** A few frames in mid-air can fit both ways round. Such a flight is shown only when a clear neighbour settles who hit it. Otherwise it is left out.
+- **Serve.** A server letting go of the shuttle is recognised as free fall and is not shown as a flight.
+
+Review timing keeps its own rules. An exit and reappearance in the top 2% of the image can extend the review window across a gap of up to 180 ms if the vertical turn, horizontal movement and available camera tracking support it. Review can also follow a rising or falling shuttle through a gap of up to 180 ms. Three observations on each side must agree with the direction and speed across the gap after camera compensation.
+
+### Recordings with repeated pictures
+
+A 25 fps recording saved at 30 fps shows every fifth picture twice. The shuttle then seems to stop and jump, which looks like a hit. The cloud worker finds these repeats, runs TrackNet on distinct pictures only, and stores when each picture was really taken as `contentTimes` in RAWI version 3. The solver works on that clock and `RepeatedFrames.kt` puts the result back on the video's own frames. The on-device pass does not look for repeats yet.
 
 ### Keeping an exchange together
 
@@ -152,11 +159,30 @@ The companion worker in `badminton-tracker/backend` carries direct, zero-based T
 
 Both mobile clients reconstruct from RAWI during analysis or import. A counted v3 player track can end with one optional `replay1` JSON record holding source timestamps, fitted flights and optional rally review cues. Local review uses the unpadded rally windows and flight groups. With only fitted flights available it derives the cues from those flights. This does not recut existing clips or move annotations. The track and extension are replaced in the same atomic write within the existing account and source directories. A missing or unreadable extension falls back to player positions.
 
+RAWI version 3 adds `contentTimes`. Apps built before it reject version 3 files, so ship the app before deploying the worker that writes them. The new app still reads versions 1 and 2. The new worker runs three to four times as many TrackNet passes per video. Saved replays keep their old flights until the recording is analysed again.
+
 The updated worker was deployed on 21 December 2026. At download, both clients fetch the existing clip times for that video and locate the corresponding frames by presentation time. If the lookup fails, player tracks and the unsegmented replay remain available. For an older cached cloud replay, choose **Refresh cloud replay** in **Analysis → Replay** to fetch an updated file. If the server still has only poses, the source recording needs processing again. Refreshing the download does not start another GPU job.
 
 For 3D fitting a YOLO candidate can supply a missing observation. When TrackNet saw the shuttle within 120 ms, the candidate must be reachable from the nearest such point on each available side. This uses camera-stabilized pixels, the existing 3,000 px/s movement limit at 1920 pixels wide, and a 16 px tolerance between detectors. A lower confidence candidate that passes the same confidence floor can still win if the strongest one fails this check.
 
 ## Validation
+
+### Joint solver check on 22 December 2026
+
+Five clips of two to three minutes or less: an arena recording, a second clip of it that was not used for tuning, a broadcast match and two phone recordings. The reference positions and hits were marked by AI annotators who did not see the tracker's output. They are not human labels. A position counts when the 3D path, projected into the video, is within 30 pixels of the mark.
+
+"Before" is the solver of 21 December on the deployed worker's shuttle track. "After" adds the joint solver and the new worker track.
+
+| Clip | 3D positions before | after | Hits before | after | Shots the right way before | after |
+|---|---|---|---|---|---|---|
+| Arena, used for tuning | 24/85 | 74/85 | 21/60 | 54/60 | 15/50 | 45/50 |
+| Arena, not used for tuning | 19/49 | 37/49 | - | - | - | - |
+| Broadcast | 27/76 | 69/76 | 47/85 | 82/85 | 29/77 | 71/77 |
+| Phone 1 | 0/19 | 14/19 | 0/8 | 7/8 | 0/7 | 6/7 |
+| Phone 2 | 12/37 | 24/37 | 8/20 | 15/20 | 4/15 | 13/15 |
+| **Total** | **82/266** | **218/266** | **76/173** | **158/173** | **48/149** | **135/149** |
+
+With the far player removed from the same recordings, positions went from 2/266 to 208/266. No position was wrong after the change; the rest are missing. One of the 149 shots runs the wrong way. Reconstruction takes one to six seconds per clip on a laptop. It has not been timed on a phone.
 
 ### Cloud replay check on 21 December 2026
 
