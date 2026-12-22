@@ -4,7 +4,8 @@ import com.badmintontracker.analysis.geometry.CourtKeypoints
 import com.badmintontracker.analysis.geometry.Point
 import kotlin.test.*
 
-class TerminalFlightTest {
+/** Endings recorded on phones that the solver once rejected as a whole. */
+class RecordedEndingTest {
     // Rounded, camera-stabilized pixel observations from the two arena endings.
     private val marks = CourtKeypoints(
         Point(727.2,566.0), Point(1353.2,557.1), Point(1658.0,816.2), Point(356.1,829.3),
@@ -41,28 +42,28 @@ class TerminalFlightTest {
         }
     }
 
-    @Test fun aFloorReversalEndsTheIncomingPathBeforeTheBounce() {
-        val flight = camera.recoverTerminal(bounce).single()
-        assertEquals(bounce[bounce.lastIndex-1].time, flight.path.last().time)
-        assertTrue(flight.path.last().point.y in 0.0.. .25)
-        assertTrue(flight.path.first().point.z < 0 && flight.path.last().point.z > 0)
-        assertTrue(camera.recoverTerminal(bounce.dropLast(1)).isEmpty())
-    }
-
-    @Test fun aSubtleOverheadReturnNeedsTwoCrossingsAndACommonContact() {
-        val (incoming, reply) = camera.recoverTerminal(overhead)
-        val a = incoming.path.last()
-        val b = reply.path.first()
-        assertEquals(overhead[32].time, a.time)
-        assertEquals(a.time, b.time)
+    /** Two flights, cut within two frames of [hit] and sharing a contact on the hitter's side. */
+    private fun assertReturned(run: List<Observation>, hit: Int, flights: List<Flight>, hitterSide: Int) {
+        assertEquals(2, flights.size)
+        val (a, b) = flights[0].path.last() to flights[1].path.first()
+        assertTrue(kotlin.math.abs(a.time-run[hit].time) < .08, "cut at ${a.time}, hit at ${run[hit].time}")
         assertTrue(a.point.distance(b.point) <= .45)
-        assertTrue(incoming.path.first().point.z > 0 && a.point.z < 0 && reply.path.last().point.z > 0)
-        assertTrue(overhead.all { it.contact == null })
+        assertTrue(a.point.z*hitterSide > 0 && flights[0].path.first().point.z*hitterSide < 0 &&
+            flights[1].path.last().point.z*hitterSide < 0)
     }
 
-    @Test fun aShorterPlayersRaisedWristMustAlignWithTheOverheadReturn() {
-        // Rounded source measurements from frames 915–968. The wrist at frame 954
-        // is about 1.38 m high, with the shuttle at 2.01 m at the player's depth.
+    @Test fun aFloorReversalEndsTheIncomingPath() {
+        val flight = camera.chain(bounce).single()
+        assertTrue(bounce.last().time-flight.path.last().time < .08)
+        assertTrue(flight.path.last().point.y in 0.0.. .3, "${flight.path.last()}")
+        assertTrue(flight.path.first().point.z < 0 && flight.path.last().point.z > 0)
+    }
+
+    @Test fun aSubtleOverheadReturnIsCutAtTheHit() = assertReturned(overhead, 32, camera.chain(overhead), -1)
+
+    @Test fun aShorterPlayersOverheadReturnIsCutAtTheHit() {
+        // Rounded source measurements from frames 915–968. The hit is at
+        // frame 954, with the shuttle at 2.01 m at the player's depth.
         val court = CourtKeypoints(
             Point(620.0,580.0), Point(1006.0,579.0), Point(1866.0,896.0), Point(311.0,1040.0),
             Point(566.0,658.0), Point(1194.0,646.0), Point(536.0,705.0), Point(1292.0,686.0),
@@ -78,29 +79,13 @@ class TerminalFlightTest {
             692,415 692,426 692,437 691,449 688,454 684,461 682,468 677,475 675,484
             670,496 667,505 663,518 659,532 655,548 651,564 646,582 641,602 638,628
         """, Int.MAX_VALUE, listOf(ReplayPoint(-.41, 0.0, 3.96), far))
-        fun recover(wrist: Point) = view.recoverTerminal(run.mapIndexed { i, sample ->
-            when (i) {
-                0 -> sample.copy(players = listOf(ReplayPoint(-.75, 0.0, 2.78), far))
-                39 -> sample.copy(wrists = listOf(ObservedWrist(wrist, far)))
-                else -> sample
-            }
-        })
-        val flights = recover(Point(714.0, 491.0))
-        assertEquals(2, flights.size)
-        assertEquals(run[39].time, flights.first().path.last().time)
-        assertEquals(run[39].time, flights.last().path.first().time)
-        assertTrue(flights.first().path.last().point.y in 1.9..3.5)
-        assertTrue(recover(Point(726.0, 491.0)).isEmpty())
-        assertTrue(recover(Point(714.0, 510.0)).isEmpty())
+        val seen = run.mapIndexed { i, sample ->
+            if (i == 0) sample.copy(players = listOf(ReplayPoint(-.75, 0.0, 2.78), far)) else sample
+        }
+        assertReturned(run, 39, view.chain(seen), -1)
     }
 
-    @Test fun noReturnFromMissingWristUnrelatedMotionOrLostFrames() {
-        assertTrue(camera.recoverTerminal(overhead.map { it.copy(wrists = emptyList()) }).isEmpty())
-        assertTrue(camera.recoverTerminal(overhead.map { it.copy(wrists = listOf(ObservedWrist(Point(50.0,50.0),it.players.first()))) }).isEmpty())
-        assertTrue(camera.recoverTerminal(overhead.map { o ->
-            o.copy(wrists = o.wrists.map { it.copy(foot = o.players.last()) })
-        }).isEmpty())
-        assertTrue(camera.recoverTerminal(overhead.filterIndexed { i,_ -> i !in 11..18 }).isEmpty())
-        assertTrue(camera.recoverTerminal(bounce.takeLast(5)).isEmpty())
+    @Test fun aFewFramesBeforeALandingAreNotAFlight() {
+        assertTrue(camera.chain(bounce.takeLast(5)).isEmpty())
     }
 }

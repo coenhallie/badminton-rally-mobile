@@ -24,21 +24,30 @@ internal const val MIN_FLIGHT = .22
 internal const val MAX_FLIGHT = 3.2
 private const val MIN_SIDE_DEPTH = .4
 
-/** Midpoint integration with quadratic air resistance. Source PTS can be irregular. */
+/** Runge-Kutta integration with quadratic air resistance. Source PTS can be irregular. */
 private fun integrate(p: DoubleArray, samples: List<Observation>): List<ReplayPoint> {
     var x = p[0]; var y = p[1]; var z = p[2]
     var u = p[3]; var v = p[4]; var w = p[5]
+    val drag = p[6]
     var time = samples.first().time
     return samples.map {
         val dt = it.time-time
-        val steps = ceil(dt*120).toInt().coerceAtLeast(1)
+        // A smash loses half its speed in 60 ms. Later the flight is smooth.
+        val steps = ceil(dt*(12+.5*sqrt(u*u+v*v+w*w))).toInt().coerceAtLeast(1)
         val h = dt/steps
         repeat(steps) {
-            val k = 1-.5*h*p[6]*sqrt(u*u+v*v+w*w)
-            val a = u*k; val b = v*k-.5*h*GRAVITY; val c = w*k
-            val drag = -h*p[6]*sqrt(a*a+b*b+c*c)
-            x += h*a; y += h*b; z += h*c
-            u += a*drag; v += b*drag-GRAVITY*h; w += c*drag
+            val k1 = -drag*sqrt(u*u+v*v+w*w)
+            val au = k1*u; val av = k1*v-GRAVITY; val aw = k1*w
+            val u2 = u+h/2*au; val v2 = v+h/2*av; val w2 = w+h/2*aw
+            val k2 = -drag*sqrt(u2*u2+v2*v2+w2*w2)
+            val bu = k2*u2; val bv = k2*v2-GRAVITY; val bw = k2*w2
+            val u3 = u+h/2*bu; val v3 = v+h/2*bv; val w3 = w+h/2*bw
+            val k3 = -drag*sqrt(u3*u3+v3*v3+w3*w3)
+            val cu = k3*u3; val cv = k3*v3-GRAVITY; val cw = k3*w3
+            val u4 = u+h*cu; val v4 = v+h*cv; val w4 = w+h*cw
+            val k4 = -drag*sqrt(u4*u4+v4*v4+w4*w4)
+            x += h/6*(u+2*u2+2*u3+u4); y += h/6*(v+2*v2+2*v3+v4); z += h/6*(w+2*w2+2*w3+w4)
+            u += h/6*(au+2*bu+2*cu+k4*u4); v += h/6*(av+2*bv+2*cv+k4*v4-GRAVITY); w += h/6*(aw+2*bw+2*cw+k4*w4)
         }
         time = it.time
         ReplayPoint(x,y,z)
@@ -63,13 +72,13 @@ private fun clearance(path: List<ReplayPoint>): Double? {
 
 /** Levenberg–Marquardt on seven variables: launch xyz, velocity xyz, drag.
  * Pivot the damped normal equations, rejecting singular or divergent trials. */
-private fun refine(seed: DoubleArray, residuals: (DoubleArray) -> DoubleArray): Pair<DoubleArray, Double> {
+private fun refine(seed: DoubleArray, hopeless: Double, residuals: (DoubleArray) -> DoubleArray): Pair<DoubleArray, Double> {
     var p = seed
     var r = residuals(p)
     var loss = r.sumOf { it*it }
     var lambda = .01
-    repeat(22) {
-        if (!loss.isFinite()) return p to loss
+    repeat(22) { step ->
+        if (!loss.isFinite() || (step == 7 && loss > hopeless)) return p to loss
         val jac = Array(N) { j ->
             val h = max(1.0,abs(p[j]))*1e-5
             val q = residuals(p.copyOf().also { it[j] += h })
@@ -123,7 +132,12 @@ internal fun ReplayCamera.fit(samples: List<Observation>): Flight? {
     return best.flight
 }
 
-internal fun FlightFit.isAsLikelyAs(other: FlightFit): Boolean = max(loss, other.loss) < 1.2 * min(loss, other.loss)
+/**
+ * A few frames in mid-air often fit both ways round. The better one is only
+ * right when it is better by more than errors in the marks and feet explain.
+ */
+internal fun FlightFit.isAsLikelyAs(other: FlightFit): Boolean =
+    max(loss, other.loss) < 1.2 * min(loss, other.loss) || abs(loss-other.loss) < 150
 
 /** The best flight launched from each side of the net, where one fits at all. */
 internal fun ReplayCamera.fits(samples: List<Observation>): List<FlightFit> {
@@ -231,13 +245,15 @@ private fun ReplayCamera.fitFrom(side: Int, samples: List<Observation>): FlightF
     }
     // A long flight can be a flat drive or a high clear with much the same
     // ends. The refinement only finds the one it starts near.
+    // Far above what the error limits below let through.
+    val hopeless = 2000.0+400*samples.count { it.weight > 0 }
     val lifts = if (dt < .8) listOf(8.0) else listOf(6.0,10.0,16.0)
-    val (best,loss) = lifts.mapNotNull { lift -> seed(lift)?.let { refine(it,::residuals) } }
+    val (best,loss) = lifts.mapNotNull { lift -> seed(lift)?.let { refine(it,hopeless,::residuals) } }
         .filter { it.second.isFinite() }.minByOrNull { it.second } ?: return null
     if (hypot(hypot(best[3],best[4]),best[5]) > 135) return null
     val path = integrate(best,samples).mapIndexed { j,q ->
-        // The detector follows a landed shuttle for a frame or two.
-        if (j >= samples.size-2 && q.y in -.25..0.0) q.copy(y = 0.0) else q
+        // Hit just above the floor, or followed for a frame or two after landing.
+        if ((j <= 1 || j >= samples.size-2) && q.y in -.25..0.0) q.copy(y = 0.0) else q
     }
     if (path.any { it.y !in 0.0..12.0 || abs(it.x)>4.5 || abs(it.z)>8.5 }) return null
     if (path.first().z*side <= 0) return null

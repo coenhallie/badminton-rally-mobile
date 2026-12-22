@@ -169,6 +169,16 @@ class FlightChainTest {
         assertEquals(emptyList(), solve(Scene(alone, serve, s.players, s.content)).flights)
     }
 
+    @Test fun aFewMidAirFramesNeverShowAShotBackwards() {
+        // A low serve seen only between the server's body and the receiver's shirt.
+        val serve = rally(ReplayPoint(-.3, 1.0, 2.2) to .8, ReplayPoint(-.8, 1.3, -2.6) to 1.5, ReplayPoint(.4, 2.2, 5.0) to 0.0)
+        val s = scene(serve, seen = { t, p -> p.y >= 0 && (t > serve[1].start || t-serve[0].start in .13.. .43) })
+        for (flight in solve(s).flights) {
+            val shot = serve.last { it.start <= flight.path[flight.path.size/2].time }
+            assertTrue(flight.path.first().point.z*shot.from.z > 0, "${flight.path.first()}")
+        }
+    }
+
     @Test fun repeatedPicturesDoNotBendTheFlight() {
         // 25 pictures a second in a 30 fps file: every sixth frame repeats the fifth.
         fun content(i: Int): Double { val k = i - i/6; return (if (i%6 == 5) k-1 else k)/25.0 }
