@@ -19,10 +19,13 @@ fun Phase1Output.includeFlightRallies(solved: SolvedFlights, duration: Double): 
     withAdditionalRallies(solved.raw.flightRallies(solved.flights), duration)
 
 /**
- * Flights that follow each other soon enough are shots of one rally. That the players take turns
- * needs no check: the solver starts a flight on the side where the last one arrived, unless there
- * was time for one it missed. A last shot is a shot like any other, hit by the player the shuttle
- * came to. After it the rally is over.
+ * Flights that follow each other soon enough are shots of one rally. A last shot is a shot like any
+ * other, hit by the player the shuttle came to. After it the rally is over.
+ *
+ * Nothing here checks that the players take turns. Within one stretch of play the solver only starts
+ * a flight where the last one arrived, unless there was time for one it missed. It does not compare
+ * the sides across a break in the tracking. In five recordings a flight from the wrong side never came
+ * sooner than .48 s after the last one, and a missed flight fits in that.
  */
 internal fun RawInference.flightRallies(flights: List<Flight>): List<Rally> {
     val rallies = mutableListOf<MutableList<Flight>>()

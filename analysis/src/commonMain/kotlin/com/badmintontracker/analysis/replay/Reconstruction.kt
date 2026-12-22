@@ -65,20 +65,25 @@ class SolvedFlights internal constructor(
         // to this track so a failed clock cannot resurrect an older clip list.
         val times = clock.times
             ?: return Json.encodeToString(ReplayData(first, doubleArrayOf(), emptyList(), timing = timing))
-        val replay = if (pictures == null) review(raw, selections, windows)
-            else pictures.onSourceClock(review(pictures.raw, pictures.selections, pictures.onContentClock(windows)))
+        val replay = if (pictures == null) review(raw, selections, camera, solved, windows)
+            else pictures.onSourceClock(
+                review(pictures.raw, pictures.selections, camera, solved, pictures.onContentClock(windows)))
         return Json.encodeToString(replay.copy(firstFrame = first, times = times, timing = timing))
     }
+}
 
-    private fun review(raw: RawInference, selections: List<PlayerSelection>, windows: List<ClipWindow>): ReplayData {
-        val first = raw.frames.first().frame
-        val times = DoubleArray(raw.frames.size) { raw.frames[it].timestamp }
-        val reviews = reviewRallies(times, solved, windows, selections, first, raw, camera)
-        // Recover display paths only after freezing the contact, ending and review evidence.
-        val display = camera?.recoverReviewFlights(raw, selections, solved, reviews) ?: solved
-        val rallies = if (camera == null) reviews else raw.reviewSettledEndings(reviews, selections, camera)
-        return ReplayData(first,times,display,rallies,raw.videoShuttles(rallies, windows))
-    }
+/** Everything it takes is on the clock the flights were solved on. */
+private fun review(
+    raw: RawInference, selections: List<PlayerSelection>, camera: ReplayCamera?, flights: List<Flight>,
+    windows: List<ClipWindow>,
+): ReplayData {
+    val first = raw.frames.first().frame
+    val times = DoubleArray(raw.frames.size) { raw.frames[it].timestamp }
+    val reviews = reviewRallies(times, flights, windows, selections, first, raw, camera)
+    // Recover display paths only after freezing the contact, ending and review evidence.
+    val display = camera?.recoverReviewFlights(raw, selections, flights, reviews) ?: flights
+    val rallies = if (camera == null) reviews else raw.reviewSettledEndings(reviews, selections, camera)
+    return ReplayData(first,times,display,rallies,raw.videoShuttles(rallies, windows))
 }
 
 fun reconstructReplay(raw: RawInference, marks: CourtKeypoints, selections: List<PlayerSelection>): String? =

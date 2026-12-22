@@ -72,6 +72,14 @@ class FlightRalliesTest {
         assertEquals(rally.startTimestamp to rally.endTimestamp, action?.let { it.start to it.end })
     }
 
+    @Test fun aPauseLongerThanAMissedFlightLeavesTwoClipsHoweverShortItIs() {
+        // Less than the 3.1 s that an added rally keeps from a clip that was there.
+        val found = video.flightRallies(listOf(flight(5.0, 6.0), flight(6.0, 7.0), flight(9.52, 10.52), flight(10.52, 11.52)))
+        val clips = empty.withAdditionalRallies(found, 40.0).clipWindows
+        assertEquals(listOf(5.0 to 7.0, 9.52 to 11.52), clips.map { it.rally.startTimestamp to it.rally.endTimestamp })
+        assertTrue(clips[0].clipEnd > clips[1].clipStart, "only the padding overlaps")
+    }
+
     @Test fun aClipThatIsThereStaysAsItIs() {
         fun clips(start: Double, end: Double) = Rally(1, (start*25).toInt(), (end*25).toInt(), start, end, end-start).let {
             Phase1Output(listOf(it), padRallyWindows(listOf(it), 40.0), emptyMap())
