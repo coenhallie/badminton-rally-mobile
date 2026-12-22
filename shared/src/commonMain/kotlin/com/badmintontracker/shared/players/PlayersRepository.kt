@@ -94,22 +94,10 @@ class PlayersRepositoryImpl internal constructor(
     internal val ownerFollower: Job = if (observeSession) {
         scope.launch {
             client.auth.sessionStatus.collect { status ->
-                when (status) {
-                    is SessionStatus.Authenticated -> reloadForCurrentOwner()
-                    is SessionStatus.RefreshFailure -> {
-                        val nextOwner = currentOwnerId()
-                        if (nextOwner != null) {
-                            reloadForCurrentOwner()
-                        } else if (lock.withLock { loadedOwner != null }) {
-                            clear(clearDisk = false)
-                        }
-                    }
-                    is SessionStatus.NotAuthenticated -> {
-                        if (lock.withLock { loadedOwner != null }) {
-                            clear(clearDisk = false)
-                        }
-                    }
-                    is SessionStatus.Initializing -> Unit
+                when {
+                    status is SessionStatus.Initializing -> Unit
+                    currentOwnerId() != null -> reloadForCurrentOwner()
+                    lock.withLock { loadedOwner != null } -> clear(clearDisk = false)
                 }
             }
         }

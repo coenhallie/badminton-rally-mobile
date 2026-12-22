@@ -113,9 +113,15 @@ The mobile app is versioned independently from the web app.
   for the sign-in to need a refresh, and the app then lost track of whose phone
   it was. The match list was empty, a match being scored vanished from the board
   with every point after that, and a new match was gone as soon as the signal
-  came back or the app was restarted. Your matches, recordings, players and
-  labels now stay where they are, and what you scored syncs when the signal is
-  back. Deleting a match without a signal also really deletes it.
+  came back or the app was restarted. On Android, unlocking the phone after an
+  hour could also close the board for the sign-in screen. Your matches,
+  recordings, players and labels now stay where they are, and what you scored
+  syncs the next time the match list loads with a signal. Deleting a match
+  without a signal also really deletes it.
+- **An interrupted upload no longer damages the video.** Leaving the app for a
+  moment during an upload could leave a piece out of the copy on the server,
+  while the upload still said it was done. It now goes on from what the server
+  has. The recording on your phone was never affected.
 - **Each side keeps its own player.** When the near player walked up to the
   net and her feet crossed it, the far side's heatmap could take her for the
   far player for a moment. Each side now follows its player through the video

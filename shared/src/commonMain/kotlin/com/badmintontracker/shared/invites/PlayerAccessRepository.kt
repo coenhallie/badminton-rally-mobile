@@ -1,6 +1,7 @@
 package com.badmintontracker.shared.invites
 
 import com.badmintontracker.shared.auth.accountOrNull
+import com.badmintontracker.shared.repo.isWaitingForToken
 import com.badmintontracker.shared.util.SyncLock
 import com.badmintontracker.shared.util.recoverSuspendCatching
 import com.badmintontracker.shared.util.runSuspendCatching
@@ -8,7 +9,6 @@ import com.badmintontracker.shared.util.withLock
 import com.russhwolf.settings.Settings
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.auth.exception.SessionRequiredException
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.exceptions.HttpRequestException
 import io.github.jan.supabase.exceptions.RestException
@@ -326,8 +326,7 @@ class PlayerAccessRepositoryImpl(
     private fun Throwable.toInviteException(): InviteException {
         if (this is CancellationException) throw this
         if (this is InviteException) return this
-        // Refused before it was sent, because the token is waiting for a signal to be refreshed.
-        if (this is HttpRequestException || this is SessionRequiredException) {
+        if (this is HttpRequestException || isWaitingForToken()) {
             return InviteException(InviteErrorKind.NETWORK, cause = this)
         }
         if (this is RestException) {

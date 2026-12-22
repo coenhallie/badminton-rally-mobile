@@ -6,7 +6,6 @@ import com.badmintontracker.shared.invites.InviteException
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
 import com.badmintontracker.shared.repo.AccountRole
 import com.badmintontracker.shared.repo.AuthState
-import com.badmintontracker.shared.repo.toAuthState
 import com.badmintontracker.shared.repo.userFacingMessage
 import com.badmintontracker.shared.scoring.MatchScorer
 import com.badmintontracker.shared.scoring.MatchSetup
@@ -21,9 +20,11 @@ import io.github.jan.supabase.auth.status.RefreshFailureCause
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.auth.user.UserInfo
 import io.github.jan.supabase.auth.user.UserSession
+import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.http.HttpHeaders
@@ -32,6 +33,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -39,8 +41,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * A sports hall often has no signal, and an access token lives an hour. The
@@ -67,7 +71,7 @@ class ExpiredSessionTest {
         }
     }
 
-    private fun session(user: String, expired: Boolean, role: String? = null) = UserSession(
+    private fun session(user: String, lifeLeft: Duration, role: String? = null) = UserSession(
         accessToken = "jwt-$user",
         refreshToken = "refresh-$user",
         expiresIn = 3_600,
@@ -76,25 +80,42 @@ class ExpiredSessionTest {
             aud = "authenticated", id = user, email = "$user@example.com",
             appMetadata = role?.let { buildJsonObject { put("account_role", it) } },
         ),
-        expiresAt = Clock.System.now() + if (expired) (-1).hours else 1.hours,
+        expiresAt = Clock.System.now() + lifeLeft,
     )
 
-    private fun phoneOf(user: String, role: String? = null) = MapSettings().apply {
-        putString(SESSION_KEY, Json { encodeDefaults = true }.encodeToString(session(user, expired = true, role)))
-    }
+    private fun phoneOf(user: String, role: String? = null) = MapSettings().apply { hold(session(user, (-1).hours, role)) }
+
+    private fun MapSettings.hold(session: UserSession) =
+        putString(SESSION_KEY, Json { encodeDefaults = true }.encodeToString(session))
 
     private suspend fun open(phone: MapSettings) = RallyApp(TestSupabase.config, phone, httpEngine = engine)
         .also { it.client.auth.awaitInitialization() }
 
     private suspend fun RallyApp.signalReturns(user: String = "u1") {
         signal = true
-        client.auth.importSession(session(user, expired = false), autoRefresh = false)
+        client.auth.importSession(session(user, 1.hours), autoRefresh = false)
         settle()
     }
 
     private fun RallyApp.tokenExpires() = client.auth.setSessionStatus(
         SessionStatus.RefreshFailure(RefreshFailureCause.NetworkError(IllegalStateException("offline"))),
     )
+
+    /**
+     * What supabase-kt does on Android when the app leaves the screen and when it
+     * returns (`addLifecycleCallbacks` in its SetupPlatform.kt). The refresh that
+     * the return starts is not waited for.
+     */
+    private suspend fun RallyApp.leaveTheScreenAndReturn() {
+        client.auth.stopAutoRefreshForCurrentSession()
+        client.auth.setSessionStatus(SessionStatus.Initializing)
+        settle()
+        client.auth.loadFromStorage()
+        if (client.auth.sessionStatus.value is SessionStatus.Initializing) {
+            client.auth.setSessionStatus(SessionStatus.NotAuthenticated())
+        }
+        settle()
+    }
 
     /** The account follower runs on its own dispatcher, and here it has nothing to show for it. */
     private suspend fun settle() = withContext(Dispatchers.Default) { delay(200.milliseconds) }
@@ -106,13 +127,13 @@ class ExpiredSessionTest {
     fun a_match_scored_after_opening_without_a_signal_is_kept() = runTest {
         val phone = phoneOf("u1")
         val app = open(phone)
-        app.client.auth.sessionStatus.value.toAuthState() shouldBe AuthState.AUTHENTICATED
+        app.authState.first() shouldBe AuthState.AUTHENTICATED
         val match = app.match("In the hall")
         MatchScorer(app.scoreLogs, match.id).score(Side.HOME)
         app.close()
 
         val restarted = open(phone)
-        settle()
+        restarted.scoreLogs.logs.first { it.isNotEmpty() }
         restarted.titles() shouldContainExactly listOf("In the hall")
         restarted.match("The next one")
         restarted.signalReturns()
@@ -125,7 +146,7 @@ class ExpiredSessionTest {
     @Test
     fun a_match_stays_on_the_board_when_the_token_expires_during_it() = runTest {
         val app = open(MapSettings())
-        app.client.auth.importSession(session("u1", expired = false), autoRefresh = false)
+        app.client.auth.importSession(session("u1", 1.hours), autoRefresh = false)
         var cleared = 0
         app.registerOnAccountCleared { cleared++ }
         val match = app.match("Being scored")
@@ -140,6 +161,45 @@ class ExpiredSessionTest {
         // Jobs that run for the account go on: nobody signed out.
         cleared shouldBe 0
         app.close()
+    }
+
+    /**
+     * Both ages of the token matter. An expired one ends in a refresh failure, one
+     * past most of its hour is refreshed too but reports nothing when that fails.
+     */
+    @Test
+    fun a_phone_that_was_locked_in_the_hall_opens_on_the_same_match() = runTest {
+        for (lifeLeft in listOf((-1).hours, 10.minutes)) withClue("life left: $lifeLeft") {
+            val phone = MapSettings()
+            phone.putString(
+                "annotation_labels_cache",
+                """{"owner_id":"u1","labels":[{"id":"l1","name":"Good shot","color_key":"green","created_at":"2026-08-24T12:00:00Z"}]}""",
+            )
+            val app = open(phone)
+            app.client.auth.importSession(session("u1", 1.hours), autoRefresh = false)
+            app.labels.labels.first { it.isNotEmpty() }
+            val shown = mutableListOf<AuthState>()
+            val screen = backgroundScope.launch(Dispatchers.Default) { app.authState.collect { shown += it } }
+            var cleared = 0
+            app.registerOnAccountCleared { cleared++ }
+            val match = app.match("Being scored")
+            val scorer = MatchScorer(app.scoreLogs, match.id)
+            scorer.score(Side.HOME)
+            settle()
+
+            phone.hold(session("u1", lifeLeft))
+            app.leaveTheScreenAndReturn()
+            scorer.score(Side.AWAY)
+
+            app.scoreLogs.get(match.id)?.events?.size shouldBe 2
+            app.labels.labels.value.map { it.name } shouldContainExactly listOf("Good shot")
+            phone.getStringOrNull("annotation_labels_cache").shouldNotBeNull()
+            cleared shouldBe 0
+            // Neither the splash nor the sign-in screen: either would close the board.
+            shown shouldContainExactly listOf(AuthState.AUTHENTICATED)
+            screen.cancel()
+            app.close()
+        }
     }
 
     @Test
@@ -202,9 +262,8 @@ class ExpiredSessionTest {
         app.close()
 
         val restarted = open(phone)
-        settle()
-        restarted.localVideos.entries.value.map { it.id } shouldContainExactly listOf("v1")
-        restarted.labels.labels.value.map { it.name } shouldContainExactly listOf("Good shot")
+        restarted.localVideos.entries.first { it.isNotEmpty() }.map { it.id } shouldContainExactly listOf("v1")
+        restarted.labels.labels.first { it.isNotEmpty() }.map { it.name } shouldContainExactly listOf("Good shot")
         restarted.close()
     }
 
@@ -216,6 +275,13 @@ class ExpiredSessionTest {
         refused.userFacingMessage("Couldn't load your players.") shouldBe "Couldn't load your players."
         val invite = app.playerAccess.createInvite("p1").exceptionOrNull() as InviteException
         invite.kind shouldBe InviteErrorKind.NETWORK
+
+        // The phone just woke up: the token ran out while nothing was looking.
+        app.client.auth.importSession(session("u1", (-1).hours), autoRefresh = false)
+        val late = app.players.refresh().exceptionOrNull()!!
+        late.userFacingMessage("Couldn't load your players.") shouldBe "Couldn't load your players."
+        val lateInvite = app.playerAccess.createInvite("p1").exceptionOrNull() as InviteException
+        lateInvite.kind shouldBe InviteErrorKind.NETWORK
         app.close()
     }
 

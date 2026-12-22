@@ -223,7 +223,7 @@ class AnnotationLabelsRepositoryTest {
 
     @Test
     fun create_rejects_a_name_already_in_use_regardless_of_case() = runTest {
-        val client = TestSupabase.client { jsonResponse(seeded) }
+        val client = TestSupabase.signedInClient { jsonResponse(seeded) }
         val repo = AnnotationLabelsRepositoryImpl(client, MapSettings())
         repo.refresh()
 

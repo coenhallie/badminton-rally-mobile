@@ -203,7 +203,7 @@ class VideosRepositoryTest {
 
     @Test
     fun a_refused_updateMatchPlayers_leaves_the_cache_alone() = runTest {
-        val client = TestSupabase.client { respondError(HttpStatusCode.Forbidden, "no grant") }
+        val client = TestSupabase.signedInClient { respondError(HttpStatusCode.Forbidden, "no grant") }
         val repo = VideosRepositoryImpl(client)
 
         repo.updateMatchPlayers("vid-1", MatchPlayers.NONE, null).isFailure.shouldBeTrue()
@@ -337,7 +337,7 @@ class VideosRepositoryTest {
 
     @Test
     fun a_refused_updateMatchDetails_leaves_the_cache_alone() = runTest {
-        val client = TestSupabase.client { respondError(HttpStatusCode.Forbidden, "no grant") }
+        val client = TestSupabase.signedInClient { respondError(HttpStatusCode.Forbidden, "no grant") }
         val repo = VideosRepositoryImpl(client)
 
         repo.updateMatchDetails("vid-1", "Club final", null, null, MatchPlayers.NONE, null)
@@ -350,7 +350,7 @@ class VideosRepositoryTest {
     fun listMatchMetadata_reports_failure_rather_than_an_empty_list() = runTest {
         // The caller's contract is "on failure leave the previous titles alone".
         // A success-with-empty-list here would wipe every title on a blip.
-        val client = TestSupabase.client { respondError(HttpStatusCode.ServiceUnavailable, "down") }
+        val client = TestSupabase.signedInClient { respondError(HttpStatusCode.ServiceUnavailable, "down") }
         val repo = VideosRepositoryImpl(client)
 
         repo.listMatchMetadata().isFailure.shouldBeTrue()
@@ -470,7 +470,7 @@ class VideosRepositoryTest {
 
     @Test
     fun startProcessing_maps_non_2xx_to_failure() = runTest {
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             respondError(HttpStatusCode.Conflict, "already processing")
         }
         val repo = VideosRepositoryImpl(client)
@@ -559,7 +559,7 @@ class VideosRepositoryTest {
     fun observeProcessing_network_errors_surface_friendly_text_not_raw_exception() = runTest {
         // Transport-level failures carry messages like "HTTP request to
         // https://... (GET) failed with message: null" — useless in a dialog.
-        val client = TestSupabase.client { throw IOException() }
+        val client = TestSupabase.signedInClient { throw IOException() }
         val repo = VideosRepositoryImpl(client)
         repo.observeProcessing("vid-1", pollIntervalMs = 1).test {
             val last = awaitItem()

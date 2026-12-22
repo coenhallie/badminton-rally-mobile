@@ -68,7 +68,7 @@ class CloudPoseRepositoryTest {
     @Test
     fun download_aborts_when_content_length_exceeds_size_cap() = runTest {
         val overCap = 100L * 1024 * 1024 + 1L
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             respond(
                 content = ByteReadChannel(ByteArray(16)),
                 status = HttpStatusCode.OK,

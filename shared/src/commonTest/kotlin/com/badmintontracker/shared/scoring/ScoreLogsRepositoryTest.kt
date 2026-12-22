@@ -134,7 +134,7 @@ class ScoreLogsRepositoryTest {
     fun a_sign_out_and_return_invalidates_an_earlier_sync_for_the_same_user() = runTest {
         var owner: String? = "owner-1"
         lateinit var subject: ScoreLogsRepository
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             owner = null
             subject.reloadForCurrentOwner()
             owner = "owner-1"

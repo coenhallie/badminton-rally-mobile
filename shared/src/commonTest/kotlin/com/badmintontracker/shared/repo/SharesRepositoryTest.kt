@@ -177,7 +177,7 @@ class SharesRepositoryTest {
 
     @Test
     fun leaveShare_failure_returns_failure() = runTest {
-        val client = TestSupabase.client { _ ->
+        val client = TestSupabase.signedInClient { _ ->
             jsonResponse("""{"message":"boom"}""", HttpStatusCode.InternalServerError)
         }
         val repo = SharesRepositoryImpl(client)

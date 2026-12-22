@@ -49,7 +49,7 @@ class MediaRepositoryTest {
 
     @Test
     fun signedThumbnailUrl_returns_null_when_object_missing() = runTest {
-        val client = TestSupabase.client { _ ->
+        val client = TestSupabase.signedInClient { _ ->
             jsonResponse("""{"error":"not_found","message":"Object not found"}""", HttpStatusCode.NotFound)
         }
         val repo = MediaRepositoryImpl(client)
