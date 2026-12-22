@@ -29,8 +29,7 @@ internal fun RawInference.reviewSettledEndings(
         val last = settledFrame(first, limit, view) ?: return@mapIndexed rally
         val start = frames.binarySearch { it.timestamp.compareTo(maxOf(rally.start, rally.end - .6)) }
         val from = if (start < 0) -start-1 else start
-        val tracked = activePlayer(near, from, last)
-        if (!tracked && (action != null || !reachesNet(near, from, last))) return@mapIndexed rally
+        if (!activePlayer(near, from, last)) return@mapIndexed rally
         // The distant player can disappear behind the receiver. Require
         // actual observations on that side before trusting the review.
         val track = far.track.samples
@@ -45,25 +44,8 @@ internal fun RawInference.reviewSettledEndings(
         if (seen < 3) return@mapIndexed rally
         val end = frames[last].timestamp
         rally.copy(end = end, review = maxOf(rally.start, end-1.75),
-            action = if (tracked) RallyAction(action?.start ?: rally.start, end) else null)
+            action = RallyAction(action?.start ?: rally.start, end))
     }
-}
-
-/** A foot projected onto the net is ambiguous. Preserve only the video
- * interval when a verified approach reaches the net just before rest. */
-private fun RawInference.reachesNet(near: PlayerSelection, from: Int, last: Int): Boolean {
-    val samples = near.track.samples
-    val at = samples.binarySearch { it.frame.compareTo(frames[last].frame) }
-    val end = if (at < 0) -at-2 else at
-    for (i in end downTo 0) {
-        val sample = samples[i]
-        val index = sample.frame - frames.first().frame
-        if (index !in from..last || frames[last].timestamp - frames[index].timestamp > .6) return false
-        val z = sample.courtPosition.y - Court.LENGTH/2
-        if (z !in .0.. .5) return false
-        if (z >= .1) return i < end && activePlayer(near,from,index)
-    }
-    return false
 }
 
 private data class TailPoint(

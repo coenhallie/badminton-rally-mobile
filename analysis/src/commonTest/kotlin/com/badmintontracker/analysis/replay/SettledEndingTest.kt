@@ -119,15 +119,12 @@ class SettledEndingTest {
         assertEquals(3.52,review.end,.12)
     }
 
-    @Test fun aLateRushToTheNetCanPreserveVideoTimeButCannotAssignPlayerZones() {
-        fun review(depth: Double, start: Int = 84): ReplayRally {
+    @Test fun aLateRushToTheNetIsReviewedToItsEndLikeAnyOtherPlay() {
+        fun review(depth: Double): ReplayRally {
             val selections = players().map { p ->
                 if (p.side == CourtSide.FAR) p else {
                     val samples = p.track.samples.mapIndexed { i, sample ->
-                        val y = when {
-                            i >= start -> depth
-                            else -> minOf(10.2,7.0 + .16*(start-1-i))
-                        }
+                        val y = if (i >= 84) depth else minOf(10.2, 7.0 + .16*(83-i))
                         sample.copy(courtPosition = Point(sample.courtPosition.x,y))
                     }
                     p.copy(track = p.track.copy(samples = samples))
@@ -135,11 +132,13 @@ class SettledEndingTest {
             }
             return input().reviewSettledEndings(listOf(fitted),selections,view).single()
         }
-        val late = review(6.74)
+        // The shoes came no closer than 0.26 m in the recordings.
+        val late = review(6.7 + .26)
         assertEquals(3.6,late.end,.12)
-        assertNull(late.action)
+        assertEquals(late.end,late.action?.end)
+        // On the net itself, or beyond it, is not a place to play from.
+        assertEquals(fitted,review(6.74))
         assertEquals(fitted,review(6.2))
-        assertEquals(fitted,review(6.74,start = 60))
     }
 
     @Test fun aShallowApproachStillTravellingUpTheImageIsNotASlide() {
