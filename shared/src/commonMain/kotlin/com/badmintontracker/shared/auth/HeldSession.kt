@@ -9,11 +9,14 @@ import kotlin.concurrent.Volatile
 /**
  * Remembers the session [storage] holds, for [accountOrNull]. supabase-kt loads,
  * saves and deletes every session through here before it reports a status about it.
+ *
+ * Every client the repositories get needs one. Public for the Android tests, which
+ * cannot build theirs with [com.badmintontracker.shared.buildSupabaseClient].
  */
-internal class HeldSessionManager(private val storage: SessionManager) : SessionManager {
+class HeldSessionManager(private val storage: SessionManager) : SessionManager {
 
     @Volatile
-    var session: UserSession? = null
+    internal var session: UserSession? = null
         private set
 
     override suspend fun saveSession(session: UserSession) {

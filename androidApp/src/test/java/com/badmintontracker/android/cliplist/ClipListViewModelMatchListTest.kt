@@ -9,6 +9,7 @@ import com.badmintontracker.android.testing.FakeSharesRepository
 import com.badmintontracker.android.testing.FakeVideosRepository
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.MemorySessionManager
 import io.github.jan.supabase.auth.minimalConfig
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
@@ -23,6 +24,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import com.badmintontracker.shared.auth.HeldSessionManager
 import com.badmintontracker.shared.localvideo.AnalyzeCoordinator
 import com.badmintontracker.shared.localvideo.AnalyzeStage
 import com.badmintontracker.shared.localvideo.LocalAnnotationsRepository
@@ -307,7 +309,8 @@ class ClipListViewModelMatchListTest {
      * as the owner. Built here rather than through the app's factory: Auth's
      * Android setup registers lifecycle callbacks on the main Looper, which a
      * plain JVM test does not have, and its default stores want a Context.
-     * minimalConfig turns both off and keeps the session in memory.
+     * minimalConfig turns both off. The session is saved, in memory, because the
+     * one that is held is what says who is signed in.
      */
     private suspend fun signedInClient(): SupabaseClient {
         val client = createSupabaseClient(supabaseUrl = "https://test.supabase.co", supabaseKey = "test-anon-key") {
@@ -318,7 +321,11 @@ class ClipListViewModelMatchListTest {
                     headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
                 )
             }
-            install(Auth) { minimalConfig() }
+            install(Auth) {
+                minimalConfig()
+                sessionManager = HeldSessionManager(MemorySessionManager())
+                autoSaveToStorage = true
+            }
             install(Postgrest)
         }
         // Auth initialises on a coroutine of its own; importing before it has
