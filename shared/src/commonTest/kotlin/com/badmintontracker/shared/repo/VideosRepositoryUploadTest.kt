@@ -42,10 +42,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.test.Test
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private const val UID = "user-1"
 private const val VIDEO_ID = "vid-1"
@@ -305,5 +308,47 @@ class VideosRepositoryUploadTest {
             states.last() shouldBe UploadState.Done
             stored.toList() shouldBe video.toList()
         }
+    }
+
+    /**
+     * An upload that was finished but not yet registered when the app was closed
+     * is sent again at the next start. The storage server asks for every piece
+     * whether it may replace what is there, and supabase-kt says so only when it
+     * opens the upload.
+     */
+    @Test
+    fun a_video_the_server_already_has_can_be_uploaded_again() = runTest {
+        var stored = byteArrayOf()
+        val client = smallPieces { request ->
+            when (request.method) {
+                HttpMethod.Post -> respond(
+                    ByteReadChannel(""), HttpStatusCode.Created, headersOf("Location", TUS_SESSION_URL),
+                )
+                HttpMethod.Head -> respond(
+                    ByteReadChannel(""), HttpStatusCode.OK, headersOf("Upload-Offset", stored.size.toString()),
+                )
+                else -> if (request.headers["x-upsert"] == "true") {
+                    stored += request.body.toByteArray()
+                    respond(
+                        ByteReadChannel(""), HttpStatusCode.NoContent, headersOf("Upload-Offset", stored.size.toString()),
+                    )
+                } else {
+                    respond(ByteReadChannel("The resource already exists"), HttpStatusCode.Conflict)
+                }
+            }
+        }
+        client.signInAs(UID)
+        val video = ByteArray(25) { it.toByte() }
+
+        val states = withContext(Dispatchers.Default) {
+            withTimeoutOrNull(5.seconds) {
+                VideosRepositoryImpl(client).uploadVideo(VIDEO_ID, video.size.toLong()) { offset ->
+                    ByteReadChannel(video.copyOfRange(offset.toInt(), video.size))
+                }.toList()
+            }
+        }
+
+        states.shouldNotBeNull().last() shouldBe UploadState.Done
+        stored.toList() shouldBe video.toList()
     }
 }
