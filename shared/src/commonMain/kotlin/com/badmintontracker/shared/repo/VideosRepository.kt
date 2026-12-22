@@ -515,7 +515,9 @@ class VideosRepositoryImpl(private val client: SupabaseClient) : VideosRepositor
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (++consecutiveErrors >= MAX_POLL_ERRORS) {
+                // Without a token nothing was asked, so nothing is known to be wrong. A
+                // phone that is locked while the cloud works is without one for long.
+                if (!e.isWaitingForToken() && ++consecutiveErrors >= MAX_POLL_ERRORS) {
                     val message = e.userFacingMessage("Lost connection while checking progress")
                     emit(
                         ProcessingUpdate(

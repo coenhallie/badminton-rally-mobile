@@ -122,6 +122,9 @@ The mobile app is versioned independently from the web app.
   app for a moment during an upload could leave a piece out of the copy on the
   server, while the upload still said it was done. It now goes on from what the
   server has. The recording on your phone was never affected.
+- **A cloud analysis is followed through a locked phone.** On Android, locking the
+  phone for a few minutes could leave a match on "Processing in the cloud" until
+  the app was restarted.
 - **Each side keeps its own player.** When the near player walked up to the
   net and her feet crossed it, the far side's heatmap could take her for the
   far player for a moment. Each side now follows its player through the video

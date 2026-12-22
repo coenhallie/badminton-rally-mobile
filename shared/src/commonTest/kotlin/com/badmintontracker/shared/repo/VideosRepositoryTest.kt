@@ -8,8 +8,10 @@ import com.badmintontracker.shared.scoring.Side
 import com.badmintontracker.shared.testing.TestSupabase
 import com.badmintontracker.shared.testing.jsonResponse
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.annotations.SupabaseInternal
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.status.SessionStatus
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -21,9 +23,12 @@ import io.ktor.client.engine.mock.respondError
 import io.ktor.content.TextContent
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
 import kotlin.test.Test
@@ -553,6 +558,25 @@ class VideosRepositoryTest {
             last shouldBe ProcessingUpdate("phase1_complete", 1.0f, null)
             awaitComplete()
         }
+    }
+
+    /** Off the screen Android has no token, and a coach locks the phone while the cloud works. */
+    @OptIn(SupabaseInternal::class)
+    @Test
+    fun observeProcessing_waits_for_a_token_however_long_that_takes() = runTest {
+        var polls = 0
+        val client = TestSupabase.signedInClient {
+            polls++
+            jsonResponse("""[{"status":"phase1_complete","progress":100,"error":null}]""")
+        }
+        val signedIn = client.auth.sessionStatus.value
+        client.auth.setSessionStatus(SessionStatus.Initializing)
+        val updates = async { VideosRepositoryImpl(client).observeProcessing("vid-1", pollIntervalMs = 5_000).toList() }
+        delay(1.hours)
+        polls shouldBe 0
+
+        client.auth.setSessionStatus(signedIn)
+        updates.await().map { it.status } shouldBe listOf("phase1_complete")
     }
 
     @Test

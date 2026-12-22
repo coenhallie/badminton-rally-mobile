@@ -5,12 +5,16 @@ import com.badmintontracker.shared.testing.TestSupabase
 import com.badmintontracker.shared.testing.jsonResponse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.string.shouldContain
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.writeFully
+import io.ktor.utils.io.writer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 
@@ -67,19 +71,23 @@ class CloudPoseRepositoryTest {
 
     @Test
     fun download_aborts_when_content_length_exceeds_size_cap() = runTest {
-        val overCap = 100L * 1024 * 1024 + 1L
+        val piece = ByteArray(1024 * 1024)
+        val pieces = 101
         val client = TestSupabase.signedInClient {
             respond(
-                content = ByteReadChannel(ByteArray(16)),
+                // As long as its header says, or the length is what the download fails on.
+                content = backgroundScope.writer(Dispatchers.Default) {
+                    repeat(pieces) { channel.writeFully(piece) }
+                }.channel,
                 status = HttpStatusCode.OK,
                 headers = headersOf(
                     HttpHeaders.ContentType to listOf(ContentType.Application.OctetStream.toString()),
-                    HttpHeaders.ContentLength to listOf(overCap.toString()),
+                    HttpHeaders.ContentLength to listOf((pieces.toLong() * piece.size).toString()),
                 ),
             )
         }
         val repo = CloudPoseRepositoryImpl(client)
         val result = repo.download(CloudPoseArtifact("v1", "uid/v1/poses.raw", 10, marks)) {}
-        result.isFailure.shouldBeTrue()
+        result.exceptionOrNull()?.message.orEmpty() shouldContain "Pose artifact exceeds size limit"
     }
 }

@@ -597,6 +597,36 @@ class AnalyzeCoordinatorTest {
     }
 
     @Test
+    fun the_movement_pass_waits_for_the_app_to_be_back_on_the_screen() = runTest {
+        // Android has no token while the app is off the screen. Asked for then, the
+        // pass was refused, and the run ended without ever asking again.
+        localVideos.add(entry())
+        clips.clips.value = listOf(clipFor("e1"))
+        videos.processingUpdates = listOf(ProcessingUpdate("phase1_complete", 1f, null))
+        var onScreen = CompletableDeferred(Unit)
+        val c = AnalyzeCoordinator(
+            localVideos = localVideos,
+            videos = videos,
+            clips = clips,
+            scope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+            openChannel = { _, _ -> ByteReadChannel(ByteArray(0)) },
+            localAnnotations = localAnnotations,
+            onVideoRowReady = { onScreen = CompletableDeferred() },
+            awaitSession = { onScreen.await() },
+        )
+
+        c.startAnalysis("e1", keypoints())
+        runCurrent()
+        videos.startAnalyticsCalls shouldBe emptyList()
+        localVideos.get("e1").shouldNotBeNull().stage shouldBe AnalyzeStage.MEASURING
+
+        onScreen.complete(Unit)
+        runCurrent()
+        videos.startAnalyticsCalls shouldBe listOf("e1")
+        localVideos.get("e1").shouldNotBeNull().stage shouldBe AnalyzeStage.ANALYZED
+    }
+
+    @Test
     fun the_clip_wait_and_the_analytics_wait_are_different_waits() = runTest {
         // The bug ProcessingUpdateTest describes but cannot catch at this
         // level: a Phase 2 wait that stopped at phase1_complete would fetch a

@@ -72,6 +72,9 @@ class AnalyzeCoordinator(
      * asynchronously, so without this the first run of a cold start talks to the
      * backend as nobody: an interrupted upload fails with "Not signed in", and
      * [onVideoRowReady] reaches a scoring store that has not read its cache yet.
+     *
+     * On Android it also waits while the app is off the screen, where supabase-kt
+     * puts the session away until the app is back.
      */
     private val awaitSession: suspend () -> Unit = {},
     /**
@@ -402,6 +405,9 @@ class AnalyzeCoordinator(
             VideoStatus.COMPLETED -> Unit
             VideoStatus.PROCESSING_PHASE2 -> if (!awaitPhaseTwo(entryId, initiatingOwner)) return
             VideoStatus.PHASE1_COMPLETE, FAILED_PHASE2 -> {
+                // Again, because this is asked only once: a refusal ends the run without
+                // its movement, and the app may have left the screen since the last step.
+                awaitSession()
                 if (currentOwnerId() != initiatingOwner) return
                 videos.startAnalytics(entryId).onFailure {
                     log("video $entryId phase 2 not started: ${it.message}")
