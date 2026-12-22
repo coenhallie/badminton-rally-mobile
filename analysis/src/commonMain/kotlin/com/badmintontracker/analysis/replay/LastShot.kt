@@ -3,6 +3,7 @@ package com.badmintontracker.analysis.replay
 import com.badmintontracker.analysis.geometry.Point
 import com.badmintontracker.analysis.rally.RALLY_GAP_SECONDS
 import kotlin.math.hypot
+import kotlin.math.max
 
 /** Nobody plays a shuttle lower than this. What starts down there is a bounce, or somebody picking it up. */
 private const val LOWEST_HIT = .25
@@ -12,7 +13,11 @@ private const val HIT_WINDOW = .3
 private const val RACKET_REACH = 1.05
 /** A single detection can be 10 px off. Over this time that looks like a turn of about 1 m/s. */
 private const val TURN_TIME = .1
-/** In m/s. In the reference clips flights that simply went on read up to 1.3, and all but 9 of 340 returns more than this. */
+/**
+ * In m/s. In the reference clips all but 11 of 451 returns read more than this. 15 landings,
+ * cut short in 274 ways, read up to 1.2 while they were in the air. Where such a shuttle comes
+ * down, a hop or a slide reads up to 3.3. There the rules for the landing have to tell.
+ */
 private const val LEAST_TURN = 1.5
 /** A return has risen from where it was hit well within this. */
 private const val WATCH = 1.0
@@ -52,10 +57,13 @@ internal fun ReplayCamera.withLastShots(runs: List<Pair<List<Observation>, List<
  */
 private fun ReplayCamera.lastShot(obs: List<Observation>, before: List<TimedPoint>): Flight? {
     val arrival = before.last()
+    // It came down there itself. What it does next is bounce and slide.
+    if (arrival.point.y < LOWEST_HIT) return null
     val side = if (arrival.point.z > 0) 1 else -1
     val after = moving(obs,arrival.time)
     val hits = after.filter { obs[it].time-arrival.time <= HIT_WINDOW && !staysStill(obs,it) && turn(obs,it,before) >= LEAST_TURN }
-    val landings = after.filter { staysDown(obs,it) }
+    // Once it lies there it has landed. In the air it would have fallen on.
+    val landings = after.filter { !wasLying(obs,it,SEEN_DOWN) && staysDown(obs,it) }
     val drops = after.mapNotNull { netDrop(obs,it,landings,side) }
     var best: Flight? = null
     var hit = 0
@@ -80,6 +88,8 @@ private fun ReplayCamera.lastShot(obs: List<Observation>, before: List<TimedPoin
     if (drops.any { it.at in hits && explained(it.drop!!) >= most }) return null
     // The same shot can have crossed to the other player. When it was not seen
     // to stay down, it has to be the clearly better explanation that it landed.
+    // The crossing counts at any height then: a return that was lost on its way
+    // ends where it was last seen, and that can be low.
     val unseen = obs.last { it.weight > 0 }.time-end < SEEN_DOWN
     val crossed = after.filter { obs[it].time >= end }.any {
         val across = fitToEnd(side,obs.subList(hit,it+1),FlightEnd.PLAYER) ?: return@any false
@@ -91,17 +101,22 @@ private fun ReplayCamera.lastShot(obs: List<Observation>, before: List<TimedPoin
 
 /**
  * How much the shuttle turned at [at]: its velocity across the view, in m/s,
- * against the one it had flying on as [before]. A racket turns it. A flight
- * that was only cut short goes on as it was.
+ * against the one it has when nobody touches it. A racket turns it. A flight
+ * that was only cut short goes on as [before], until it lies on the floor.
  */
 private fun ReplayCamera.turn(obs: List<Observation>, at: Int, before: List<TimedPoint>): Double {
     val a = obs[at]
     val b = obs.drop(at).firstOrNull { it.weight > 0 && it.time-a.time > TURN_TIME } ?: return 0.0
-    val (from, to) = fliesOn(before,a.time,b.time)
+    val (from, flying) = fliesOn(before,a.time,b.time)
+    // The floor stops it as well as a racket does. The path is not exact enough
+    // to say whether it is down yet, so either explains what is seen.
+    val lying = if (flying.y < RESTING) from.mix(flying,max(0.0,(from.y-RESTING)/(from.y-flying.y))) else flying
     val p = project(from) ?: return 0.0
-    val q = project(to) ?: return 0.0
-    val on = atDepth(Point(a.pixel.x+q.x-p.x,a.pixel.y+q.y-p.y),to.z) ?: return 0.0
-    return on.distance(atDepth(b.pixel,to.z) ?: return 0.0)/(b.time-a.time)
+    return listOf(flying,lying).minOf { to ->
+        val q = project(to) ?: return 0.0
+        val on = atDepth(Point(a.pixel.x+q.x-p.x,a.pixel.y+q.y-p.y),to.z) ?: return 0.0
+        on.distance(atDepth(b.pixel,to.z) ?: return 0.0)/(b.time-a.time)
+    }
 }
 
 /** No other flight claims these frames, so half of what a hit costs inside a rally is enough. */
@@ -116,13 +131,12 @@ private fun ReplayCamera.netDrop(obs: List<Observation>, at: Int, landings: List
 
 /** The frames after [time] in which it may be in the air. Where it lies still it came down earlier, however long it stays in view. */
 internal fun ReplayCamera.moving(obs: List<Observation>, time: Double): List<Int> =
-    obs.indices.filter { obs[it].weight > 0 && obs[it].time-time in 0.0..MAX_FLIGHT && !wasLying(obs,it) }
+    obs.indices.filter { obs[it].weight > 0 && obs[it].time-time in 0.0..MAX_FLIGHT && !wasLying(obs,it,STILL) }
 
-/** Whether it had not moved for a while before [at]. */
-private fun ReplayCamera.wasLying(obs: List<Observation>, at: Int): Boolean {
-    val earlier = obs.subList(0,at).filter { it.weight > 0 && obs[at].time-it.time <= STILL }
-    return earlier.isNotEmpty() && obs[at].time-earlier.first().time > .8*STILL &&
-        earlier.all { it.pixel.distance(obs[at].pixel) < LYING*scale }
+/** Whether it had not moved for [seconds] before [at]. */
+private fun ReplayCamera.wasLying(obs: List<Observation>, at: Int, seconds: Double): Boolean {
+    val earlier = obs.subList(0,at).indexOfLast { it.weight > 0 && obs[at].time-it.time >= seconds }
+    return earlier >= 0 && obs.subList(earlier,at).all { it.weight == 0.0 || it.pixel.distance(obs[at].pixel) < LYING*scale }
 }
 
 /** Whether it can have landed at [at]: from there it only bounces and slides, and nobody has it. */

@@ -84,11 +84,14 @@ The shot can end in two ways. It comes down on the floor on either side of the n
 
 A shot is only shown when all of this holds:
 
-- The shuttle turns within 300 ms of arriving. Over the next 100 ms its velocity across the view differs by at least 1.5 m/s from what it would be flying on. Otherwise the settled flight was cut short and the shuttle only fell on. In the reference clips, 128 landings cut short read at most 1.3 m/s, and 331 of 340 returns read more than 1.5. A shot straight at or away from the camera hardly turns in the picture, so it can be missed.
-- It is hit in the air: above 25 cm, and not where the shuttle has come to a stop.
+- The shuttle turns within 300 ms of arriving. Over the next 100 ms its velocity across the view differs by at least 1.5 m/s from that of a shuttle nobody touches. Such a shuttle flies on, or lies where its path meets the floor. The smaller difference counts. If it is less, the settled flight was cut short and the shuttle only fell on. A shot straight at or away from the camera hardly turns in the picture, so it can be missed.
+- It is hit in the air: above 25 cm, and not where the shuttle has come to a stop. The settled flight itself has to end above 25 cm as well.
 - The shot starts within 2.2 m of where that flight ended. When the player's wrist is in view, it also starts within a racket's reach of it. Without a wrist only the turn says that somebody hit it.
+- It lands no later than the shuttle is seen to lie. A shuttle that has not moved in the picture for 100 ms is down, because in the air it would have fallen about half a metre.
 - After it lands it stays below half a metre and slides less than three metres. It comes no closer than 30 cm to any wrist, because then somebody caught it or picked it up.
-- The path explains more of what was seen than a flight that reaches the other player, and more than a fall from the net without a hit. When the shuttle was seen for less than 100 ms after it landed, it has to be clearly more than the flight, because the shot may have been returned.
+- The path explains more of what was seen than a flight that reaches the other player above 25 cm, and more than a fall from the net without a hit. When the shuttle was seen for less than 100 ms after it landed, it has to be clearly more than the flight, because the shot may have been returned. That flight then counts at any height. A return that was lost on its way ends where it was last seen, and that can be low.
+
+The 1.5 m/s comes from the reference clips. There, 440 of 451 returns read more. We also cut 15 different landings short, 274 cuts in all. While the shuttle was in the air those read at most 1.2 m/s. Where it comes down, a hop or a slide can read up to 3.3 m/s, so there the rules for the landing have to tell.
 
 A last shot counts in the shot list. The rally runs until it is down, and the next flight starts a new one. Nobody received it, so it gives no racket contact, receiver, shot type or ending check. The net clearance is only shown for a shot that passed over the net.
 
@@ -202,19 +205,20 @@ With the far player removed from the same recordings, positions went from 2/266 
 
 **Clips from the flights.** The same clips hold 29 rallies, also marked by AI. With the shuttle as the phone tracks it, the clips covered at least half of 26 of them. With the rallies the flights add it is 28, and every added clip holds a rally. The one still missed is already under way when its video starts, and only one of its flights is solved. With a shuttle track from overlapping windows and without repeated pictures the count goes from 21 to 27. There one added clip holds no rally: a player knocks the shuttle back and the other tosses it up with the racket, which the solver takes for a flight across the net.
 
-**Last shots.** With both players tracked, the solver finds one last shot in the five clips. It falls beside the court on the side of the player who hit it. The check above only compares pictures, so a shot with the wrong hitter could still score there. That is why we looked at every last shot, also with three other sets of detections for the same clips. Together the four sets give six different ones. Five match the video. In the sixth the racket passes the shuttle, but the video does not show whether it touched it.
+**Last shots.** With both players tracked, the solver finds one last shot in the five clips. It falls beside the court on the side of the player who hit it. The check above only compares pictures, so a shot with the wrong hitter could still score there. That is why we looked at every last shot, also with three other sets of detections for the same clips. Together the four sets give five different ones, and all five match the video.
 
 We also tested how easily something else is taken for a last shot, on all four sets. In each test the right answer is that there is none.
 
 | What the solver was given | Taken for a last shot |
 |---|---:|
-| A flight that lands, settled up to 0.1-0.5 s before it does | 0 of 274 |
+| One of 15 flights that land, settled up to 0.1-0.5 s before it does | 0 of 274 |
+| The same, with the flight fitted again to only what was seen before that | 2 of 250 |
 | A flight that was returned, with the return missed by the solver | 5 of 301 |
 | The same, and tracking lost at the end of the return | 0 of 301 |
 | The same, and tracking lost three quarters of the way | 2 of 301 |
 | The same, and tracking lost halfway | 1 of 301 |
 
-The five are two returns, each seen in two or three of the sets. A shot that clips the tape and drops just behind it can be drawn as one the net stopped, because one camera cannot tell the two sides of the net apart there.
+The two are one landing, and the five are two returns, each seen in two or three of the sets. A fast flight that is settled long before it lands can be metres off in depth. The rest of its fall then does not follow it and can be taken for a shot. In a simulation this happens in 35 of 4424 cuts when the shuttle hardly moves after it lands, nearly all of them 0.3 s before the end of a smash. When it slides on at up to 2 m/s it is 215. A shot that clips the tape and drops just behind it can be drawn as one the net stopped, because one camera cannot tell the two sides of the net apart there.
 
 ### Feet at ankle height on 22 December 2026
 

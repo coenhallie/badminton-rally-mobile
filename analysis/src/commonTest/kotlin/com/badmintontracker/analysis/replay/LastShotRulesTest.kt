@@ -1,6 +1,7 @@
 package com.badmintontracker.analysis.replay
 
 import kotlin.math.*
+import kotlin.random.Random
 import kotlin.test.*
 
 /** What follows a settled flight, simulated from a known truth. Every rule in LastShot.kt has a case here that fails without it. */
@@ -11,15 +12,42 @@ class LastShotRulesTest {
     private fun List<Observation>.during(shot: Shot, cut: Double = 0.0) = filter { it.time in shot.start-1e-9..shot.end-cut+1e-9 }
     private fun shotAfter(settled: Flight, run: List<Observation>): Flight? =
         camera.withLastShots(listOf(run to listOf(settled))).getOrNull(1)
-    /** What the last shot after the first flight of [scene] ends in, when that flight is settled up to [cut] s before its end. */
+    private fun exactly(shot: Shot, part: List<Observation>) = Flight(part.map { TimedPoint(it.time, shot.at(it.time)) }, 1.0, .5)
+    /** What the solver makes of a flight it only has [part] of can be a metre off in depth. */
+    private fun fitted(shot: Shot, part: List<Observation>) = camera.fits(part).first { it.side*shot.from.z > 0 }.flight
+    /** The same in the picture, but 1.5 m further from the camera. That is lower, so it comes down too early. */
+    private fun tooFar(shot: Shot, part: List<Observation>): Flight {
+        val eye = ReplayPoint(0.0, 5.0, 12.0)
+        val flight = exactly(shot, part)
+        return flight.copy(path = flight.path.map { it.copy(point = eye.mix(it.point, 1+1.5/eye.distance(it.point))) })
+    }
+    /** The last shot after the first flight of [scene], when that flight is [settled] up to [cut] s before its end. */
+    private fun shotAfterFirst(scene: Scene, cut: Double, settled: (Shot, List<Observation>) -> Flight = ::exactly): Flight? {
+        val run = seen(scene)
+        val first = scene.shots.first()
+        return shotAfter(settled(first, run.during(first, cut)), run)
+    }
+    /** What that last shot ends in. */
     private fun assertEnds(end: FlightEnd?, cut: Double = 0.0, scene: (Double) -> Scene) {
         for (fps in listOf(30.0, 60.0)) {
-            val s = scene(fps)
-            val run = seen(s)
-            val settled = Flight(run.during(s.shots.first(), cut).map { TimedPoint(it.time, s.shots.first().at(it.time)) }, 1.0, .5)
-            val shot = shotAfter(settled, run)
+            val shot = shotAfterFirst(scene(fps), cut)
             assertEquals(end, shot?.end, "$fps fps, from ${shot?.path?.first()} to ${shot?.path?.last()}")
         }
+    }
+    /** Hand-picked landings can pass by luck. These are 100 random ones after flights of at least [seconds], settled up to [cut] before they land. */
+    private fun assertNoneIsAShot(
+        seed: Int, seconds: Double, cut: ClosedFloatingPointRange<Double>, hop: Double, slide: Double, settled: (Shot, List<Observation>) -> Flight,
+    ) {
+        val random = Random(seed)
+        fun any(least: Double, most: Double) = random.nextDouble(least, most)
+        val shots = List(100) { i ->
+            val side = if (i % 2 == 0) 1 else -1
+            val lands = landing(ReplayPoint(any(-2.0, 2.0), any(1.0, 2.7), -side*any(2.0, 5.8)), any(seconds, 1.4),
+                ReplayPoint(any(-2.4, 2.4), .02, side*any(2.0, 6.0)), any(0.0, hop), any(0.0, slide))
+            val early = any(cut.start, cut.endInclusive)
+            shotAfterFirst(lands(if (i % 4 < 2) 30.0 else 60.0), early, settled)?.let { "$i, $early s early: ${it.end} from ${it.path.first()}" }
+        }.filterNotNull()
+        assertEquals(emptyList(), shots, "${shots.size} of 100")
     }
 
     /** Nobody touches it: it lands, hops for [hop] s and slides on at [slide] m/s until it has lost its speed. */
@@ -58,18 +86,41 @@ class LastShotRulesTest {
         assertEnds(null, .3, landing(ReplayPoint(-1.7, 1.6, 5.6), 1.0, ReplayPoint(-.1, .02, -4.4), .3, 1.7))
     }
 
-    @Test fun whatStartsOnTheFloorIsABounce() =
-        assertEnds(null, .3, landing(ReplayPoint(-2.0, 1.6, -5.1), 1.3, ReplayPoint(.4, .02, 3.2), .4, .7))
+    /** It hardly hops or slides, so the floor stops it dead, as only a racket does in the air. */
+    @Test fun theFloorIsNoRacket() {
+        assertEnds(null, .2, landing(ReplayPoint(-1.6, 1.3, -4.5), .7, ReplayPoint(.4, .02, 2.4), .1, .1))
+        assertEnds(null, .1, landing(ReplayPoint(1.0, 2.4, -2.1), .6, ReplayPoint(1.2, .02, 4.6), .1, .7))
+    }
+
+    /** By this path it lies on the floor already, but in the picture it is still falling. */
+    @Test fun aFlightThatWasSettledTooLowHasNotLandedYet() {
+        for (lands in listOf(
+            landing(ReplayPoint(-.1, 1.6, 2.2), 1.2, ReplayPoint(-2.0, .02, -2.2), .1, .4),
+            landing(ReplayPoint(-.6, 2.5, 2.4), 1.2, ReplayPoint(1.5, .02, -2.2), .1, .1),
+        )) for (fps in listOf(30.0, 60.0)) assertNull(shotAfterFirst(lands(fps), .3, ::tooFar), "$fps fps")
+    }
+
+    @Test fun noneOfManyLandingsBecomesAShot() = assertNoneIsAShot(7, .5, .1.. .3, .3, 2.0, ::exactly)
+
+    /** When the path is too high, the shuttle is still in the air by it when it already lies there. */
+    @Test fun aShuttleThatLiesThereHasLanded() = assertNoneIsAShot(4, .9, .05.. .2, .2, 1.0, ::fitted)
+
+    /** It slides on fast enough to look like a flat shot from half a metre up. */
+    @Test fun nobodyPlaysAShuttleThatIsDown() =
+        assertEnds(null, scene = landing(ReplayPoint(-1.8, 2.2, -3.2), .8, ReplayPoint(-2.2, .02, 4.1), .1, 2.9))
+
+    @Test fun whatStartsOnTheFloorIsABounce() {
+        assertEnds(null, .2, landing(ReplayPoint(1.3, 1.4, -3.7), .6, ReplayPoint(1.5, .02, 5.5), .1, 2.8))
+        assertEnds(null, .2, landing(ReplayPoint(-1.9, 2.6, -2.4), .6, ReplayPoint(-.9, .02, 5.1), 0.0, 2.9))
+    }
 
     @Test fun aShotStartsWhereTheFlightEnded() {
-        assertEnds(null, .2, landing(ReplayPoint(1.8, 2.2, -5.3), .6, ReplayPoint(1.4, .02, 3.5), .2, 2.4, ReplayPoint(.6, 0.0, 4.0)))
-        assertEnds(null, .3, landing(ReplayPoint(.4, 2.3, -3.9), .9, ReplayPoint(.3, .02, 4.1), .4, 1.4, ReplayPoint(-.3, 0.0, 4.9)))
+        assertEnds(null, .3, landing(ReplayPoint(-1.2, 2.0, -3.5), .9, ReplayPoint(2.2, .02, 5.4), .1, 2.7))
+        assertEnds(null, .3, landing(ReplayPoint(.6, 1.4, -3.4), .9, ReplayPoint(2.1, .02, 5.6), 0.0, 2.6))
     }
 
-    @Test fun aHighBounceFarFromAnyRacketIsNoShot() {
-        assertEnds(null, scene = landing(ReplayPoint(1.0, 2.4, -3.3), .6, ReplayPoint(-.3, .02, 4.0), .55, 1.4, ReplayPoint(2.2, 0.0, 4.8)))
-        assertEnds(null, scene = landing(ReplayPoint(1.8, 2.2, -3.1), .7, ReplayPoint(1.1, .02, 5.4), .55, .3, ReplayPoint(-1.8, 0.0, 6.0)))
-    }
+    @Test fun aHighBounceFarFromAnyRacketIsNoShot() =
+        assertEnds(null, .1, landing(ReplayPoint(.6, 1.1, -2.3), .7, ReplayPoint(-1.8, .02, 4.2), .6, .2, ReplayPoint(.9, 0.0, 5.2)))
 
     @Test fun aShuttleHeldInTheAirAndDroppedWasNotHit() {
         for ((from, at) in listOf(
