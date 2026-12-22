@@ -121,7 +121,7 @@ internal fun ReplayCamera.withinReach(sample: Observation, p: ReplayPoint): Bool
     }
 
 /** Use direct detections only. Ignore impossible jumps to stationary clutter,
- * but require reacquisition within the same 120 ms limit as the primary fit. */
+ * but require reacquisition within 120 ms. */
 private fun RawInference.measuredRun(
     start: Double, end: Double, players: List<PlayerSelection>, scale: Double, stopAtLoss: Boolean,
 ): List<Observation>? {

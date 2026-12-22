@@ -110,7 +110,8 @@ object CourtMarkingSpec {
     /**
      * The note when the marked net does not run across the picture. No one
      * point is to blame: the two are on one spot, or the court was filmed from
-     * the side, where marks that are all in place still cannot be used.
+     * right beside the net, where marks that are all in place still cannot be
+     * used.
      */
     const val NET_NOTE =
         "The net has to run across the picture. Check its two points, or use a video filmed from behind the court."
