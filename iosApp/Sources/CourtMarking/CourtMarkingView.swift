@@ -355,6 +355,11 @@ struct CourtMarkingView: View {
                     .volleyaType(VolleyaType.bodySmall)
                     .foregroundStyle(Volleya.textTertiary)
                     .padding(.top, 8)
+                if let note = LocalVideoLimits.shared.lowResolutionNote(
+                    width: marking.videoWidth, height: marking.videoHeight
+                ) {
+                    setupNote(note).padding(.top, 12)
+                }
                 MetricSelector(
                     frames: courtFrame.frameCount,
                     fps: courtFrame.fps,

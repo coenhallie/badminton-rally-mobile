@@ -1,6 +1,7 @@
 package com.badmintontracker.shared.localvideo
 
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlin.test.Test
 
@@ -32,5 +33,28 @@ class LocalVideoLimitsTest {
         // nothing to say about it, so intake lets it through - a known gap that
         // this change deliberately does not alter.
         LocalVideoLimits.oversizeMessage(0).shouldBeNull()
+    }
+
+    @Test
+    fun a_small_video_is_noted_with_its_own_size() {
+        LocalVideoLimits.lowResolutionNote(640, 368) shouldBe
+            "This video is 640 x 368. Players and the shuttle are small at that size and can be missed. " +
+            "Use the original recording if you have it."
+    }
+
+    @Test
+    fun the_shorter_side_decides_whichever_way_the_video_is_held() {
+        LocalVideoLimits.lowResolutionNote(1280, 719).shouldNotBeNull()
+        LocalVideoLimits.lowResolutionNote(719, 1280).shouldNotBeNull()
+        LocalVideoLimits.lowResolutionNote(1280, 720).shouldBeNull()
+        LocalVideoLimits.lowResolutionNote(720, 1280).shouldBeNull()
+        LocalVideoLimits.lowResolutionNote(1920, 1080).shouldBeNull()
+    }
+
+    @Test
+    fun an_unknown_size_is_not_noted_as_small() {
+        LocalVideoLimits.lowResolutionNote(0, 0).shouldBeNull()
+        LocalVideoLimits.lowResolutionNote(1920, 0).shouldBeNull()
+        LocalVideoLimits.lowResolutionNote(0, 1080).shouldBeNull()
     }
 }

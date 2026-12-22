@@ -105,6 +105,7 @@ import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.shared.analytics.METRIC_PICKER_LINE
 import com.badmintontracker.shared.local.AnalysisMetric
 import com.badmintontracker.shared.local.DeviceThroughput
+import com.badmintontracker.shared.localvideo.LocalVideoLimits
 import com.badmintontracker.shared.localvideo.court.CourtFinderStatus
 import com.badmintontracker.shared.localvideo.court.CourtMarkingSpec
 import com.badmintontracker.shared.localvideo.court.CourtMarkingState
@@ -272,6 +273,8 @@ fun CourtMarkingScreen(
                     },
                 )
                 else -> OptionsStep(
+                    videoWidth = marking.videoWidth,
+                    videoHeight = marking.videoHeight,
                     frames = state.frameCount,
                     fps = state.fps,
                     throughput = throughput,
@@ -885,6 +888,8 @@ private fun FrameWithOverlay(
 
 @Composable
 private fun ColumnScope.OptionsStep(
+    videoWidth: Int,
+    videoHeight: Int,
     frames: Int,
     fps: Double,
     throughput: DeviceThroughput,
@@ -955,6 +960,7 @@ private fun ColumnScope.OptionsStep(
                 color = VolleyaTheme.extended.textTertiary,
                 modifier = Modifier.padding(top = 8.dp),
             )
+            LocalVideoLimits.lowResolutionNote(videoWidth, videoHeight)?.let { SetupNote(it) }
             MetricSelector(
                 frames = frames,
                 fps = fps,
