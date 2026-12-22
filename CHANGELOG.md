@@ -10,6 +10,20 @@ The mobile app is versioned independently from the web app.
 ## [Unreleased]
 
 ### Added
+- **Rallies the clips missed.** An analysis on the phone cut its clips before it
+  worked out the 3D replay, so a short rally, or one where the shuttle was often
+  lost, could be in the replay and have no clip. The replay's own shots now add
+  those rallies. No clip that was already found moves.
+- **The last shot of a rally.** The 3D replay stopped at the last shot that came
+  back. It can now also draw the one that ends the rally, down to the floor or
+  into the net. It only does so when the picture shows that the shuttle was hit
+  and came down, so many rallies still end one shot early.
+- **A warning before an analysis that would disappoint.** A video smaller than
+  720 pixels on its short side says so on the step where you choose what to
+  analyze, because players and the shuttle are easily missed at that size. When
+  the points on the court cannot belong to one court, the marking screen says
+  so and names the one that looks furthest off. Both are notes: you can always
+  go on.
 - **Labels and notes without a score.** At 0-0, or in a match nobody is
   scoring, tapping a label on the board logs a moment: the label and the time.
   Note writes a longer one, with as many labels as it needs. "Moment added"
@@ -109,6 +123,12 @@ The mobile app is versioned independently from the web app.
   not fit says which, because the two need different fixes.
 
 ### Fixed
+- **Players stand where their shoes are.** Positions were read from the ankles as
+  if those touched the floor, which put a player too far from the camera: by a
+  quarter of a metre in a high broadcast view and close to a metre for the far
+  player in a video from a low phone. Heatmap, base position, skeleton and 3D
+  replay now all use the spot under the ankles. A video has to be analysed again
+  to benefit; the skeleton's distances change at once.
 - **Each side keeps its own player.** When the near player walked up to the
   net and her feet crossed it, the far side's heatmap could take her for the
   far player for a moment. Each side now follows its player through the video

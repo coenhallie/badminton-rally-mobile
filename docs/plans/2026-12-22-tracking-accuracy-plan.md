@@ -243,3 +243,30 @@ with rallies made of two or more flights less than 2 s apart they cover 28, with
   `/private/tmp/claude-501/s/636481999001/scratchpad/trk/kt5/out`; jars in
   `~/shuttl-corpus/shuttle-3d/cp3.txt`.
 - Java: `/Applications/Android Studio.app/Contents/jbr/Contents/Home`.
+
+## Outcome
+
+Built on 22 December 2026, on local branches: `feat/tracking-accuracy` here and
+`fix/far-player-slot` in badminton-tracker. The worker is not deployed and nothing was run on a phone.
+
+| `new_both`, five clips | Before | After |
+|---|---:|---:|
+| 3D positions | 218/266 | 225/266 |
+| Hits | 158/173 | 156/173 |
+| Shots the right way | 135/149 | 138/149 |
+| Wrong positions | 0 | 0 |
+
+- **Task 1.** On the 640x368 copy the far player went from 0 to 99 of 150 frames, a median of
+  7 cm from where he stands at full resolution. 1080p did not change.
+- **Task 2.** Gave nearly all of the gain above.
+- **Task 3.** The numbers under "Result to reach" were wrong evidence: only three of the prototype's
+  ten endings were right in the video. The benchmark compares picture positions, so a wrong
+  explanation in 3D can still score. The version that was built shows an ending only when the shuttle
+  turns at the hit. That leaves one on `new_both` and eight over all twenty runs.
+- **Task 4.** Both notes are on both platforms. One corpus court (0a654e34) gets the marking note on
+  its saved marks.
+- **Task 5.** Clips cover 28 of the 29 rallies on `devA`, from 26, and 27 on `devC`, from 21.
+
+Open: a shuttle tossed up off the floor can be solved as a flight across the net. The chain sometimes
+settles a shot into the net as a drive at the other player. Repeat removal and overlapping windows are
+not on the phone yet: `devC` shows what they would give.
