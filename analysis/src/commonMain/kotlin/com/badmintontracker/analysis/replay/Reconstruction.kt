@@ -29,16 +29,21 @@ fun solveFlights(raw: RawInference, marks: CourtKeypoints, selections: List<Play
 }
 
 /**
- * The flights of one recording. Solving them takes no clips. Those only go into the [replay].
+ * The flights of one recording. Solving them takes no clips, so they can first show
+ * the rallies that have none ([includeFlightRallies]) and then go into the [replay].
  */
 class SolvedFlights internal constructor(
-    private val raw: RawInference,
+    internal val raw: RawInference,
     private val selections: List<PlayerSelection>,
     private val clock: DetectorClock,
     private val pictures: DistinctPictures?,
     private val camera: ReplayCamera?,
+    /** On the clock the solver worked on. */
     private val solved: List<Flight>,
 ) {
+    /** On the clock of the recording, like the clips. */
+    internal val flights: List<Flight> get() = pictures?.onSourceClock(solved) ?: solved
+
     /** The replay as the phone stores it, reviewed clip by clip. Null when nobody was tracked. */
     fun replay(windows: List<ClipWindow>): String? {
         if (selections.none { it.track.samples.isNotEmpty() }) return null

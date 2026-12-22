@@ -6,9 +6,10 @@ import com.badmintontracker.analysis.player.RejectionReason
 import com.badmintontracker.analysis.player.selectPlayers
 import com.badmintontracker.analysis.player.PlayerSelection
 import com.badmintontracker.analysis.player.CourtSide
-import com.badmintontracker.analysis.replay.reconstructReplay
 import com.badmintontracker.analysis.replay.includeFlatExchanges
+import com.badmintontracker.analysis.replay.includeFlightRallies
 import com.badmintontracker.analysis.replay.includeObservedExchanges
+import com.badmintontracker.analysis.replay.solveFlights
 import com.badmintontracker.analysis.raw.RawInference
 import com.badmintontracker.analysis.rally.ClipWindow
 import com.badmintontracker.analysis.rally.DetectorClock
@@ -172,8 +173,12 @@ class LocalAnalysisCoordinator(
         // Empty unless the engine was given a pose model, since Phase 1 frames
         // carry no persons at all.
         val selections = selectPlayers(raw, marks)
+        // Solved before the clips are final: the flights show rallies that the
+        // detectors miss. The replay below is made of the same flights.
+        val solved = solveFlights(raw, marks, selections)
         val output = if (clock.hasSourceTimes) phase.includeFlatExchanges(raw, duration)
-            .includeObservedExchanges(raw, marks, selections, duration) else phase
+            .includeObservedExchanges(raw, marks, selections, duration)
+            .includeFlightRallies(solved, duration) else phase
         val selection = selections.first { it.side == CourtSide.NEAR }
         val playerTrack = selection.track
         if (playerTrack.rejections.containsKey(RejectionReason.BAD_COURT)) {
@@ -188,7 +193,7 @@ class LocalAnalysisCoordinator(
 
         return LocalAnalysisOutcome(
             selections = selections,
-            replayData = reconstructReplay(raw, marks, selections, output.clipWindows),
+            replayData = solved.replay(output.clipWindows),
             playerTrack = playerTrack,
             poses = selection.poses,
             videoWidth = header.videoWidth,

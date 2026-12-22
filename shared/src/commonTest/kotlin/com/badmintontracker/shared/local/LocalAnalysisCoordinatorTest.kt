@@ -2,6 +2,7 @@ package com.badmintontracker.shared.local
 
 import com.badmintontracker.analysis.camera.CameraMotion
 import com.badmintontracker.analysis.camera.CameraSample
+import com.badmintontracker.analysis.geometry.COURT_KEYPOINT_POSITIONS
 import com.badmintontracker.analysis.raw.RawBox
 import com.badmintontracker.analysis.raw.RawFrame
 import com.badmintontracker.analysis.raw.RawHeader
@@ -12,8 +13,12 @@ import com.badmintontracker.analysis.raw.RawShuttle
 import com.badmintontracker.shared.model.CourtKeypoints
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.*
+import kotlin.math.abs
+import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LocalAnalysisCoordinatorTest {
@@ -139,6 +144,57 @@ class LocalAnalysisCoordinatorTest {
         assertEquals(listOf(30, 210), result.clipWindows.map { it.rally.startFrame })
         assertEquals(listOf(54, 234), result.clipWindows.map { it.rally.endFrame })
         assertTrue(result.clipWindows.first().clipEnd <= result.clipWindows.last().clipStart)
+    }
+
+    /**
+     * A lift and its return, seen from 5 m up and 12 m behind the net. Both players stand still.
+     * The one turn between them is too little for the detectors.
+     */
+    @Test fun aRallyOnlyTheFlightsShowGetsAClipAndAReview() = runTest {
+        fun pixel(x: Double, y: Double, z: Double): Pair<Float, Float> {
+            val depth = 13 - (12*z + 5*y) / 13
+            return (960 + 1200*x/depth).toFloat() to (540 + 1200*(5*z - 12*y)/(13*depth)).toFloat()
+        }
+        val fps = 30.0
+        val lift = 2.0
+        val hit = lift + 1.3
+        val down = hit + 1.2
+        // Position and velocity, slowed by the air.
+        val shuttle = doubleArrayOf(.5, 1.0, 5.0, -4.044, 16.56, -26.96)
+        val frames = List(240) { i ->
+            val t = i / fps
+            val (x, y) = pixel(shuttle[0], shuttle[1], shuttle[2])
+            if (t in lift..<down) repeat(100) {
+                val h = 1 / fps / 100
+                val k = .19 * sqrt(shuttle[3]*shuttle[3] + shuttle[4]*shuttle[4] + shuttle[5]*shuttle[5])
+                for (axis in 3..5) shuttle[axis] -= h * (k*shuttle[axis] + if (axis == 4) 9.81 else 0.0)
+                for (axis in 0..2) shuttle[axis] += h * shuttle[axis+3]
+            }
+            if (abs(t + 1/fps - hit) < .001) doubleArrayOf(4.287, 6.937, 21.434).copyInto(shuttle, 3)
+            val persons = listOf(.9 to 5.3, -.6 to -5.3).map { (foot, z) ->
+                val joints = listOf(1.6, 1.65, 1.65, 1.6, 1.6, 1.4, 1.4, 1.1, 1.1, .9, .9, .9, .9, .5, .5, .09, .09)
+                RawPerson(RawBox(0, .9f, 0f, 0f, 1f, 1f), joints.mapIndexed { j, height ->
+                    pixel(foot + if (j % 2 == 0) .12 else -.12, height, z).let { RawKeypoint(it.first, it.second, .9f) }
+                })
+            }
+            RawFrame(i, t, RawShuttle(x, y, 1f, true).takeIf { t >= lift && t <= down && y >= 0 }, emptyList(), persons)
+        }
+        val marks = COURT_KEYPOINT_POSITIONS.map { p -> pixel(p.x - 3.05, 0.0, p.y - 6.7).toList() }.let {
+            CourtKeypoints(it[0], it[1], it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9], it[10], it[11])
+        }
+        val raw = RawInference(RawHeader(1, fps, frames.size, 1920, 1080, "fake"), frames)
+
+        val outcome = coordinator(FakeEngine(raw)).analyze("/tmp/m.mp4", marks).getOrThrow()
+
+        val clip = outcome.clipWindows.single()
+        assertEquals(lift, clip.rally.startTimestamp, .1)
+        assertEquals(down, clip.rally.endTimestamp, .1)
+        assertEquals(listOf(clip.rally.startTimestamp), outcome.result.rallies.map { it.startTimestamp })
+        val replay = Json.parseToJsonElement(assertNotNull(outcome.replayData)).jsonObject
+        assertEquals(2, replay.getValue("flights").jsonArray.size)
+        val bounds = replay.getValue("timing").jsonObject.getValue("bounds").jsonArray.single().jsonObject
+        assertEquals(clip.clipStart, bounds.getValue("clipStart").jsonPrimitive.double)
+        assertEquals(clip.clipEnd, bounds.getValue("clipEnd").jsonPrimitive.double)
     }
 
     private fun withPerson(raw: RawInference, frame: Int): RawInference {
