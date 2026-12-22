@@ -168,6 +168,74 @@ bounce after landing gives nothing; a shuttle picked up and thrown gives nothing
 
 **Speed.** Report the solver's time on the benchmark before and after, measured alternately.
 
+### Task 4: Say what will spoil an analysis before it runs (`:shared`, Android, iOS)
+
+Branch `feat/analysis-warnings`, worktree `.claude/worktrees/analysis-warnings`.
+
+A coach finds out that a video or its marks were not good enough after waiting for the analysis,
+or never. Two things are known beforehand. Both are notes. Neither blocks anything: rally clips
+still work.
+
+**A. Low resolution.** A 640x368 match kept 21 positions of the far player in nine minutes. On the
+same scene the far player was found in 94% of the frames at 1080p and 88% at 720p.
+
+1. One shared function gives the note for a video's width and height, or null. It speaks when the
+   shorter side is below 720. Unknown size (0) says nothing.
+2. Copy: "This video is 640 x 368. Players and the shuttle are small at that size and can be
+   missed. Use the original recording if you have it." with the video's own numbers.
+3. It shows on the options step ("What to analyze"), above the list, on both platforms, for both
+   the cloud and the on-device run.
+
+**B. Marks that do not fit a court.** Twelve marks fix an 8-parameter homography, so their own
+misfit measures how far off they are. With normal noise of 2 / 5 / 7 / 10 / 15 px (at 1920 wide)
+added to good marks, `sqrt(sum of squared pixel residuals / 16)` reads 2.1 / 5.0 / 6.9 / 10.1 / 15.1
+(median). Marks made by hand in the corpus read 3.1 to 6.7. Marking error up to 5 px costs the 3D
+replay nothing; at 10 px it loses a third of the shuttle and some courts are refused outright.
+
+4. One shared function estimates the marking error in pixels at 1920 wide from a complete marking:
+   fit court to pixels over all twelve marks with the existing solver, 24 equations minus 8
+   parameters. Labels resolve near and far as `courtPositions()` does. Null when it cannot be fitted.
+5. Above 7 px the marking screen says so and names the point that is furthest off:
+   "These points don't fit a court. Net-Left looks furthest off: tap it to move it, or use Find
+   court." The name comes from `CourtMarkingSpec.fullLabels`. When the marks cannot be fitted at
+   all: "These points don't fit a court. Clear them and tap the corners again, or use Find court."
+6. "Furthest off" must name the wrong point when one point is wrong. A least-squares fit is pulled
+   towards a bad corner, so check with one point displaced by 15 to 60 px, each of the twelve in
+   turn, on the corpus courts; leave each point out in turn if the plain residual names a wrong one.
+7. It takes the place of the note under the instruction line, through `screenNote`, so both
+   platforms say the same at the same moment. It outranks every other note except
+   `FIND_FAILED`'s, which answers a button the coach just pressed, and nothing shows while busy.
+   It goes away with the edit that fixes the marks. Continue stays enabled.
+
+**Tests.** Shared unit tests for both functions, for the noise figures above (fixed seed), for
+item 6 and for the order of notes; platform tests where the screens already have them. Then look
+at both screens, light and dark, on a phone-sized iOS simulator and the Android emulator.
+
+### Task 5: The phone cuts the rallies its replay already sees (`:analysis`, `:shared`)
+
+On `feat/tracking-accuracy`, after tasks 2 and 3 are merged there.
+
+On the phone, clips come from the gradient and shot-gap detectors plus two passes for what they
+miss (`includeFlatExchanges`, `includeObservedExchanges`). The 3D flights are solved afterwards and
+are never asked. Measured on 29 labelled rallies with the phone's own input: the clips cover 26;
+with rallies made of two or more flights less than 2 s apart they cover 28, with no new false clip.
+
+**Required behaviour.**
+
+1. `LocalAnalysisCoordinator` solves the flights once, uses them to add the rallies the detectors
+   missed, and hands the same flights to the replay. The solver must not run twice.
+2. A rally is added only where there is no clip, by the existing rule (`withAdditionalRallies`,
+   `RALLY_GAP_SECONDS`): no existing clip moves, grows or merges.
+3. It needs at least two flights, each starting within 2 s of the last one's end, joined as a rally
+   is: struck from alternating sides, as consecutive flights are. A warm-up knock-up between
+   rallies may still qualify, as it does for the detectors.
+4. The cloud path does not change: `rally_clips` stays the rally truth for a cloud video.
+5. Added rallies start at the first flight's launch and end at the last flight's end, and get the
+   usual clip padding.
+
+**Evidence.** Rallies covered before and after on the five clips, using
+`~/shuttl-corpus/shuttle-3d/ev/ralscore.py` (labels in `R*.csv`) with `devA` inputs.
+
 ## Helpers
 
 - `DumpKt`: `java -cp <kt5/out>:<analysis classes>:<jars> DumpKt file.raw` prints one line per
