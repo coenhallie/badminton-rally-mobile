@@ -4,6 +4,7 @@ import com.badmintontracker.analysis.geometry.*
 import com.badmintontracker.analysis.player.PlayerSelection
 import com.badmintontracker.analysis.raw.RawFrame
 import com.badmintontracker.analysis.rally.ClipWindow
+import com.badmintontracker.analysis.rally.DetectorClock
 import com.badmintontracker.analysis.raw.RawInference
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -15,58 +16,73 @@ import kotlin.uuid.Uuid
  * motion to the marking frame, and split at missing cameras and long gaps.
  * TrackNet's visibility flag isn't a probability. Only class 2 is a shuttle.
  */
+fun solveFlights(raw: RawInference, marks: CourtKeypoints, selections: List<PlayerSelection>): SolvedFlights {
+    val clock = DetectorClock.from(raw)
+    // Without players or a usable clock there is no replay to solve them for.
+    if (selections.none { it.track.samples.isNotEmpty() } || !clock.hasSourceTimes) {
+        return SolvedFlights(raw, selections, clock, null, null, emptyList())
+    }
+    val pictures = raw.distinctPictures(selections)
+    val camera = ReplayCamera.calibrate(marks,raw.header.videoWidth,raw.header.videoHeight)
+    val solved = camera?.flights(pictures?.raw ?: raw, pictures?.selections ?: selections).orEmpty()
+    return SolvedFlights(raw, selections, clock, pictures, camera, solved)
+}
+
+/**
+ * The flights of one recording. Solving them takes no clips. Those only go into the [replay].
+ */
+class SolvedFlights internal constructor(
+    private val raw: RawInference,
+    private val selections: List<PlayerSelection>,
+    private val clock: DetectorClock,
+    private val pictures: DistinctPictures?,
+    private val camera: ReplayCamera?,
+    private val solved: List<Flight>,
+) {
+    /** The replay as the phone stores it, reviewed clip by clip. Null when nobody was tracked. */
+    fun replay(windows: List<ClipWindow>): String? {
+        if (selections.none { it.track.samples.isNotEmpty() }) return null
+        val first = raw.frames.firstOrNull()?.frame ?: return null
+        val breaks = mutableListOf<Int>()
+        val motion = raw.camera
+        raw.frames.forEachIndexed { i, f ->
+            val valid = f.frame == first+i && f.timestamp.isFinite() && f.timestamp >= 0 &&
+                (i == 0 || f.timestamp > raw.frames[i-1].timestamp)
+            if (!valid || (motion != null && motion.at(f.timestamp)?.let(::invert3x3) == null)) {
+                breaks.add(f.frame)
+            }
+        }
+        @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+        val timing = CourtTiming(Uuid.random().toString(), windows.map {
+            DetectorBounds(it.rally.startTimestamp, it.rally.endTimestamp, it.clipStart, it.clipEnd)
+        }, breaks, raw.frames.size)
+        // Duplicate PTS make frame-exact replay unsafe. Still bind detector bounds
+        // to this track so a failed clock cannot resurrect an older clip list.
+        val times = clock.times
+            ?: return Json.encodeToString(ReplayData(first, doubleArrayOf(), emptyList(), timing = timing))
+        val replay = if (pictures == null) review(raw, selections, windows)
+            else pictures.onSourceClock(review(pictures.raw, pictures.selections, pictures.onContentClock(windows)))
+        return Json.encodeToString(replay.copy(firstFrame = first, times = times, timing = timing))
+    }
+
+    private fun review(raw: RawInference, selections: List<PlayerSelection>, windows: List<ClipWindow>): ReplayData {
+        val first = raw.frames.first().frame
+        val times = DoubleArray(raw.frames.size) { raw.frames[it].timestamp }
+        val reviews = reviewRallies(times, solved, windows, selections, first, raw, camera)
+        // Recover display paths only after freezing the contact, ending and review evidence.
+        val display = camera?.recoverReviewFlights(raw, selections, solved, reviews) ?: solved
+        val rallies = if (camera == null) reviews else raw.reviewSettledEndings(reviews, selections, camera)
+        return ReplayData(first,times,display,rallies,raw.videoShuttles(rallies, windows))
+    }
+}
+
 fun reconstructReplay(raw: RawInference, marks: CourtKeypoints, selections: List<PlayerSelection>): String? =
     reconstructReplay(raw, marks, selections, emptyList())
 
+/** For clips that were cut elsewhere, or for none. */
 fun reconstructReplay(
-    raw: RawInference,
-    marks: CourtKeypoints,
-    selections: List<PlayerSelection>,
-    windows: List<ClipWindow>,
-): String? {
-    if (selections.none { it.track.samples.isNotEmpty() }) return null
-    val first = raw.frames.firstOrNull()?.frame ?: return null
-    val times = DoubleArray(raw.frames.size)
-    var validClock = true
-    val breaks = mutableListOf<Int>()
-    val motion = raw.camera
-    raw.frames.forEachIndexed { i, f ->
-        val valid = f.frame == first+i && f.timestamp.isFinite() && f.timestamp >= 0 &&
-            (i == 0 || f.timestamp > times[i-1])
-        if (!valid) validClock = false
-        if (!valid || (motion != null && motion.at(f.timestamp)?.let(::invert3x3) == null)) {
-            breaks.add(f.frame)
-        }
-        times[i] = f.timestamp
-    }
-    @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
-    val timing = CourtTiming(Uuid.random().toString(), windows.map {
-        DetectorBounds(it.rally.startTimestamp, it.rally.endTimestamp, it.clipStart, it.clipEnd)
-    }, breaks, raw.frames.size)
-    // Duplicate PTS make frame-exact replay unsafe. Still bind detector bounds
-    // to this track so a failed clock cannot resurrect an older clip list.
-    if (!validClock) {
-        return Json.encodeToString(ReplayData(first, doubleArrayOf(), emptyList(), timing = timing))
-    }
-    val pictures = raw.distinctPictures(selections, windows)
-    val replay = if (pictures == null) reconstruct(raw, marks, selections, windows)
-        else pictures.onSourceClock(reconstruct(pictures.raw, marks, pictures.selections, pictures.windows))
-    return Json.encodeToString(replay.copy(firstFrame = first, times = times, timing = timing))
-}
-
-private fun reconstruct(
     raw: RawInference, marks: CourtKeypoints, selections: List<PlayerSelection>, windows: List<ClipWindow>,
-): ReplayData {
-    val first = raw.frames.first().frame
-    val times = DoubleArray(raw.frames.size) { raw.frames[it].timestamp }
-    val camera = ReplayCamera.calibrate(marks,raw.header.videoWidth,raw.header.videoHeight)
-    val flights = if (camera != null) camera.flights(raw,selections) else emptyList()
-    val reviews = reviewRallies(times, flights, windows, selections, first, raw, camera)
-    // Recover display paths only after freezing the contact, ending and review evidence.
-    val display = camera?.recoverReviewFlights(raw, selections, flights, reviews) ?: flights
-    val rallies = if (camera == null) reviews else raw.reviewSettledEndings(reviews, selections, camera)
-    return ReplayData(first,times,display,rallies,raw.videoShuttles(rallies, windows))
-}
+): String? = solveFlights(raw, marks, selections).replay(windows)
 
 internal fun Point.distance(b: Point) = hypot(x-b.x,y-b.y)
 
