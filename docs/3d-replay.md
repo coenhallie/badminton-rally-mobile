@@ -146,7 +146,7 @@ The approach card can flag a late approach, a stretched reach, a low contact, a 
 
 - Android and iOS run TrackNetV3, a badminton YOLO detector and optional YOLO26n-pose at 960 pixels locally. Replay requires no Astra call. When court marks and pose are available, `FarCourtRecovery` finds gaps in the initial far-side track. A second decode runs the same pose model only on eligible far-court crops. It checks presentation times and camera motion, maps joints back to source pixels and rejects candidates outside the far-player gates. Shared tracking then selects one path per side.
 - Before choosing each path, the tracker looks for a stationary observer more than a metre outside a sideline near the net. It requires repeated observations spanning at least three seconds, counts duplicate timestamps once and leaves brief visits eligible. This also lets recovery request a crop when an observer was the only far-side candidate. A player lingering at the same spot can still be excluded.
-- The shared Kotlin implementation in `analysis/.../replay` estimates the player's base from the ankles. For display, `ReplayBody` compensates for camera motion, checks brief knee and ankle label reversals against both adjacent runs, and smooths reliable observations. It estimates depth from camera rays, the court surface and approximate limb lengths. A visible racket is illustrative. The display pose never feeds back into measured tracks or flight fitting.
+- The shared Kotlin implementation in `analysis/.../replay` estimates the player's base from the ankles. An ankle is 9 cm above the sole, so the ray through it reaches the floor behind the shoe: 0.9 m behind at the far baseline and 0.4 m at near mid court for a phone 1.8 m up and 10 m from the net. The base is therefore where the ray passes 9 cm above the court, straight down. `NearPlayerSelector` does this once, so the heatmap, base position, movement, zones, contacts and replay share it. It also decides at the shoes, not the ankles, which side of the net somebody is on. Marks that give no camera leave only the floor projection. For display, `ReplayBody` compensates for camera motion, checks brief knee and ankle label reversals against both adjacent runs, and smooths reliable observations. It estimates depth from camera rays, the court surface and approximate limb lengths. A visible racket is illustrative. The display pose never feeds back into measured tracks or flight fitting.
 - A floor marker can bridge plausible positions at most 280 ms apart. Interpolation of a joint requires observations on both sides within roughly three frame intervals, capped at 105 ms. Unsupported joints disappear. A floor marker without a body can therefore be expected during overlap.
 - The flight fit uses raw TrackNet observations above and inside the court. A class 2 YOLO centre with confidence at least 0.65 can fill a missing observation at reduced weight. TrackNet and YOLO use the same source image, so agreement receives no extra weight. InpaintNet output is excluded from replay. The existing rally segmentation path stays independent.
 - Court marks constrain a pinhole camera with square pixels and a centred principal point. Available camera motion transforms measurements back to the marking frame. The fit tries both flight directions, applies gravity and quadratic drag, uses player and wrist proximity as soft constraints, and refines compatible neighbouring flights at a shared contact.
@@ -183,6 +183,30 @@ Five clips of two to three minutes or less: an arena recording, a second clip of
 | **Total** | **82/266** | **218/266** | **76/173** | **158/173** | **48/149** | **135/149** |
 
 With the far player removed from the same recordings, positions went from 2/266 to 208/266. No position was wrong after the change; the rest are missing. One of the 149 shots runs the wrong way. Reconstruction takes one to six seconds per clip on a laptop. It has not been timed on a phone.
+
+### Feet at ankle height on 22 December 2026
+
+The same five clips and labels, solved on the same worker output. The only difference is where the players stand: under the ankles as described in [Measurement and uncertainty](#measurement-and-uncertainty), or where the rays through the ankles reach the floor.
+
+| | On the floor | Under the ankles |
+|---|---:|---:|
+| 3D positions | 218/266 | 224/266 |
+| Hits | 158/173 | 156/173 |
+| Shots the right way | 135/149 | 138/149 |
+| 3D positions, far player removed | 208/266 | 207/266 |
+| Hits, far player removed | 152/173 | 149/173 |
+| Shots the right way, far player removed | 129/149 | 129/149 |
+
+No position is wrong either way, and one shot still runs the wrong way.
+
+| Clip | Camera above the court | Near player moved | Far player moved |
+|---|---:|---:|---:|
+| Phone 1 | 1.8 m | 0.37 m | not tracked |
+| Phone 2 | 2.3 m | 0.61 m | 0.92 m |
+| Arena, both clips | 3.2 m | 0.38 m | 0.61 m |
+| Broadcast | 9.7 m | 0.23 m | 0.30 m |
+
+The moves are medians, towards the camera. No player position was lost except 36 on one arena clip, where the near player at the net had been taken for the far player. Before, a near player at the net could appear on the net itself. Now nobody comes within 10 cm of it. The depth between the drawn shoes and the player's marker fell from a mean of 0.2-0.8 m to 1 cm. This rests on geometry and on pictures of planted feet. No court survey was available. Saved recordings keep their old positions until they are analysed again.
 
 ### Cloud replay check on 21 December 2026
 
@@ -236,7 +260,7 @@ Keep these files outside app storage. The mobile replay still uses its local det
 
 The far-side recovery pass can compare a full-frame pose with a tighter crop of the same player. It uses the existing on-device YOLO26n-pose session. It runs only when the video already needs recovery and at least six eligible sampling positions exist. Full tracks and clips too short for calibration incur no extra crop inference. Each check is spaced about two seconds apart at the nominal frame rate. Missing frames continue to use the wider recovery crop.
 
-`FarAnkleCalibration` compares shoulder and ankle centres in source pixels. A crop must have a single plausible match. It measures how far the detected ankle midpoint moved down relative to the player's shoulder-to-ankle height. Within 16 seconds on each side it requires six distinct timestamps, at least 75% support for lowering the ankles and an interquartile range no greater than 5% of body span. The median correction is capped at 4% of span. It applies only to eligible original full-frame far-player ankles. Camera tracking loss and timestamp discontinuities split the calibration. The raw input remains unchanged. The returned local analysis frames contain the refined observations, so the final path selection, skeleton, court position and flight fit can use them together.
+`FarAnkleCalibration` compares shoulder and ankle centres in source pixels. A crop must have a single plausible match. It measures how far the detected ankle midpoint moved down relative to the player's shoulder-to-ankle height. Within 16 seconds on each side it requires six distinct timestamps, at least 75% support for lowering the ankles and an interquartile range no greater than 5% of body span. The median correction is capped at 4% of span. It applies only to eligible original full-frame far-player ankles. Camera tracking loss and timestamp discontinuities split the calibration. It skips anybody within 50 cm of the net. The raw input remains unchanged. The returned local analysis frames contain the refined observations, so the final path selection, skeleton, court position and flight fit can use them together.
 
 ### Desktop comparison on development recordings
 
@@ -262,7 +286,7 @@ The shared Kotlin code uses the same crops and the same pose session on both pho
 
 1. **Calibration.** Prefer the 16-second window on either side described above. If it lacks consensus, require at least six consecutive checks inside that window, all showing a downward shift greater than 1% of body span. A missed check, a gap over 2.5 seconds or a change of view ends a run. Apply the same spread test and 4% cap, and only between the supporting checks. A forward and backward pass limits the change in correction to 4% of body span per half-second. It can only reduce a correction. A singular camera transform also breaks the view.
 2. **Far-player replay.** The usual depth correction uses the two neighbouring source frames, each within 50 ms. It moves depth halfway towards the line between them, by at most 25 cm. For unusually large steps, the display checks up to five consecutive observations. At an edge, it requires two additional plausible steps on the tracked side before damping the endpoint by at most 25 cm. A step between consecutive frames can animate only when the raw or corrected positions meet the movement bound. Interpolation across missing frames still requires plausible raw endpoints. Receiver pressure, contacts, heatmaps and flight fitting use the recorded evidence.
-3. **Shoes.** A distant player's ankles intersect a plane 7.5 cm above the court closer to the camera than their floor projection. Clipping both absolute depths independently often placed both shoes at the front edge of the ring. With two visible ankles, centre their relative depths on the displayed far-player position before limiting each to 62 cm either way. A missing ankle stays hidden. No pose is inferred for the temporary occlusion marker.
+3. **Shoes.** Each ankle is placed where its ray passes 9 cm above the court, the height the player's position is read at, and at most 62 cm from that position in depth. A missing ankle stays hidden. No pose is inferred for the temporary occlusion marker.
 
 The comparison below starts from the previous **with calibration** version. It uses the same cached detections and recorded timestamps. The YOLO26x-pose reference runs only in evaluation. These are development clips. Shared detector and perspective errors can affect both tracks. No manual court survey or independent player labels were available.
 
@@ -277,7 +301,7 @@ The comparison below starts from the previous **with calibration** version. It u
 
 For each reference frame, compare the two court coordinates in metres. Count all 36 missing tracked positions as misses even if the viewer can interpolate a marker. The combined median distance on matched frames fell from 0.208 m to 0.182 m and the 90th percentile from 0.699 m to 0.466 m. The new replay moved 206 frames inside the threshold and 8 outside it. Three arena differences above 2 m remain. Most gains came between reviews. The screen recording has no comparable position reference.
 
-To count abrupt depth changes, compare the middle of three consecutive tracked source frames with the time-weighted line between the outer two. Require both intervals to be 1–50 ms. A deviation above 20 cm occurred 286 times before and 112 times after, over the same 5,516 triples. This measures visual stability and can include genuine sudden movements. Across 5,677 poses with both shoes visible, 2,492 previously had a shoe midpoint over 40 cm ahead of or behind the displayed base in depth. Centring removed that discrepancy by construction. Physical foot placement remains an estimate.
+To count abrupt depth changes, compare the middle of three consecutive tracked source frames with the time-weighted line between the outer two. Require both intervals to be 1–50 ms. A deviation above 20 cm occurred 286 times before and 112 times after, over the same 5,516 triples. This measures visual stability and can include genuine sudden movements. Across 5,677 poses with both shoes visible, 2,492 previously had a shoe midpoint over 40 cm ahead of or behind the displayed base in depth. Those versions read the position on the floor and the shoes above it. Both are now read at ankle height. Physical foot placement remains an estimate.
 
 Across 8,757 source frames, the near-player tracks and all 28 fitted flights, 646 frames with a 3D shuttle, 13 review windows, contacts and ending cues stayed unchanged. No additional model calls were made. These checks do not establish shuttle accuracy or the cause of a rally ending.
 
