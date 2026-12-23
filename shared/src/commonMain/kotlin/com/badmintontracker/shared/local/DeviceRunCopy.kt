@@ -9,7 +9,8 @@ object DeviceRunCopy {
     const val STOP = "Stop"
     const val STOP_TITLE = "Stop this analysis?"
     const val STOP_CANCEL = "Cancel"
-    fun stopMessage(video: String) = "To get results for \"$video\" you will have to analyze it again."
+    /** True of a first run and of one over a video that already has results, which stay. */
+    fun stopMessage(video: String) = "\"$video\" gets no results from this run. You can analyze it again later."
 
     /** The button to a screen reader, which reads it apart from the row it is in. */
     fun stopDescription(video: String) = "Stop analyzing $video"

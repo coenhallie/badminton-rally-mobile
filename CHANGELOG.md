@@ -10,6 +10,10 @@ The mobile app is versioned independently from the web app.
 ## [Unreleased]
 
 ### Added
+- **Stop an analysis on the phone.** The list behind the progress ring now names
+  the video being worked on and has a Stop button. Android asks for permission to
+  show notifications the first time an analysis starts on the phone, so it can
+  tell you when one is waiting for you.
 - **Rallies the clips missed.** An analysis on the phone cut its clips before it
   worked out the 3D replay, so a short rally, or one where the shuttle was often
   lost, could be in the replay and have no clip. The replay's own shots now add
@@ -124,6 +128,30 @@ The mobile app is versioned independently from the web app.
   not fit says which, because the two need different fixes.
 
 ### Fixed
+- **iPhone no longer deletes a recording of more than 10 GB.** A long recording
+  was thrown away before it was saved to Photos, because the app only took
+  videos up to 10 GB. So was one that finished while another was still being
+  saved. Every recording is now kept, whatever its size, and can be analyzed on
+  the phone. The cloud still takes videos up to 10 GB.
+- **iPhone no longer deletes an account's videos when its list cannot be read.**
+  If the saved list of videos was damaged or could not be opened when the app
+  started, the app took it for an empty list and cleaned up every video as left
+  over. It now deletes nothing unless it can read which videos belong, and an
+  entry it cannot read is kept along with its video.
+- **An analysis on the phone is no longer lost without a word.** The slow part
+  is saved as soon as it is done, so a run that is cut short after that goes on
+  from there: choose Retry with the same points and the same choices. A run that
+  ended because the app was closed, or because the phone ran out of memory, now
+  says so on the match. Android gives an app six hours of work in the background;
+  after that the analysis waits and a notification asks you to open the app,
+  where before it was simply gone. A run that is cut short before the slow part
+  is done still starts over.
+- **A note that could not be saved is still there.** When adding a note to a clip
+  failed, the sheet closed and the text was gone. It now stays open with your
+  text and label, and says what went wrong.
+- **A half-typed note on the board survives leaving the app.** It was lost when
+  the phone closed the app in the background. On iPhone, scoring the next rally
+  with a note still open also put that note on the wrong rally.
 - **Players stand where their shoes are.** Positions were read from the ankles as
   if those touched the floor, which put a player too far from the camera: by a
   quarter of a metre in a high broadcast view and close to a metre for the far
