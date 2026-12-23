@@ -396,7 +396,7 @@ class DrillSyncAndIsolationTest {
         activeUser = null
         videos.reloadForCurrentOwner()
         videos.entries.value.shouldBeEmpty()
-        videos.allPersistedUris().toSet() shouldBe setOf("LocalVideos/coach.mp4", "LocalVideos/player.mp4")
+        videos.allPersistedUris()?.toSet() shouldBe setOf("LocalVideos/coach.mp4", "LocalVideos/player.mp4")
     }
 
     @Test

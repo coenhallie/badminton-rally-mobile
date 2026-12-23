@@ -6,7 +6,6 @@ import com.badmintontracker.shared.players.forgetting
 import com.badmintontracker.shared.players.holds
 import com.badmintontracker.shared.players.matchPlayers
 import com.badmintontracker.shared.scoring.Side
-import com.badmintontracker.shared.util.CORRUPT_BACKUP_SUFFIX
 import com.badmintontracker.shared.util.SyncLock
 import com.badmintontracker.shared.util.backupCorrupt
 import com.badmintontracker.shared.util.withLock
@@ -14,8 +13,11 @@ import com.russhwolf.settings.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Why an entry left the registry, which decides how much of it goes with it.
@@ -56,10 +58,21 @@ class LocalVideoRepository(
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val serializer = ListSerializer(LocalVideoEntry.serializer())
+
+    /**
+     * What one key holds: the entries this build can read, and the rest exactly
+     * as they were stored. The rest is written back with every change, because
+     * each of them is the only record of a video the coach recorded.
+     */
+    private class Stored(val entries: List<LocalVideoEntry>, val unreadable: List<JsonElement>) {
+        companion object {
+            val EMPTY = Stored(emptyList(), emptyList())
+        }
+    }
 
     private var loadedScope: String? = currentScope()
-    private val state = MutableStateFlow(loadForScope(loadedScope))
+    private var unreadable: List<JsonElement> = emptyList()
+    private val state = MutableStateFlow(loadForScope(loadedScope).also { unreadable = it.unreadable }.entries)
     val entries: StateFlow<List<LocalVideoEntry>> = state.asStateFlow()
 
     // Serializes read-modify-write cycles: concurrent analyze pipelines mutate
@@ -104,24 +117,42 @@ class LocalVideoRepository(
      * (including pre-upgrade legacy entries). Used by iOS startup orphan
      * sweeping so launching signed-out or under a second account on a shared
      * phone never deletes another account's recorded videos.
+     *
+     * Null when the answer is not known: something stored here, a backup of an
+     * unreadable registry included, may name a video this cannot see. The sweep
+     * deletes whatever is not named, so "I could not read it" and "it names
+     * nothing" must not look alike.
      */
-    fun allPersistedUris(): List<String> = lock.withLock {
+    fun allPersistedUris(): List<String>? = lock.withLock {
         val uris = LinkedHashSet<String>()
         state.value.forEach { uris += it.uri }
         for (k in settings.keys) {
-            if ((k == KEY || k.startsWith(KEY_PREFIX)) && !k.endsWith(CORRUPT_BACKUP_SUFFIX)) {
-                loadRaw(k).forEach { uris += it.uri }
+            // KEY_PREFIX covers the backups too: "local_videos:corrupt" is KEY's.
+            if (k == KEY || k.startsWith(KEY_PREFIX)) {
+                uris += urisNamedIn(settings.getStringOrNull(k) ?: continue) ?: return@withLock null
             }
         }
         uris.toList()
+    }
+
+    /**
+     * The videos [raw] names, read without decoding the entries, so one this
+     * build cannot decode still protects its file. Null when it cannot be read.
+     */
+    private fun urisNamedIn(raw: String): List<String>? {
+        if (raw.isBlank()) return emptyList()
+        val elements = parseArray(raw) ?: return null
+        return elements.map { element ->
+            val uri = (element as? JsonObject)?.get("uri") as? JsonPrimitive
+            uri?.takeIf { it.isString }?.content ?: return null
+        }
     }
 
     /** Reloads per-account local entries when the signed-in account changes. */
     fun reloadForCurrentOwner() = lock.withLock {
         val scope = currentScope()
         if (scope == loadedScope) return@withLock
-        loadedScope = scope
-        state.value = loadForScope(scope)
+        adoptLocked(scope)
     }
 
     private fun mutate(transform: (List<LocalVideoEntry>) -> List<LocalVideoEntry>) = lock.withLock {
@@ -133,10 +164,15 @@ class LocalVideoRepository(
 
     private fun ensureScopeCurrentLocked() {
         val scope = currentScope()
-        if (scope != loadedScope) {
-            loadedScope = scope
-            state.value = loadForScope(scope)
-        }
+        if (scope != loadedScope) adoptLocked(scope)
+    }
+
+    /** Caller must hold [lock]. */
+    private fun adoptLocked(scope: String?) {
+        loadedScope = scope
+        val stored = loadForScope(scope)
+        unreadable = stored.unreadable
+        state.value = stored.entries
     }
 
     /** Caller must hold [lock]. */
@@ -145,39 +181,56 @@ class LocalVideoRepository(
         state.value = next
         val scope = loadedScope ?: return
         val key = if (scope == LOCAL_SCOPE) KEY else "$KEY_PREFIX$scope"
-        settings.putString(key, json.encodeToString(serializer, next))
+        settings.putString(key, encode(Stored(next, unreadable)))
     }
 
-    private fun loadForScope(scope: String?): List<LocalVideoEntry> {
-        if (scope == null) return emptyList()
-        if (scope == LOCAL_SCOPE) return loadRaw(KEY)
+    private fun loadForScope(scope: String?): Stored {
+        if (scope == null) return Stored.EMPTY
+        if (scope == LOCAL_SCOPE) return load(KEY)
         val scopedKey = "$KEY_PREFIX$scope"
-        val existing = settings.getStringOrNull(scopedKey)
-        if (existing != null) return decodeEntries(scopedKey, existing)
+        if (settings.getStringOrNull(scopedKey) != null) return load(scopedKey)
         // One-time migration of pre-upgrade un-scoped entries to the first signed-in user.
         if (settings.getStringOrNull(KEY_LEGACY_MIGRATED) == null) {
-            val legacy = loadRaw(KEY)
-            if (legacy.isNotEmpty()) {
-                settings.putString(scopedKey, json.encodeToString(serializer, legacy))
+            val legacy = load(KEY)
+            if (legacy.entries.isNotEmpty() || legacy.unreadable.isNotEmpty()) {
+                settings.putString(scopedKey, encode(legacy))
                 settings.putString(KEY_LEGACY_MIGRATED, scope)
                 settings.remove(KEY)
                 return legacy
             }
             settings.putString(KEY_LEGACY_MIGRATED, scope)
         }
-        return emptyList()
+        return Stored.EMPTY
     }
 
-    private fun loadRaw(key: String): List<LocalVideoEntry> =
-        settings.getStringOrNull(key)?.let { decodeEntries(key, it) } ?: emptyList()
+    /**
+     * Entry by entry, so one this build cannot read costs that entry and not the
+     * whole list. A value that is not a list at all is backed up instead: there
+     * is nothing in it to keep beside the next write.
+     */
+    private fun load(key: String): Stored {
+        val raw = settings.getStringOrNull(key) ?: return Stored.EMPTY
+        val elements = parseArray(raw) ?: run {
+            settings.backupCorrupt(key, raw)
+            return Stored.EMPTY
+        }
+        val entries = mutableListOf<LocalVideoEntry>()
+        val unreadable = mutableListOf<JsonElement>()
+        for (element in elements) {
+            runCatching { json.decodeFromJsonElement(LocalVideoEntry.serializer(), element) }
+                .onSuccess { entries += it }
+                .onFailure { unreadable += element }
+        }
+        return Stored(entries.sortedByDescending { it.addedAtEpochMs }, unreadable)
+    }
 
-    private fun decodeEntries(key: String, raw: String): List<LocalVideoEntry> =
-        runCatching { json.decodeFromString(serializer, raw) }
-            .getOrElse {
-                settings.backupCorrupt(key, raw)
-                emptyList()
-            }
-            .sortedByDescending { it.addedAtEpochMs }
+    private fun parseArray(raw: String): JsonArray? =
+        runCatching { json.parseToJsonElement(raw) as? JsonArray }.getOrNull()
+
+    private fun encode(stored: Stored): String {
+        val readable = stored.entries.map { json.encodeToJsonElement(LocalVideoEntry.serializer(), it) }
+        return JsonArray(readable + stored.unreadable).toString()
+    }
 
     private companion object {
         const val LOCAL_SCOPE = "__local__"

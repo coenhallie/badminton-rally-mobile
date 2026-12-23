@@ -83,6 +83,21 @@ final class LocalVideoLogicTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.path))
     }
 
+    func testSweepOrphansDeletesNothingWhenNothingIsReferenced() throws {
+        // What settings that cannot be read yet look like: iOS can start the app
+        // before the phone's first unlock. Every video on the phone would go.
+        let store = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sweep-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: store) }
+        let video = store.appendingPathComponent("match.mp4")
+        try Data([0x00, 0x01]).write(to: video)
+
+        XCTAssertEqual(LocalVideoFiles.sweepOrphans(referenced: [], in: store), 0)
+        XCTAssertEqual(LocalVideoFiles.sweepOrphans(referenced: nil, in: store), 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: video.path))
+    }
+
     func testStoreCopiesIntoLocalVideosAndDeleteRemoves() throws {
         let temp = FileManager.default.temporaryDirectory
             .appendingPathComponent("store-test-\(UUID().uuidString).mp4")

@@ -75,11 +75,18 @@ enum LocalVideoFiles {
     /// Call only at startup: an import stores its file before adding its entry, so a
     /// sweep racing one would delete the video the user just picked.
     ///
+    /// Deletes nothing when `referenced` is nil or empty. Nil is the registry
+    /// saying it cannot tell. Empty is also what the settings read as before the
+    /// phone's first unlock, when iOS may already have started the app, and
+    /// taking that at its word would delete every video on the phone. A stray
+    /// file on a phone with no videos waits until there is one again.
+    ///
     /// `store` is the folder swept, the app's own unless a test hands it a
     /// scratch one: the tests run inside the app, and a sweep of the real store
     /// from a test takes every video on the device with it.
     @discardableResult
-    static func sweepOrphans(referenced: [String], in store: URL = directory) -> Int {
+    static func sweepOrphans(referenced: [String]?, in store: URL = directory) -> Int {
+        guard let referenced, !referenced.isEmpty else { return 0 }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: store.path)) ?? []
         let orphans = LocalVideoLogic.orphanedFileNames(inStore: names, referenced: referenced)
         for name in orphans {
