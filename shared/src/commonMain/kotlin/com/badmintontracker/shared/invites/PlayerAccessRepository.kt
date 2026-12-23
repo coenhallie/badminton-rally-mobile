@@ -1,5 +1,7 @@
 package com.badmintontracker.shared.invites
 
+import com.badmintontracker.shared.auth.accountOrNull
+import com.badmintontracker.shared.repo.isWaitingForToken
 import com.badmintontracker.shared.util.SyncLock
 import com.badmintontracker.shared.util.recoverSuspendCatching
 import com.badmintontracker.shared.util.runSuspendCatching
@@ -313,7 +315,7 @@ class PlayerAccessRepositoryImpl(
         return if (cached.ownerId == owner) cached.profiles else null
     }
 
-    private fun currentUserId(): String? = client.auth.currentUserOrNull()?.id
+    private fun currentUserId(): String? = client.auth.accountOrNull()?.id
 
     private fun parseEdgeError(bodyText: String, statusCode: Int): InviteException {
         val code = runCatching { json.decodeFromString(ErrorBody.serializer(), bodyText).error }
@@ -324,7 +326,9 @@ class PlayerAccessRepositoryImpl(
     private fun Throwable.toInviteException(): InviteException {
         if (this is CancellationException) throw this
         if (this is InviteException) return this
-        if (this is HttpRequestException) return InviteException(InviteErrorKind.NETWORK, cause = this)
+        if (this is HttpRequestException || isWaitingForToken()) {
+            return InviteException(InviteErrorKind.NETWORK, cause = this)
+        }
         if (this is RestException) {
             val raw = "${this.error} ${this.description.orEmpty()} ${this.message.orEmpty()}"
             val parsedCode = runCatching { json.decodeFromString(ErrorBody.serializer(), this.error).error }

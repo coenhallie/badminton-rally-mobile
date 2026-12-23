@@ -1,5 +1,6 @@
 package com.badmintontracker.shared.repo
 
+import com.badmintontracker.shared.auth.accountOrNull
 import com.badmintontracker.shared.model.AnnotationLabel
 import com.badmintontracker.shared.model.LabelColor
 import com.badmintontracker.shared.model.LabelUsage
@@ -123,22 +124,10 @@ class AnnotationLabelsRepositoryImpl internal constructor(
     internal val ownerFollower: Job = if (observeSession) {
         scope.launch {
             client.auth.sessionStatus.collect { status ->
-                when (status) {
-                    is SessionStatus.Authenticated -> reloadForCurrentOwner()
-                    is SessionStatus.RefreshFailure -> {
-                        val nextOwner = currentOwnerId()
-                        if (nextOwner != null) {
-                            reloadForCurrentOwner()
-                        } else if (lock.withLock { loadedOwner != null }) {
-                            clear(clearDisk = false)
-                        }
-                    }
-                    is SessionStatus.NotAuthenticated -> {
-                        if (lock.withLock { loadedOwner != null }) {
-                            clear(clearDisk = false)
-                        }
-                    }
-                    is SessionStatus.Initializing -> Unit
+                when {
+                    status is SessionStatus.Initializing -> Unit
+                    currentOwnerId() != null -> reloadForCurrentOwner()
+                    lock.withLock { loadedOwner != null } -> clear(clearDisk = false)
                 }
             }
         }
@@ -301,7 +290,7 @@ class AnnotationLabelsRepositoryImpl internal constructor(
         return if (owner != null && owner == cached.ownerId) cached.labels else emptyList()
     }
 
-    private fun currentOwnerId(): String? = client.auth.currentUserOrNull()?.id
+    private fun currentOwnerId(): String? = client.auth.accountOrNull()?.id
 
     companion object {
         private const val TABLE = "annotation_labels"

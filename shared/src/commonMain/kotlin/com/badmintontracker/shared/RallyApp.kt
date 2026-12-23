@@ -1,5 +1,6 @@
 package com.badmintontracker.shared
 
+import com.badmintontracker.shared.auth.accountOrNull
 import com.badmintontracker.shared.exercises.DrillProgressRepository
 import com.badmintontracker.shared.invites.PlayerAccessRepository
 import com.badmintontracker.shared.invites.PlayerAccessRepositoryImpl
@@ -55,7 +56,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 
@@ -88,7 +89,7 @@ class RallyApp(
     // Session restoration can finish between constructing the local stores and
     // starting the collector. Capture the owner before any store reads it so
     // that the first authenticated emission reloads stores created signed out.
-    private val initialOwnerId = client.auth.currentUserOrNull()?.id
+    private val initialOwnerId = client.auth.accountOrNull()?.id
     private val clipsImpl = ClipsRepositoryImpl(client)
     private val mediaImpl = MediaRepositoryImpl(client)
     private val videosImpl = VideosRepositoryImpl(client)
@@ -117,12 +118,17 @@ class RallyApp(
     val videos:       VideosRepository           = videosImpl
     val cloudPoses:   CloudPoseRepository        = CloudPoseRepositoryImpl(client)
 
-    // distinct, because several statuses now share a value: a refresh that fails
-    // and then succeeds is AUTHENTICATED three times over, and no screen should be
-    // told the session changed when it did not.
-    val authState: Flow<AuthState> = auth.sessionFlow.map { it.toAuthState() }.distinctUntilChanged()
+    /**
+     * Nothing until the stored session has been read, which is what
+     * [AuthState.LOADING] stands for on the screens. After that only a real
+     * sign-in or sign-out: several statuses share a value, and no screen should
+     * be told the session changed when it did not.
+     */
+    val authState: Flow<AuthState> = auth.sessionFlow
+        .mapNotNull { it.toAuthState(signedIn = client.auth.accountOrNull() != null) }
+        .distinctUntilChanged()
 
-    private val currentOwnerId: () -> String? = { client.auth.currentUserOrNull()?.id }
+    private val currentOwnerId: () -> String? = { client.auth.accountOrNull()?.id }
 
     // On-device local video registry + annotations (account-scoped persistence, native UI).
     val rallyReviews = RallyReviews(settings, currentOwnerId)
@@ -181,38 +187,12 @@ class RallyApp(
     internal val sessionCacheCleaner: Job = sessionScope.launch {
         var lastOwner: String? = initialOwnerId
         client.auth.sessionStatus.collect { status ->
-            when (status) {
-                is SessionStatus.Authenticated -> {
-                    val nextOwner = status.session.user?.id
-                    if (nextOwner != lastOwner) {
-                        if (lastOwner != null) {
-                            clearAccountCaches(explicitSignOut = false)
-                        } else {
-                            reloadLocalStoresForOwner()
-                        }
-                        lastOwner = nextOwner
-                    }
-                }
-                is SessionStatus.RefreshFailure -> {
-                    // Offline cold start: cached session restored without emitting Authenticated.
-                    val nextOwner = client.auth.currentUserOrNull()?.id
-                    if (nextOwner != lastOwner) {
-                        if (lastOwner != null) {
-                            clearAccountCaches(explicitSignOut = false)
-                        } else if (nextOwner != null) {
-                            reloadLocalStoresForOwner()
-                        }
-                        lastOwner = nextOwner
-                    }
-                }
-                is SessionStatus.NotAuthenticated -> {
-                    if (lastOwner != null) {
-                        lastOwner = null
-                        clearAccountCaches(explicitSignOut = true)
-                    }
-                }
-                is SessionStatus.Initializing -> Unit
-            }
+            if (status is SessionStatus.Initializing) return@collect
+            val nextOwner = client.auth.accountOrNull()?.id
+            if (nextOwner == lastOwner) return@collect
+            if (lastOwner == null) reloadLocalStoresForOwner()
+            else clearAccountCaches(explicitSignOut = nextOwner == null)
+            lastOwner = nextOwner
         }
     }
 

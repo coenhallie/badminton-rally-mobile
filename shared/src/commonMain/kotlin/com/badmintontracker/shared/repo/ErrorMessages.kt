@@ -1,5 +1,7 @@
 package com.badmintontracker.shared.repo
 
+import io.github.jan.supabase.auth.exception.SessionRequiredException
+import io.github.jan.supabase.auth.exception.TokenExpiredException
 import io.github.jan.supabase.exceptions.RestException
 
 /**
@@ -11,12 +13,20 @@ import io.github.jan.supabase.exceptions.RestException
  */
 fun Throwable.userFacingMessage(fallback: String): String {
     if (this is RestException) return "$fallback (HTTP $statusCode)"
+    if (isWaitingForToken()) return fallback
     val m = message?.trim()
     if (m.isNullOrEmpty() || '\n' in m || m.startsWith("HTTP request to") || looksInternal(m)) {
         return fallback
     }
     return m
 }
+
+/**
+ * The request was not sent, because the access token has expired and could not be
+ * refreshed. To the coach that is no connection: it goes away with a signal.
+ */
+internal fun Throwable.isWaitingForToken(): Boolean =
+    this is SessionRequiredException || this is TokenExpiredException
 
 private fun looksInternal(message: String): Boolean {
     val lower = message.lowercase()

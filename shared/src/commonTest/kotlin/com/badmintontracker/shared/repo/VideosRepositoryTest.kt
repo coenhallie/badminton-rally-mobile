@@ -8,8 +8,10 @@ import com.badmintontracker.shared.scoring.Side
 import com.badmintontracker.shared.testing.TestSupabase
 import com.badmintontracker.shared.testing.jsonResponse
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.annotations.SupabaseInternal
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.status.SessionStatus
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -21,9 +23,12 @@ import io.ktor.client.engine.mock.respondError
 import io.ktor.content.TextContent
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
 import kotlin.test.Test
@@ -63,9 +68,9 @@ class VideosRepositoryTest {
     @Test
     fun metadata_includes_the_last_page_and_keeps_prior_data_if_that_page_fails() = runTest {
         var broken = false
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             val offset = request.url.parameters["offset"]?.toInt() ?: 0
-            if (broken && offset > 0) return@client respondError(HttpStatusCode.InternalServerError)
+            if (broken && offset > 0) return@signedInClient respondError(HttpStatusCode.InternalServerError)
             val page = (offset until minOf(1001, offset + 1000)).joinToString(",", "[", "]") {
                 """{"video_id":"v$it","title":"$broken"}"""
             }
@@ -158,7 +163,7 @@ class VideosRepositoryTest {
         var body = ""
         var method = HttpMethod.Get
         var query = ""
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             method = request.method
             query = request.url.encodedQuery
             body = (request.body as TextContent).text
@@ -181,7 +186,7 @@ class VideosRepositoryTest {
 
     @Test
     fun updateMatchPlayers_keeps_the_rest_of_the_cached_row() = runTest {
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             jsonResponse("""[{"video_id":"vid-1","title":"Thu League","description":"Court 2",
                               "home_players":["Coen"],"away_players":[],"format":"singles"}]""")
         }
@@ -203,7 +208,7 @@ class VideosRepositoryTest {
 
     @Test
     fun a_refused_updateMatchPlayers_leaves_the_cache_alone() = runTest {
-        val client = TestSupabase.client { respondError(HttpStatusCode.Forbidden, "no grant") }
+        val client = TestSupabase.signedInClient { respondError(HttpStatusCode.Forbidden, "no grant") }
         val repo = VideosRepositoryImpl(client)
 
         repo.updateMatchPlayers("vid-1", MatchPlayers.NONE, null).isFailure.shouldBeTrue()
@@ -214,7 +219,7 @@ class VideosRepositoryTest {
     @Test
     fun listMatchMetadata_calls_the_rpc_and_decodes_its_rows() = runTest {
         var path = ""
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             path = request.url.encodedPath
             jsonResponse("""[{"video_id":"vid-1","title":"Thu League","description":null}]""")
         }
@@ -231,7 +236,7 @@ class VideosRepositoryTest {
     fun clearing_the_account_discards_an_in_flight_metadata_response() = runTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             started.complete(Unit)
             release.await()
             jsonResponse("""[{"video_id":"before-sign-out"}]""")
@@ -249,7 +254,7 @@ class VideosRepositoryTest {
     fun older_refresh_cannot_overwrite_newer_metadata() = runTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             if (started.complete(Unit)) {
                 release.await()
                 jsonResponse("""[{"video_id":"v","title":"Old"}]""")
@@ -268,7 +273,7 @@ class VideosRepositoryTest {
     fun a_player_edit_finishing_after_clear_does_not_recreate_the_row() = runTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             started.complete(Unit)
             release.await()
             jsonResponse("[]")
@@ -284,7 +289,7 @@ class VideosRepositoryTest {
 
     @Test
     fun listMatchMetadata_fills_the_cache_every_screen_reads() = runTest {
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             jsonResponse("""[{"video_id":"vid-1","title":"Thu League","description":null,
                               "home_players":["Coen"],"away_players":[],"format":"singles"}]""")
         }
@@ -304,7 +309,7 @@ class VideosRepositoryTest {
         var body = ""
         var method = HttpMethod.Get
         var query = ""
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             method = request.method
             query = request.url.encodedQuery
             body = (request.body as TextContent).text
@@ -337,7 +342,7 @@ class VideosRepositoryTest {
 
     @Test
     fun a_refused_updateMatchDetails_leaves_the_cache_alone() = runTest {
-        val client = TestSupabase.client { respondError(HttpStatusCode.Forbidden, "no grant") }
+        val client = TestSupabase.signedInClient { respondError(HttpStatusCode.Forbidden, "no grant") }
         val repo = VideosRepositoryImpl(client)
 
         repo.updateMatchDetails("vid-1", "Club final", null, null, MatchPlayers.NONE, null)
@@ -350,7 +355,7 @@ class VideosRepositoryTest {
     fun listMatchMetadata_reports_failure_rather_than_an_empty_list() = runTest {
         // The caller's contract is "on failure leave the previous titles alone".
         // A success-with-empty-list here would wipe every title on a blip.
-        val client = TestSupabase.client { respondError(HttpStatusCode.ServiceUnavailable, "down") }
+        val client = TestSupabase.signedInClient { respondError(HttpStatusCode.ServiceUnavailable, "down") }
         val repo = VideosRepositoryImpl(client)
 
         repo.listMatchMetadata().isFailure.shouldBeTrue()
@@ -358,7 +363,7 @@ class VideosRepositoryTest {
 
     @Test
     fun createVideo_fails_cleanly_when_signed_out() = runTest {
-        // No session in the test client: owner_id comes from auth.currentUserOrNull().
+        // No session in the test client: owner_id comes from auth.accountOrNull().
         val client = TestSupabase.client { jsonResponse("[]", HttpStatusCode.Created) }
         val repo = VideosRepositoryImpl(client)
         repo.createVideo("vid-1", "match.mp4", 123L, null, null, MatchPlayers.NONE, null).isFailure.shouldBeTrue()
@@ -369,7 +374,7 @@ class VideosRepositoryTest {
         var body = ""
         var method = HttpMethod.Get
         var query = ""
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             method = request.method
             query = request.url.encodedQuery
             body = (request.body as TextContent).text
@@ -387,7 +392,7 @@ class VideosRepositoryTest {
     fun startProcessing_posts_to_edge_function_with_video_id() = runTest {
         var path = ""
         var body = ""
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             path = request.url.encodedPath
             body = (request.body as TextContent).text
             jsonResponse("""{"ok":true}""")
@@ -405,7 +410,7 @@ class VideosRepositoryTest {
         // the client's poll loop instantly re-reads the stale failure.
         val requests = mutableListOf<Pair<HttpMethod, String>>()
         var rpcBody = ""
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             requests += request.method to request.url.encodedPath
             if (request.url.encodedPath.endsWith("/rpc/reset_video_for_reanalysis")) {
                 rpcBody = (request.body as TextContent).text
@@ -425,7 +430,7 @@ class VideosRepositoryTest {
 
     @Test
     fun startProcessing_sanitizes_raw_edge_function_error_body() = runTest {
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             if (request.url.encodedPath.endsWith("/rpc/reset_video_for_reanalysis")) {
                 jsonResponse("null")
             } else {
@@ -452,7 +457,7 @@ class VideosRepositoryTest {
     @Test
     fun paged_select_stops_at_max_pages_instead_of_looping_forever() = runTest {
         var calls = 0
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             calls++
             // Server lies about a huge count and returns 1 row per page forever.
             respond(
@@ -470,7 +475,7 @@ class VideosRepositoryTest {
 
     @Test
     fun startProcessing_maps_non_2xx_to_failure() = runTest {
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             respondError(HttpStatusCode.Conflict, "already processing")
         }
         val repo = VideosRepositoryImpl(client)
@@ -480,7 +485,7 @@ class VideosRepositoryTest {
     @Test
     fun html_error_body_surfaces_http_status_instead_of_unknown_error() = runTest {
         // Edge/CDN hiccups return HTML, which postgrest can't parse into an error.
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             respondError(
                 HttpStatusCode.BadRequest,
                 "<!DOCTYPE html><html><body>Attention Required</body></html>",
@@ -497,7 +502,7 @@ class VideosRepositoryTest {
     @Test
     fun observeProcessing_emits_until_terminal_status() = runTest {
         var call = 0
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             call++
             when {
                 // DB stores progress as a 0..100 percentage.
@@ -519,7 +524,7 @@ class VideosRepositoryTest {
     @Test
     fun observeProcessing_survives_transient_poll_errors() = runTest {
         var call = 0
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             call++
             when {
                 call <= 1 -> respondError(HttpStatusCode.ServiceUnavailable, "blip")
@@ -540,7 +545,7 @@ class VideosRepositoryTest {
         // (WiFi<->cellular handoff, screen-off). A dozen consecutive failed
         // polls must not kill the analysis UI while the server keeps working.
         var call = 0
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             call++
             when {
                 call <= 12 -> respondError(HttpStatusCode.ServiceUnavailable, "blip")
@@ -555,11 +560,30 @@ class VideosRepositoryTest {
         }
     }
 
+    /** Off the screen Android has no token, and a coach locks the phone while the cloud works. */
+    @OptIn(SupabaseInternal::class)
+    @Test
+    fun observeProcessing_waits_for_a_token_however_long_that_takes() = runTest {
+        var polls = 0
+        val client = TestSupabase.signedInClient {
+            polls++
+            jsonResponse("""[{"status":"phase1_complete","progress":100,"error":null}]""")
+        }
+        val signedIn = client.auth.sessionStatus.value
+        client.auth.setSessionStatus(SessionStatus.Initializing)
+        val updates = async { VideosRepositoryImpl(client).observeProcessing("vid-1", pollIntervalMs = 5_000).toList() }
+        delay(1.hours)
+        polls shouldBe 0
+
+        client.auth.setSessionStatus(signedIn)
+        updates.await().map { it.status } shouldBe listOf("phase1_complete")
+    }
+
     @Test
     fun observeProcessing_network_errors_surface_friendly_text_not_raw_exception() = runTest {
         // Transport-level failures carry messages like "HTTP request to
         // https://... (GET) failed with message: null" — useless in a dialog.
-        val client = TestSupabase.client { throw IOException() }
+        val client = TestSupabase.signedInClient { throw IOException() }
         val repo = VideosRepositoryImpl(client)
         repo.observeProcessing("vid-1", pollIntervalMs = 1).test {
             val last = awaitItem()
@@ -571,7 +595,7 @@ class VideosRepositoryTest {
 
     @Test
     fun observeProcessing_reports_failure_after_persistent_poll_errors() = runTest {
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             respondError(HttpStatusCode.ServiceUnavailable, "down")
         }
         val repo = VideosRepositoryImpl(client)

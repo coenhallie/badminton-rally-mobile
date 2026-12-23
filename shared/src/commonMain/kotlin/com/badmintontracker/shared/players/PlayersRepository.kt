@@ -1,5 +1,6 @@
 package com.badmintontracker.shared.players
 
+import com.badmintontracker.shared.auth.accountOrNull
 import com.badmintontracker.shared.prefs.RacketArm
 import com.badmintontracker.shared.repo.selectAllPages
 import com.badmintontracker.shared.util.SyncLock
@@ -93,22 +94,10 @@ class PlayersRepositoryImpl internal constructor(
     internal val ownerFollower: Job = if (observeSession) {
         scope.launch {
             client.auth.sessionStatus.collect { status ->
-                when (status) {
-                    is SessionStatus.Authenticated -> reloadForCurrentOwner()
-                    is SessionStatus.RefreshFailure -> {
-                        val nextOwner = currentOwnerId()
-                        if (nextOwner != null) {
-                            reloadForCurrentOwner()
-                        } else if (lock.withLock { loadedOwner != null }) {
-                            clear(clearDisk = false)
-                        }
-                    }
-                    is SessionStatus.NotAuthenticated -> {
-                        if (lock.withLock { loadedOwner != null }) {
-                            clear(clearDisk = false)
-                        }
-                    }
-                    is SessionStatus.Initializing -> Unit
+                when {
+                    status is SessionStatus.Initializing -> Unit
+                    currentOwnerId() != null -> reloadForCurrentOwner()
+                    lock.withLock { loadedOwner != null } -> clear(clearDisk = false)
                 }
             }
         }
@@ -246,7 +235,7 @@ class PlayersRepositoryImpl internal constructor(
         return if (owner != null && owner == cached.ownerId) sortedPlayers(cached.players) else emptyList()
     }
 
-    private fun currentOwnerId(): String? = client.auth.currentUserOrNull()?.id
+    private fun currentOwnerId(): String? = client.auth.accountOrNull()?.id
 
     private companion object {
         const val TABLE = "players"

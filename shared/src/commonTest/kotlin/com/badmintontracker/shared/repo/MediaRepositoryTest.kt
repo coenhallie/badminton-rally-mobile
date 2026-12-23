@@ -3,6 +3,8 @@ package com.badmintontracker.shared.repo
 import com.badmintontracker.shared.model.RallyClip
 import com.badmintontracker.shared.testing.TestSupabase
 import com.badmintontracker.shared.testing.jsonResponse
+import io.github.jan.supabase.auth.exception.SessionRequiredException
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.ktor.client.engine.mock.respond
@@ -26,7 +28,7 @@ class MediaRepositoryTest {
     @Test
     fun signedClipUrl_calls_storage_sign_endpoint() = runTest {
         var called: String? = null
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             called = "${request.method.value} ${request.url.encodedPath}"
             jsonResponse("""{"signedURL":"/storage/v1/object/sign/clips/uid/video/clip-7.mp4?token=abc"}""")
         }
@@ -36,6 +38,19 @@ class MediaRepositoryTest {
 
         called!!.shouldContain("/storage/v1/object/sign/clips/uid/video/clip-7.mp4")
         url.shouldContain("token=abc")
+    }
+
+    @Test
+    fun nothing_is_asked_of_the_storage_without_a_token() = runTest {
+        var requests = 0
+        val client = TestSupabase.client {
+            requests++
+            jsonResponse("""{"signedURL":"/storage/v1/object/sign/clips/uid/video/clip-7.mp4?token=abc"}""")
+        }
+
+        shouldThrow<SessionRequiredException> { MediaRepositoryImpl(client).signedClipUrl(fakeClip()) }
+
+        requests shouldBe 0
     }
 
     @Test
@@ -49,7 +64,7 @@ class MediaRepositoryTest {
 
     @Test
     fun signedThumbnailUrl_returns_null_when_object_missing() = runTest {
-        val client = TestSupabase.client { _ ->
+        val client = TestSupabase.signedInClient { _ ->
             jsonResponse("""{"error":"not_found","message":"Object not found"}""", HttpStatusCode.NotFound)
         }
         val repo = MediaRepositoryImpl(client)

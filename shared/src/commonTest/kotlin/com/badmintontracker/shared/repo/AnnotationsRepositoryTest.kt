@@ -49,7 +49,7 @@ class AnnotationsRepositoryTest {
         repo.list("c1").map { it.id } shouldBe listOf("a0", "a1", "a2")
     }
 
-    private fun pagedAnnotations(total: Int, pageSize: Int) = TestSupabase.client { request ->
+    private suspend fun pagedAnnotations(total: Int, pageSize: Int) = TestSupabase.signedInClient { request ->
         val offset = request.url.parameters["offset"]?.toInt() ?: 0
         val end = minOf(total, offset + pageSize)
         val page = (offset until end).joinToString(",") { i ->
@@ -69,7 +69,7 @@ class AnnotationsRepositoryTest {
     @Test
     fun listForClips_filters_by_an_in_list() = runTest {
         var capturedUrl: String? = null
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             capturedUrl = request.url.toString()
             jsonResponse(twoAnnotations)
         }
@@ -104,7 +104,7 @@ class AnnotationsRepositoryTest {
     @Test
     fun listForClips_chunks_past_a_hundred_ids_and_merges_the_results() = runTest {
         var requests = 0
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             requests++
             jsonResponse(if (requests == 1) twoAnnotations else oneAnnotation)
         }
@@ -119,7 +119,7 @@ class AnnotationsRepositoryTest {
     @Test
     fun list_filters_by_clipId_and_orders_by_timestamp() = runTest {
         var capturedUrl: String? = null
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             capturedUrl = request.url.toString()
             jsonResponse(twoAnnotations)
         }
@@ -137,7 +137,7 @@ class AnnotationsRepositoryTest {
     @Test
     fun add_posts_to_rally_annotations() = runTest {
         var captured: Pair<String, String>? = null
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             val body = (request.body as? TextContent)?.text ?: ""
             captured = request.method.value to body
             jsonResponse(
@@ -158,7 +158,7 @@ class AnnotationsRepositoryTest {
     @Test
     fun add_snapshots_the_label_name_and_colour_into_the_post_body() = runTest {
         var captured: String? = null
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             captured = (request.body as? TextContent)?.text ?: ""
             jsonResponse(
                 """[{"id":"a1","clip_id":"c1","timestamp_seconds":1.5,"body":"",
@@ -187,7 +187,7 @@ class AnnotationsRepositoryTest {
     fun delete_sends_delete_for_id() = runTest {
         var capturedUrl: String? = null
         var capturedMethod: String? = null
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             capturedMethod = request.method.value
             capturedUrl = request.url.toString()
             jsonResponse("[]")

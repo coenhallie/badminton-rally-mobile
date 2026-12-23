@@ -50,7 +50,7 @@ class DrillSyncAndIsolationTest {
         var owner: String? = "coach"
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             started.complete(Unit)
             release.await()
             jsonResponse("""[{"id":"old","player_id":"player","exercise_id":"split-squat-endurance",
@@ -82,7 +82,7 @@ class DrillSyncAndIsolationTest {
                 "completed_at":"${date}T09:00:00Z","sets_completed":1,"sets_target":1,
                 "duration_seconds":60,"effort":"solid"}"""
         }
-        val client = TestSupabase.client { jsonResponse("[$rows]") }
+        val client = TestSupabase.signedInClient { jsonResponse("[$rows]") }
         fun reopen() = DrillProgressRepository(client, settings, { 1_800_000_000_000L }, { "coach" })
         val repo = reopen()
         repo.sync().getOrThrow()
@@ -102,7 +102,7 @@ class DrillSyncAndIsolationTest {
         val player = "bbbbbbbb-0000-0000-0000-000000000001"
         var clock = 1_763_900_000_000L
         val uploads = mutableListOf<String>()
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             if (request.method == HttpMethod.Post) uploads += (request.body as TextContent).text
             jsonResponse("[]")
         }
@@ -129,7 +129,7 @@ class DrillSyncAndIsolationTest {
                 "completed_at":"2026-11-23T09:00:00Z","sets_completed":1,"sets_target":1,
                 "duration_seconds":60,"effort":"solid"}"""
         }
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             started.complete(Unit)
             release.await()
             jsonResponse("[$remote]")
@@ -414,7 +414,7 @@ class DrillSyncAndIsolationTest {
     fun drillProgress_cancellation_propagates_without_marking_cachedHistory_true() = runTest {
         val gate = CompletableDeferred<Unit>()
         var block = false
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             if (block) gate.await()
             jsonResponse("[]")
         }
@@ -435,7 +435,7 @@ class DrillSyncAndIsolationTest {
     @Test
     fun drillProgress_chunks_pending_deletes_at_100_and_backs_up_corrupt_cache() = runTest {
         val deletedUrls = mutableListOf<String>()
-        val client = TestSupabase.client { req ->
+        val client = TestSupabase.signedInClient { req ->
             if (req.method == HttpMethod.Delete) deletedUrls += req.url.toString()
             jsonResponse("[]")
         }

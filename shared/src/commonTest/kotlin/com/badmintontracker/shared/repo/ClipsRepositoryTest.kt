@@ -36,7 +36,7 @@ class ClipsRepositoryTest {
     fun refresh_started_before_clear_cannot_restore_old_clips() = runTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             started.complete(Unit)
             release.await()
             jsonResponse(twoClips)
@@ -55,7 +55,7 @@ class ClipsRepositoryTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         var delayNext = false
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             if (delayNext) {
                 started.complete(Unit)
                 release.await()
@@ -76,7 +76,7 @@ class ClipsRepositoryTest {
     @Test
     fun listClips_orders_by_created_at_desc() = runTest {
         var capturedQuery: String? = null
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             capturedQuery = request.url.toString()
             jsonResponse(twoClips)
         }
@@ -93,7 +93,7 @@ class ClipsRepositoryTest {
     @Test
     fun updateTitle_sends_patch_with_title_field() = runTest {
         var captured: Pair<String, String>? = null
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             val body = (request.body as? TextContent)?.text ?: ""
             captured = request.method.value to body
             jsonResponse("[]")
@@ -110,7 +110,7 @@ class ClipsRepositoryTest {
     @Test
     fun countClipsForVideo_queries_server_filtered_by_video_id() = runTest {
         var capturedQuery: String? = null
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             capturedQuery = request.url.toString()
             jsonResponse("""[{"id":"c1"},{"id":"c2"}]""")
         }
@@ -124,7 +124,7 @@ class ClipsRepositoryTest {
 
     @Test
     fun observeClips_emits_initial_empty_then_refreshed_list() = runTest {
-        val client = TestSupabase.client { _ -> jsonResponse(twoClips) }
+        val client = TestSupabase.signedInClient { _ -> jsonResponse(twoClips) }
         val repo = ClipsRepositoryImpl(client)
 
         turbineScope {
@@ -138,7 +138,7 @@ class ClipsRepositoryTest {
 
     @Test
     fun pruneVideo_drops_cached_clips_for_that_video() = runTest {
-        val client = TestSupabase.client { _ -> jsonResponse(twoClips) }
+        val client = TestSupabase.signedInClient { _ -> jsonResponse(twoClips) }
         val repo = ClipsRepositoryImpl(client)
 
         turbineScope {
@@ -157,8 +157,8 @@ class ClipsRepositoryTest {
      * time whatever was asked for (the hosted default and supabase/config.toml
      * both say 1000), and the true total in Content-Range when asked to count.
      */
-    private fun pagedServer(total: Int, maxRows: Int, withCount: Boolean = true) =
-        TestSupabase.client { request ->
+    private suspend fun pagedServer(total: Int, maxRows: Int, withCount: Boolean = true) =
+        TestSupabase.signedInClient { request ->
             val offset = request.url.parameters["offset"]?.toInt() ?: 0
             val limit = minOf(request.url.parameters["limit"]?.toInt() ?: maxRows, maxRows)
             val page = (offset until minOf(offset + limit, total)).joinToString(",") { i ->
@@ -208,7 +208,7 @@ class ClipsRepositoryTest {
         // Clips cut by one run share a created_at. Paging over an order with
         // ties lets a row appear on two pages and another on none.
         var query: String? = null
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             query = request.url.toString()
             jsonResponse("[]")
         }

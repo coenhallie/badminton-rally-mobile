@@ -64,7 +64,7 @@ class ScoreLogsRepositoryTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         var requests = 0
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             requests++
             started.complete(Unit)
             release.await()
@@ -118,7 +118,7 @@ class ScoreLogsRepositoryTest {
         val other = repo(settings, owner = "owner-2").newMatch()
         lateinit var repo: ScoreLogsRepository
         val a = repo().newMatch()
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             owner = "owner-2"
             repo.reloadForCurrentOwner()
             jsonResponse(Json.encodeToString(ListSerializer(ScoreLog.serializer()), listOf(a)))
@@ -134,7 +134,7 @@ class ScoreLogsRepositoryTest {
     fun a_sign_out_and_return_invalidates_an_earlier_sync_for_the_same_user() = runTest {
         var owner: String? = "owner-1"
         lateinit var subject: ScoreLogsRepository
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             owner = null
             subject.reloadForCurrentOwner()
             owner = "owner-1"
@@ -149,7 +149,7 @@ class ScoreLogsRepositoryTest {
     @Test
     fun linked_history_reads_past_a_server_page_with_equal_timestamps() = runTest {
         val log = repo().newMatch()
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             val offset = request.url.parameters["offset"]?.toInt() ?: 0
             val data = listOf(log.copy(id = "id-$offset"))
             respond(
@@ -528,7 +528,7 @@ class ScoreLogsRepositoryTest {
         val requests = mutableListOf<Pair<String, String>>()
         val deletedUrls = mutableListOf<String>()
 
-        fun client() = TestSupabase.client { request ->
+        suspend fun client() = TestSupabase.signedInClient { request ->
             val body = (request.body as? TextContent)?.text ?: ""
             requests += request.method.value to body
             if (request.method == HttpMethod.Delete) deletedUrls += request.url.toString()
@@ -557,10 +557,10 @@ class ScoreLogsRepositoryTest {
         fun posts() = requests.filter { it.first == "POST" }
     }
 
-    private fun syncingRepo(server: FakeScoreLogsServer, settings: MapSettings = MapSettings()) =
+    private suspend fun syncingRepo(server: FakeScoreLogsServer, settings: MapSettings = MapSettings()) =
         ScoreLogsRepository(server.client(), settings, now = { t0 }, ownerId = { "owner-1" })
 
-    private fun syncingRepo(
+    private suspend fun syncingRepo(
         server: FakeScoreLogsServer,
         onSynced: (Set<String>) -> Unit,
     ) = ScoreLogsRepository(
@@ -667,7 +667,7 @@ class ScoreLogsRepositoryTest {
         lateinit var repo: ScoreLogsRepository
         lateinit var createdId: String
 
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             val body = (request.body as? TextContent)?.text ?: ""
             when (request.method) {
                 HttpMethod.Get -> {
@@ -796,7 +796,7 @@ class ScoreLogsRepositoryTest {
                 createdAt = t0, updatedAt = t0,
             )
         }
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             val offset = request.url.parameters["offset"]?.toInt() ?: 0
             val limit = minOf(request.url.parameters["limit"]?.toInt() ?: 1_000, 1_000)
             val page = all.drop(offset).take(limit)
@@ -944,7 +944,7 @@ class ScoreLogsRepositoryTest {
         val accepted = linkedMapOf<String, JsonObject>()
         var postCalls = 0
         val badTitle = "POISON-ROW"
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             when (request.method) {
                 HttpMethod.Get -> jsonResponse(JsonArray(accepted.values.toList()).toString())
                 HttpMethod.Post -> {
@@ -990,7 +990,7 @@ class ScoreLogsRepositoryTest {
         val accepted = linkedMapOf<String, JsonObject>()
         var postCalls = 0
         val foreignVideoId = "11111111-0000-0000-0000-000000000001"
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             when (request.method) {
                 HttpMethod.Get -> jsonResponse(JsonArray(accepted.values.toList()).toString())
                 HttpMethod.Post -> {
@@ -1040,7 +1040,7 @@ class ScoreLogsRepositoryTest {
     @Test
     fun sync_propagates_cancellation_exception() = runTest {
         val gate = CompletableDeferred<Unit>()
-        val client = TestSupabase.client {
+        val client = TestSupabase.signedInClient {
             gate.await()
             jsonResponse("[]")
         }

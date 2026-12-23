@@ -17,7 +17,7 @@ class VideosRepositoryDeleteMatchTest {
     fun owner_deletion_uses_only_the_transaction_that_queues_media_and_prunes_the_right_row() = runTest {
         val calls = mutableListOf<String>()
         var body = ""
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             val path = request.url.encodedPath
             if (path.endsWith("/list_match_metadata")) {
                 jsonResponse("""[{"video_id":"v1"},{"video_id":"v2"}]""")
@@ -40,7 +40,7 @@ class VideosRepositoryDeleteMatchTest {
     @Test
     fun rejected_deletion_keeps_metadata_and_never_touches_storage() = runTest {
         val storageCalls = mutableListOf<String>()
-        val client = TestSupabase.client { request ->
+        val client = TestSupabase.signedInClient { request ->
             val path = request.url.encodedPath
             when {
                 path.endsWith("/list_match_metadata") -> jsonResponse("""[{"video_id":"v1"}]""")

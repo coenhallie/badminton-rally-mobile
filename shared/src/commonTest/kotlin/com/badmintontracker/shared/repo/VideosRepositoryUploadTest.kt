@@ -3,11 +3,20 @@
 package com.badmintontracker.shared.repo
 
 import app.cash.turbine.test
+import com.badmintontracker.shared.auth.HeldSessionManager
 import com.badmintontracker.shared.testing.TestSupabase
+import com.russhwolf.settings.MapSettings
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.annotations.SupabaseInternal
+import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.SettingsSessionManager
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.status.RefreshFailureCause
+import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.auth.user.UserInfo
 import io.github.jan.supabase.auth.user.UserSession
+import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.storage.Storage
 import io.github.jan.supabase.storage.resumable.Fingerprint
 import io.github.jan.supabase.storage.resumable.MemoryResumableCache
 import io.github.jan.supabase.storage.resumable.ResumableCacheEntry
@@ -16,19 +25,30 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.Headers
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.test.Test
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private const val UID = "user-1"
 private const val VIDEO_ID = "vid-1"
@@ -76,6 +96,7 @@ private fun tusHandler(onCreate: (HttpRequestData) -> Unit = {}): suspend io.kto
     }
 }
 
+@OptIn(SupabaseInternal::class)
 class VideosRepositoryUploadTest {
 
     @Test
@@ -197,5 +218,137 @@ class VideosRepositoryUploadTest {
             entry.contentType shouldContain "video/mp4"
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun an_upload_without_a_valid_token_asks_nothing_of_the_server() = runTest {
+        var requests = 0
+        val client = TestSupabase.client(resumableCache = MemoryResumableCache()) {
+            requests++
+            respond(ByteReadChannel(""), HttpStatusCode.Forbidden)
+        }
+        client.signInAs(UID)
+        client.auth.setSessionStatus(
+            SessionStatus.RefreshFailure(RefreshFailureCause.NetworkError(IllegalStateException("offline"))),
+        )
+
+        val states = VideosRepositoryImpl(client)
+            .uploadVideo(VIDEO_ID, BYTES.size.toLong()) { ByteReadChannel(BYTES) }.toList()
+
+        states.last() shouldBe UploadState.Failed("Upload failed — check your connection")
+        requests shouldBe 0
+    }
+
+    /** As the app builds it, but with pieces of 10 bytes and hardly a wait before trying again. */
+    private fun smallPieces(handler: MockRequestHandler) =
+        createSupabaseClient(TestSupabase.config.url, TestSupabase.config.anonKey) {
+            httpEngine = MockEngine { handler(it) }
+            httpConfig { install(resumableUploadGuard(TestSupabase.config.anonKey)) }
+            install(Auth) { sessionManager = HeldSessionManager(SettingsSessionManager(MapSettings())) }
+            install(Storage) {
+                resumable {
+                    cache = MemoryResumableCache()
+                    defaultChunkSize = 10
+                    retryTimeout = 20.milliseconds
+                }
+            }
+        }
+
+    /**
+     * supabase-kt reads the next piece of the file after a refused one and sends
+     * it to the place of the first. The server then holds a video with a piece
+     * missing and another one twice, and the upload reports Done.
+     */
+    @Test
+    fun a_piece_the_server_refuses_is_sent_again_and_not_skipped() = runTest {
+        val video = ByteArray(40) { it.toByte() }
+        for (reason in listOf("token gone", "refused")) withClue(reason) {
+            lateinit var client: SupabaseClient
+            var stored = byteArrayOf()
+            var pieces = 0
+            client = smallPieces { request ->
+                when (request.method) {
+                    HttpMethod.Post -> respond(
+                        ByteReadChannel(""), HttpStatusCode.Created, headersOf("Location", TUS_SESSION_URL),
+                    )
+                    HttpMethod.Head -> respond(
+                        ByteReadChannel(""), HttpStatusCode.OK, headersOf("Upload-Offset", stored.size.toString()),
+                    )
+                    else -> {
+                        val refused = ++pieces == 2 && reason == "refused"
+                        if (!refused && request.headers["Authorization"] == "Bearer test-token") {
+                            request.headers["Upload-Offset"] shouldBe stored.size.toString()
+                            stored += request.body.toByteArray()
+                            if (pieces == 1 && reason == "token gone") {
+                                // The app leaves the screen, and is back a moment later.
+                                val status = client.auth.sessionStatus.value
+                                client.auth.setSessionStatus(SessionStatus.Initializing)
+                                CoroutineScope(Dispatchers.Default).launch {
+                                    delay(100.milliseconds)
+                                    client.auth.setSessionStatus(status)
+                                }
+                            }
+                            respond(
+                                ByteReadChannel(""), HttpStatusCode.NoContent,
+                                headersOf("Upload-Offset", stored.size.toString()),
+                            )
+                        } else {
+                            if (reason == "token gone") delay(60.milliseconds)
+                            respond(ByteReadChannel("no"), HttpStatusCode.Forbidden)
+                        }
+                    }
+                }
+            }
+            client.signInAs(UID)
+
+            val states = VideosRepositoryImpl(client).uploadVideo(VIDEO_ID, video.size.toLong()) { offset ->
+                ByteReadChannel(video.copyOfRange(offset.toInt(), video.size))
+            }.toList()
+
+            states.last() shouldBe UploadState.Done
+            stored.toList() shouldBe video.toList()
+        }
+    }
+
+    /**
+     * An upload that was finished but not yet registered when the app was closed
+     * is sent again at the next start. The storage server asks for every piece
+     * whether it may replace what is there, and supabase-kt says so only when it
+     * opens the upload.
+     */
+    @Test
+    fun a_video_the_server_already_has_can_be_uploaded_again() = runTest {
+        var stored = byteArrayOf()
+        val client = smallPieces { request ->
+            when (request.method) {
+                HttpMethod.Post -> respond(
+                    ByteReadChannel(""), HttpStatusCode.Created, headersOf("Location", TUS_SESSION_URL),
+                )
+                HttpMethod.Head -> respond(
+                    ByteReadChannel(""), HttpStatusCode.OK, headersOf("Upload-Offset", stored.size.toString()),
+                )
+                else -> if (request.headers["x-upsert"] == "true") {
+                    stored += request.body.toByteArray()
+                    respond(
+                        ByteReadChannel(""), HttpStatusCode.NoContent, headersOf("Upload-Offset", stored.size.toString()),
+                    )
+                } else {
+                    respond(ByteReadChannel("The resource already exists"), HttpStatusCode.Conflict)
+                }
+            }
+        }
+        client.signInAs(UID)
+        val video = ByteArray(25) { it.toByte() }
+
+        val states = withContext(Dispatchers.Default) {
+            withTimeoutOrNull(5.seconds) {
+                VideosRepositoryImpl(client).uploadVideo(VIDEO_ID, video.size.toLong()) { offset ->
+                    ByteReadChannel(video.copyOfRange(offset.toInt(), video.size))
+                }.toList()
+            }
+        }
+
+        states.shouldNotBeNull().last() shouldBe UploadState.Done
+        stored.toList() shouldBe video.toList()
     }
 }
