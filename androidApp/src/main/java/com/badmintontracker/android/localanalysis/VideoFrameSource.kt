@@ -321,7 +321,7 @@ class VideoFrameSource(private val file: File) {
             var sawInputEos = false
             var sawOutputEos = false
             val info = MediaCodec.BufferInfo()
-            val stall = DecodeStallWatch(clockMs = { System.nanoTime() / 1_000_000 })
+            val stall = DecodeStallWatch(clockMs = RunningClock())
             while (!sawOutputEos) {
                 if (isCancelled() || Thread.currentThread().isInterrupted) {
                     throw CancellationException("Video decode cancelled")

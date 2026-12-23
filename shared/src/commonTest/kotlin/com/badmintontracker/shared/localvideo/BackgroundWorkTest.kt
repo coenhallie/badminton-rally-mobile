@@ -145,4 +145,21 @@ class BackgroundWorkTest {
         assertTrue(afterRun!!.hasFailure)
         assertEquals(0, afterRun.activeCount)
     }
+
+    @Test
+    fun a_row_names_its_video_and_only_a_device_run_can_be_stopped() {
+        val w = work(
+            entries = listOf(
+                entry("a", AnalyzeStage.PROCESSING),
+                entry("b", AnalyzeStage.LOCAL).copy(title = "Club final"),
+                entry("c", AnalyzeStage.LOCAL).copy(displayName = "IMG_1.mov"),
+            ),
+            device = listOf(
+                DeviceWork("b", DevicePhase.ANALYSING, fraction = 0.12f, failed = false),
+                DeviceWork("c", DevicePhase.PREPARING, fraction = null, failed = false),
+            ),
+        )
+        assertEquals(listOf("a", "Club final", "IMG_1.mov"), w?.items?.map { it.title })
+        assertEquals(listOf(null, "b", "c"), w?.items?.map { it.stoppableEntryId })
+    }
 }

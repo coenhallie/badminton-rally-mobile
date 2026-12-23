@@ -26,8 +26,19 @@ data class DeviceWork(
  */
 enum class DevicePhase { PREPARING, ANALYSING, CUTTING }
 
-/** One thing that is running, as a person would describe it. */
-data class BackgroundWorkItem(val label: String, val fraction: Float?)
+/**
+ * One thing that is running, as a person would describe it.
+ *
+ * @param title the video it is about: two runs read the same without it.
+ * @param stoppableEntryId the video whose run can be stopped from here. Null for a
+ *   cloud run, which goes on whatever the phone does.
+ */
+data class BackgroundWorkItem(
+    val label: String,
+    val fraction: Float?,
+    val title: String? = null,
+    val stoppableEntryId: String? = null,
+)
 
 /** What the chrome indicator renders. Absent, rather than idle, when nothing runs. */
 data class BackgroundWork(
@@ -100,10 +111,17 @@ fun backgroundWork(
                 AnalyzeStage.UPLOADING -> "Uploading"
                 else -> "Processing in the cloud"
             }
-            add(BackgroundWorkItem(withPercent(base, fraction), fraction))
+            add(BackgroundWorkItem(withPercent(base, fraction), fraction, entry.name))
         }
         running.forEach { device ->
-            add(BackgroundWorkItem(deviceWorkLabel(device.phase, device.fraction), device.fraction))
+            add(
+                BackgroundWorkItem(
+                    label = deviceWorkLabel(device.phase, device.fraction),
+                    fraction = device.fraction,
+                    title = entries.firstOrNull { it.id == device.entryId }?.name,
+                    stoppableEntryId = device.entryId,
+                ),
+            )
         }
     }
 
@@ -117,6 +135,8 @@ fun backgroundWork(
     // pipelines over one video is the comparison this app exists to make.
     return BackgroundWork(count, "$count analyses in progress", null, hasFailure, items)
 }
+
+private val LocalVideoEntry.name: String get() = title ?: displayName
 
 /**
  * Ids that have just failed, and ids whose failure is resolved, between two

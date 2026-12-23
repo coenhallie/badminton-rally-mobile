@@ -48,10 +48,17 @@ internal fun resolveContainedChild(base: File, relativeName: String): File {
  * away the result of the run that is doing the deleting. That is not
  * hypothetical - it is what shipped, and what this split exists to stop.
  *
- * The iOS side is `AnalysisFiles.deleteAll`, over the same six names and the
+ * The iOS side is `AnalysisFiles.deleteAll`, over the same names and the
  * same rule.
  */
 object AnalysisFiles {
+
+    private const val CHECKPOINTS = "checkpoints"
+    private const val CHECKPOINT_SUFFIX = ".raw"
+
+    /** Where an unfinished run keeps what the models found. Only that same video can use it. */
+    fun checkpoint(root: File, entryId: String): File =
+        resolveContainedChild(File(root, CHECKPOINTS), requireSafeEntryId(entryId) + CHECKPOINT_SUFFIX)
 
     /**
      * What goes whatever the reason: the footage, the re-encoded clips beside
@@ -63,7 +70,7 @@ object AnalysisFiles {
      * its video would be storage held for a panel that can never open.
      */
     private val VIDEO_STORES = listOf(
-        "local-clips", "local-sources", "skeletons", "cloud-skeletons",
+        "local-clips", "local-sources", "skeletons", "cloud-skeletons", CHECKPOINTS,
     )
 
     /**
@@ -85,7 +92,7 @@ object AnalysisFiles {
      * store rather than mapped one to one, so adding a store here is one string
      * and cannot get its shape wrong.
      */
-    private val SUFFIXES = listOf(".track", ".skel", ".mp4")
+    private val SUFFIXES = listOf(".track", ".skel", ".mp4", CHECKPOINT_SUFFIX)
 
     private const val LEGACY_OWNER_MARKER = ".analysis-legacy-owner"
     private val accountRootLock = Any()

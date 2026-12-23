@@ -218,7 +218,8 @@ final class LocalInferenceEngineTests: XCTestCase {
         let coordinator = LocalAnalysisCoordinatorIosKt.createIosLocalAnalysisCoordinator(
             engine: IosLocalInferenceEngine(),
             log: { _ in },
-            legacyMarkingTime: { _, done in done(KotlinDouble(value: 0.1)) }
+            legacyMarkingTime: { _, done in done(KotlinDouble(value: 0.1)) },
+            checkpoint: nil
         )
         // analyzeThrowing, not analyze: Kotlin's Result reaches Objective-C as
         // a bare id, so `analyze` cannot tell success from failure in Swift.
@@ -282,7 +283,8 @@ final class LocalInferenceEngineTests: XCTestCase {
         }
         let coordinator = LocalAnalysisCoordinatorIosKt.createIosLocalAnalysisCoordinator(
             engine: IosLocalInferenceEngine(wantsPose: true, marks: marks.toAnalysis(), log: log),
-            log: log, legacyMarkingTime: { _, done in done(KotlinDouble(value: 0.1)) }
+            log: log, legacyMarkingTime: { _, done in done(KotlinDouble(value: 0.1)) },
+            checkpoint: nil
         )
         let started = Date()
         let result = try await coordinator.analyzeThrowing(
@@ -418,7 +420,8 @@ final class LocalInferenceEngineTests: XCTestCase {
             engine: IosLocalInferenceEngine(wantsPose: true, log: log),
             log: log,
             // Never asked: the marks carry their time.
-            legacyMarkingTime: { _, done in done(KotlinDouble(value: 0.1)) }
+            legacyMarkingTime: { _, done in done(KotlinDouble(value: 0.1)) },
+            checkpoint: nil
         )
         let started = Date()
         let result = try await coordinator.analyzeThrowing(

@@ -219,8 +219,20 @@ enum AnalysisFiles {
     /// display - roughly 11MB of it for a 30-minute match - so keeping one past
     /// its video would be storage held for a panel that can never open.
     private static let videoStores = [
-        "local-clips", "local-sources", "skeletons", "cloud-skeletons",
+        "local-clips", "local-sources", "skeletons", "cloud-skeletons", checkpoints,
     ]
+    private static let checkpoints = "checkpoints"
+    private static let checkpointSuffix = ".raw"
+
+    /// Where an unfinished run keeps what the models found. Only that same video
+    /// can use it. Makes the directory, not the file.
+    static func checkpoint(entryId: String, root: URL) throws -> URL {
+        try directory(checkpoints, root: root)
+        guard let file = validatedFile(in: checkpoints, entryId: entryId, suffix: checkpointSuffix, root: root) else {
+            throw Failure.invalidEntryId(entryId)
+        }
+        return file
+    }
 
     /// The player tracks, local and cloud.
     ///
@@ -239,7 +251,7 @@ enum AnalysisFiles {
     /// its clips - tens of megabytes - and its skeleton for the life of the
     /// install, reachable by nothing.
     ///
-    /// Mirrors Android's `AnalysisFiles.deleteAll`, over the same six names and
+    /// Mirrors Android's `AnalysisFiles.deleteAll`, over the same names and
     /// the same rule.
     static func deleteAll(entryId: String, reason: LocalVideoRemoval, root: URL? = nil) {
         guard isValidEntryId(entryId), let rootDir = root ?? activeDirectory else { return }
@@ -253,7 +265,8 @@ enum AnalysisFiles {
             if isStrictlyInside(dirTarget, base: base) {
                 try? FileManager.default.removeItem(at: dirTarget)
             }
-            for suffix in [".track", ".skel", ".mp4"] {
+            // The last is a write that never became the file it was for.
+            for suffix in [".track", ".skel", ".mp4", checkpointSuffix, checkpointSuffix + ".tmp"] {
                 let fileTarget = base.appendingPathComponent(entryId + suffix)
                 if isStrictlyInside(fileTarget, base: base) {
                     try? FileManager.default.removeItem(at: fileTarget)

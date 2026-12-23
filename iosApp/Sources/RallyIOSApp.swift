@@ -34,7 +34,8 @@ struct RallyIOSApp: App {
         }
         let runner = LocalAnalysisRunner(
             log: LocalAnalysisRunner.systemLog,
-            throughput: app.deviceThroughput
+            throughput: app.deviceThroughput,
+            ledger: app.deviceRuns
         )
         localAnalysis = runner
         // Before anything can import: reclaim files not referenced by ANY account

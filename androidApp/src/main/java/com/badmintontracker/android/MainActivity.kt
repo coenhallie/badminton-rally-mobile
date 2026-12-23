@@ -16,6 +16,11 @@ import com.badmintontracker.android.players.AddPlayerDialogHost
 import com.badmintontracker.android.ui.theme.RallyTheme
 
 class MainActivity : ComponentActivity() {
+    override fun onResume() {
+        super.onResume()
+        (application as RallyAndroidApp).localAnalysis.onAppForegrounded()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)

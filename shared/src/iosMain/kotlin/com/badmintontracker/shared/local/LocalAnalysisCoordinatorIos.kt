@@ -26,9 +26,11 @@ fun createIosLocalAnalysisCoordinator(
     engine: LocalInferenceEngine,
     log: (String) -> Unit,
     legacyMarkingTime: (videoPath: String, done: (Double) -> Unit) -> Unit,
+    checkpoint: RawCheckpoint?,
 ): LocalAnalysisCoordinator = LocalAnalysisCoordinator(
     engine = engine,
     log = log,
+    checkpoint = checkpoint,
     legacyMarkingTime = { videoPath ->
         val answer = CompletableDeferred<Double>()
         legacyMarkingTime(videoPath) { answer.complete(it) }

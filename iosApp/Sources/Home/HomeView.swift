@@ -177,6 +177,7 @@ struct HomeView: View {
         // Inside the stack, because every destination that carries the indicator
         // is inside it and the path this rewrites is Home's.
         .environment(\.backgroundWorkClick, goToAllMatches)
+        .environment(\.stopDeviceRun) { [localAnalysis] in localAnalysis?.cancel(entryId: $0) }
         .environment(\.backgroundWorkSheetChange) { workSheetOpen = $0 }
         // The root toast goes when the coach leaves the list screens, and
         // stays while they move between them (Players, All matches, a

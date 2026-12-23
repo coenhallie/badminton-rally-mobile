@@ -1,8 +1,14 @@
 package com.badmintontracker.android
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.badmintontracker.android.localanalysis.BackgroundWorkMonitor
 import com.badmintontracker.android.localanalysis.LocalBackgroundWork
 import com.badmintontracker.android.localanalysis.LocalBackgroundWorkClick
+import com.badmintontracker.android.localanalysis.LocalStopDeviceRun
 import com.badmintontracker.shared.local.DeviceThroughputRepository
 import com.badmintontracker.android.localanalysis.LocalAnalysisRunner
 import com.badmintontracker.android.localanalysis.AnalysisTarget
@@ -161,6 +167,22 @@ fun AuthGate(
             var resultDialogOpen by remember { mutableStateOf(false) }
             var announced by remember { mutableStateOf(emptySet<String>()) }
             val rootSnackbar = remember { SnackbarHostState() }
+
+            // On every list, not once: which account's videos these are is only
+            // known some time after the first one.
+            LaunchedEffect(auth) {
+                if (auth == AuthState.AUTHENTICATED) {
+                    localVideos.entries.collect { entries ->
+                        localAnalysis.reportInterrupted(entries.mapTo(mutableSetOf()) { it.id })
+                    }
+                }
+            }
+            // The one sign of a run while the app is closed, and of one that waits
+            // for it to be opened. Android 13 and later show no notification from an
+            // app that never asked. The run starts whatever the answer.
+            val askForNotifications =
+                rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+            val stopDeviceRun: (String) -> Unit = remember(localAnalysis) { localAnalysis::cancel }
 
             LaunchedEffect(auth) {
                 if (auth == AuthState.UNAUTHENTICATED) {
@@ -444,6 +466,7 @@ fun AuthGate(
                 // remembered: this local is static, so a new lambda identity
                 // would invalidate the whole NavHost subtree.
                 LocalBackgroundWorkClick provides if (isCoach) coachBackgroundWorkClick else noopBackgroundWorkClick,
+                LocalStopDeviceRun provides stopDeviceRun,
             ) {
             NavHost(
                 navController = nav,
@@ -933,6 +956,12 @@ fun AuthGate(
                                     localVideos.setKeypoints(args.entryId, keypoints)
                                     localVideos.get(args.entryId)?.uri?.let { uri ->
                                         localAnalysis.start(args.entryId, uri, keypoints, metrics)
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                            appCtx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                                            PackageManager.PERMISSION_GRANTED
+                                        ) {
+                                            askForNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
                                     }
                                 }
                             }

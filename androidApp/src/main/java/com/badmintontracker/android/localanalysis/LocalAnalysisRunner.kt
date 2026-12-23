@@ -6,9 +6,13 @@ import com.badmintontracker.analysis.player.PlayerTrack
 import com.badmintontracker.analysis.player.CourtSide
 import com.badmintontracker.analysis.rally.ClipWindow
 import com.badmintontracker.shared.local.AnalysisMetric
+import com.badmintontracker.shared.local.DeviceRunCopy
+import com.badmintontracker.shared.local.DeviceRunLedger
 import com.badmintontracker.shared.local.DeviceThroughputRepository
 import com.badmintontracker.shared.local.LocalInferenceEngine
+import com.badmintontracker.shared.local.RawCheckpoint
 import com.badmintontracker.shared.local.SkeletonAction
+import com.badmintontracker.shared.local.rawCheckpointKey
 import com.badmintontracker.shared.local.skeletonAction
 import com.badmintontracker.shared.local.LocalAnalysisCoordinator
 import com.badmintontracker.shared.localvideo.DevicePhase
@@ -204,6 +208,13 @@ class LocalAnalysisRunner internal constructor(
             ClipCutter().cut(source, windows, stage, isCancelled)
         },
     private val workDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /** Which runs are going, for the next start of the app. Null in tests that do not ask. */
+    private val ledger: DeviceRunLedger? = null,
+    /** Part of what a kept inference was made with, see `rawCheckpointKey`. */
+    private val appBuild: String = "",
+    /** Says that a run waits for the app to be opened, and takes that back. */
+    private val showPaused: () -> Unit = { LocalAnalysisService.showPaused(requireNotNull(context)) },
+    private val hidePaused: () -> Unit = { LocalAnalysisService.hidePaused(requireNotNull(context)) },
 ) {
     constructor(
         context: Context,
@@ -212,6 +223,8 @@ class LocalAnalysisRunner internal constructor(
         log: (String) -> Unit = {},
         ownerId: (() -> String?)? = null,
         allowDirectFilePaths: Boolean = false,
+        ledger: DeviceRunLedger,
+        appBuild: String,
     ) : this(
         context = context,
         scope = scope,
@@ -221,23 +234,33 @@ class LocalAnalysisRunner internal constructor(
         allowDirectFilePaths = allowDirectFilePaths,
         filesDirProvider = { context.filesDir },
         cacheDirProvider = { context.cacheDir },
+        ledger = ledger,
+        appBuild = appBuild,
     )
 
     private val jobsLock = Any()
 
+    /** One run of one video. [job] is set before the run can be found. */
+    private class Run(val owner: String?) {
+        lateinit var job: Job
+    }
+
     /**
-     * Which analyses are in flight, and their running coroutines.
+     * Which analyses are in flight, by entry.
      *
      * Tracked separately from [states] because the state is what the UI reads
      * and it moves through Preparing, Analysing and Cutting; "is anything
      * running" is a different question and the service's lifetime depends on
      * getting it right rather than on matching a particular state.
+     *
+     * A run that is no longer the one listed here was stopped, or its account
+     * signed out. It may take seconds to notice, and must not write a state or
+     * a file in that time: the entry may already be another run's.
      */
-    private val running = mutableSetOf<String>()
-    private val activeJobs = mutableMapOf<String, Job>()
+    private val runs = mutableMapOf<String, Run>()
 
-    /** Monotonically incremented by [cancelAll] so cancelled runs never clobber a later account's state. */
-    private var generation = 0L
+    /** Android ended the service under a run, which waits for the app to be opened. See [onServiceTimeout]. */
+    private var outOfServiceTime = false
 
     /**
      * Serializes queued device runs so multiple videos never compete for RAM,
@@ -254,8 +277,8 @@ class LocalAnalysisRunner internal constructor(
     private fun isOwnerStillCurrent(runOwner: String?): Boolean =
         ownerId == null || ownerId.invoke() == runOwner
 
-    private fun isRunValid(runGen: Long, runOwner: String?): Boolean =
-        synchronized(jobsLock) { generation == runGen } && isOwnerStillCurrent(runOwner)
+    private fun isRunValid(entryId: String, run: Run): Boolean =
+        synchronized(jobsLock) { runs[entryId] === run } && isOwnerStillCurrent(run.owner)
 
     private fun tracksStore(): PlayerTrackStore? = currentRoot()?.let(::PlayerTrackStore)
     private fun skeletonsStore(): SkeletonStore? = currentRoot()?.let(::SkeletonStore)
@@ -414,59 +437,64 @@ class LocalAnalysisRunner internal constructor(
             set(entryId, LocalAnalysisState.Failed("Sign in to analyze videos on this device"))
             return
         }
-        val runGen: Long
+        val run = Run(runOwner)
         val shouldStartService: Boolean
-        val job: Job
         synchronized(jobsLock) {
-            if (entryId in running) return
-            val wasEmpty = running.isEmpty()
-            running.add(entryId)
-            runGen = generation
-            shouldStartService = wasEmpty
-            job = scope.launch(workDispatcher, start = CoroutineStart.LAZY) {
+            if (entryId in runs) return
+            shouldStartService = runs.isEmpty()
+            run.job = scope.launch(workDispatcher, start = CoroutineStart.LAZY) {
                 try {
                     runMutex.withLock {
                         ensureActive()
-                        if (!isRunValid(runGen, runOwner)) return@withLock
+                        if (!isRunValid(entryId, run)) return@withLock
 
                         val tracks = PlayerTrackStore(runRoot)
                         val skeletons = SkeletonStore(runRoot)
 
                         val started = System.currentTimeMillis()
-                        setIfValid(entryId, runGen, runOwner, LocalAnalysisState.Preparing("Copying video"))
-                        if (isRunValid(runGen, runOwner)) updateServiceText("Preparing")
+                        setIfValid(entryId, run, LocalAnalysisState.Preparing("Copying video"))
+                        if (isRunValid(entryId, run)) updateServiceText("Preparing")
                         // MediaExtractor and MediaMetadataRetriever both want a real
                         // path, and a gallery pick is a content:// URI whose backing
                         // file the app cannot open directly.
                         val local = materialise(videoUri, entryId, runRoot)
 
                         ensureActive()
-                        if (!isRunValid(runGen, runOwner)) return@withLock
+                        if (!isRunValid(entryId, run)) return@withLock
 
-                        setIfValid(entryId, runGen, runOwner, LocalAnalysisState.Analysing(0f))
-                        if (isRunValid(runGen, runOwner)) updateServiceText("Analyzing")
+                        setIfValid(entryId, run, LocalAnalysisState.Analysing(0f))
+                        if (isRunValid(entryId, run)) updateServiceText("Analyzing")
                         val wantsPose = metrics.any { it.needsPose }
                         val inferenceStarted = System.currentTimeMillis()
+                        val checkpoint = RawCheckpoint(
+                            file = RawCheckpointFile(AnalysisFiles.checkpoint(runRoot, entryId)),
+                            key = rawCheckpointKey(
+                                keypoints, wantsPose, local.length(), ModelCatalog.VERSION, appBuild,
+                            ),
+                            log = log,
+                        )
                         val outcome = LocalAnalysisCoordinator(
                             engine = engineFactory(keypoints, wantsPose),
                             log = log,
+                            checkpoint = checkpoint,
                         ).analyze(local.path, keypoints) { f ->
-                            setIfValid(entryId, runGen, runOwner, LocalAnalysisState.Analysing(f))
+                            setIfValid(entryId, run, LocalAnalysisState.Analysing(f))
                         }
                         ensureActive()
-                        if (!isRunValid(runGen, runOwner)) return@withLock
+                        if (!isRunValid(entryId, run)) return@withLock
 
                         val inferenceMs = (System.currentTimeMillis() - inferenceStarted).toDouble()
                         val result = outcome.getOrElse { err ->
                             if (err is CancellationException) throw err
-                            setIfValid(entryId, runGen, runOwner, LocalAnalysisState.Failed(err.message ?: "analysis failed"))
+                            setIfValid(entryId, run, LocalAnalysisState.Failed(failureMessage(err)))
                             return@withLock
                         }
 
                         // What this phone actually managed, so the next estimate is
-                        // its own rather than a reference device's.
+                        // its own rather than a reference device's. Not when an earlier
+                        // run's inference was read back, which took a second.
                         val frames = result.result.totalFrames
-                        if (frames > 0 && isRunValid(runGen, runOwner)) {
+                        if (frames > 0 && !result.inferenceReused && isRunValid(entryId, run)) {
                             val perFrame = inferenceMs / frames
                             throughput.record(
                                 // Pose and base share one decode pass, so the split is
@@ -479,7 +507,7 @@ class LocalAnalysisRunner internal constructor(
                         }
 
                         ensureActive()
-                        if (!isRunValid(runGen, runOwner)) return@withLock
+                        if (!isRunValid(entryId, run)) return@withLock
 
                         // Written before the clips are cut, which is minutes of work:
                         // a track that survived the analysis should not be lost to a
@@ -510,11 +538,11 @@ class LocalAnalysisRunner internal constructor(
                         }
 
                         ensureActive()
-                        if (!isRunValid(runGen, runOwner)) return@withLock
+                        if (!isRunValid(entryId, run)) return@withLock
 
                         val windows = if (AnalysisMetric.RALLY_CLIPS in metrics) result.clipWindows else emptyList()
-                        setIfValid(entryId, runGen, runOwner, LocalAnalysisState.Cutting(0, windows.size))
-                        if (windows.isNotEmpty() && isRunValid(runGen, runOwner)) {
+                        setIfValid(entryId, run, LocalAnalysisState.Cutting(0, windows.size))
+                        if (windows.isNotEmpty() && isRunValid(entryId, run)) {
                             updateServiceText("Cutting ${windows.size} clips")
                         }
                         val clips = if (AnalysisMetric.RALLY_CLIPS in metrics) {
@@ -523,10 +551,10 @@ class LocalAnalysisRunner internal constructor(
                                     emptyList()
                                 } else {
                                     clipCutter(local, windows, stage) {
-                                        !coroutineContext.isActive || !isRunValid(runGen, runOwner)
+                                        !coroutineContext.isActive || !isRunValid(entryId, run)
                                     }
                                 }
-                                if (!coroutineContext.isActive || !isRunValid(runGen, runOwner)) {
+                                if (!coroutineContext.isActive || !isRunValid(entryId, run)) {
                                     throw CancellationException("local analysis cancelled")
                                 }
                                 cut
@@ -534,12 +562,14 @@ class LocalAnalysisRunner internal constructor(
                         } else emptyList()
 
                         ensureActive()
-                        if (!isRunValid(runGen, runOwner)) return@withLock
+                        if (!isRunValid(entryId, run)) return@withLock
+
+                        // Everything made of it is on disk now.
+                        checkpoint.clear()
 
                         setIfValid(
                             entryId,
-                            runGen,
-                            runOwner,
+                            run,
                             LocalAnalysisState.Done(
                                 rallies = result.result.rallies.size,
                                 shuttleVisible = result.result.shuttlePositions.count { it.value.visible },
@@ -556,113 +586,152 @@ class LocalAnalysisRunner internal constructor(
                     }
                 } catch (ce: CancellationException) {
                     throw ce
-                } catch (e: Exception) {
-                    setIfValid(
-                        entryId,
-                        runGen,
-                        runOwner,
-                        LocalAnalysisState.Failed(e.message ?: e::class.simpleName ?: "failed"),
-                    )
+                } catch (e: Throwable) {
+                    // Errors too. Running out of memory is the likely one here, and
+                    // it unwinds to a run that has let go of everything it held;
+                    // uncaught it would end the app, and any other run with it.
+                    setIfValid(entryId, run, LocalAnalysisState.Failed(failureMessage(e)))
                     log("local analysis failed: $e")
                 } finally {
-                    val shouldStop = synchronized(jobsLock) {
-                        if (activeJobs[entryId] === coroutineContext[Job]) {
-                            activeJobs.remove(entryId)
-                        }
-                        if (generation == runGen) {
-                            running.remove(entryId)
-                        }
-                        running.isEmpty()
-                    }
-                    // Only when nothing is left: two videos analysed back to back
-                    // share one service, and stopping on the first would drop the
-                    // wake lock under the second.
-                    if (shouldStop) stopService()
+                    release(entryId, run)
                 }
             }
-            activeJobs[entryId] = job
+            runs[entryId] = run
+            ledger?.begin(runOwner, entryId)
         }
 
-        setIfValid(entryId, runGen, runOwner, LocalAnalysisState.Preparing("Queued"))
+        setIfValid(entryId, run, LocalAnalysisState.Preparing("Queued"))
         // Held for as long as anything is in flight, and released in a finally
         // so a crash cannot strand a wake lock until reboot. Only start the
         // service on the empty -> non-empty transition so queuing a second
         // video never resets the active notification back to "Preparing".
-        if (shouldStartService && isRunValid(runGen, runOwner)) {
+        if (shouldStartService && isRunValid(entryId, run)) {
             try {
                 startService("Preparing")
-            } catch (ce: CancellationException) {
-                val shouldStop = synchronized(jobsLock) {
-                    if (activeJobs[entryId] === job) activeJobs.remove(entryId)
-                    if (generation == runGen) {
-                        running.remove(entryId)
-                        states.update { it - entryId }
-                    }
-                    running.isEmpty()
+            } catch (e: Throwable) {
+                run.job.cancel()
+                if (e is CancellationException) {
+                    clearState(entryId, run)
+                    release(entryId, run)
+                    throw e
                 }
-                job.cancel()
-                if (shouldStop) stopService()
-                throw ce
-            } catch (e: Exception) {
-                val shouldStop = synchronized(jobsLock) {
-                    if (activeJobs[entryId] === job) activeJobs.remove(entryId)
-                    if (generation == runGen) {
-                        running.remove(entryId)
-                    }
-                    running.isEmpty()
-                }
-                job.cancel()
-                setIfValid(
-                    entryId,
-                    runGen,
-                    runOwner,
-                    LocalAnalysisState.Failed(e.message ?: e::class.simpleName ?: "Could not start analysis"),
-                )
+                setIfValid(entryId, run, LocalAnalysisState.Failed(failureMessage(e)))
                 log("local analysis service start failed: $e")
-                if (shouldStop) stopService()
+                release(entryId, run)
                 return
             }
         }
 
-        val cancelledBeforeStart: Boolean
-        val shouldStop: Boolean
-        synchronized(jobsLock) {
-            cancelledBeforeStart = generation != runGen || activeJobs[entryId] !== job || !isOwnerStillCurrent(runOwner)
-            if (cancelledBeforeStart) {
-                if (activeJobs[entryId] === job) activeJobs.remove(entryId)
-                if (generation == runGen) {
-                    running.remove(entryId)
-                    states.update { it - entryId }
-                }
-            }
-            shouldStop = cancelledBeforeStart && running.isEmpty()
-        }
-        if (cancelledBeforeStart) {
-            job.cancel()
-            // An unstarted LAZY job never runs its finally block, so if
-            // cancelAll() raced with startService() we must stop the service
-            // here once nothing remains in flight.
-            if (shouldStop) stopService()
+        if (isRunValid(entryId, run)) {
+            run.job.start()
         } else {
-            job.start()
+            // Stopped while the service was starting. An unstarted LAZY job never
+            // runs its finally block, so what it would have released is released
+            // here.
+            run.job.cancel()
+            clearState(entryId, run)
+            release(entryId, run)
         }
     }
 
-    /** Cancels all active on-device runs and drops in-memory state (e.g. sign-out, account switch, or FGS timeout). */
-    fun cancelAll() {
-        val toCancel: List<Job>
-        synchronized(jobsLock) {
-            generation++
-            toCancel = activeJobs.values.toList()
-            activeJobs.clear()
-            running.clear()
-            states.value = emptyMap()
+    /**
+     * Takes [run] off the list, if it is still on it, and lets the phone sleep when
+     * no other is left: two videos analysed back to back share one service, and
+     * stopping on the first would drop the wake lock under the second.
+     */
+    private fun release(entryId: String, run: Run) {
+        val nothingLeft = synchronized(jobsLock) {
+            if (runs[entryId] === run) {
+                runs.remove(entryId)
+                ledger?.end(run.owner, entryId)
+            }
+            runs.isEmpty()
         }
-        toCancel.forEach { it.cancel() }
+        if (nothingLeft) endService()
+    }
+
+    private fun endService() {
+        val wasPaused = synchronized(jobsLock) { outOfServiceTime.also { outOfServiceTime = false } }
+        if (wasPaused) hidePaused()
         stopService()
     }
 
-    fun clear(entryId: String) = states.update { it - entryId }
+    /**
+     * Stops this video's run at once, as far as anyone can see: the work itself ends
+     * at the next frame it looks up from. An inference that was already complete is
+     * kept, so analyzing the video again picks it up.
+     */
+    fun cancel(entryId: String) {
+        val run: Run
+        val nothingLeft: Boolean
+        synchronized(jobsLock) {
+            run = runs.remove(entryId) ?: return
+            ledger?.end(run.owner, entryId)
+            states.update { it - entryId }
+            nothingLeft = runs.isEmpty()
+        }
+        run.job.cancel()
+        if (nothingLeft) endService()
+    }
+
+    /** Cancels all active on-device runs and drops in-memory state (sign-out, account switch). */
+    fun cancelAll() {
+        val toCancel: List<Job>
+        synchronized(jobsLock) {
+            toCancel = runs.values.map { it.job }
+            runs.forEach { (entryId, run) -> ledger?.end(run.owner, entryId) }
+            runs.clear()
+            states.value = emptyMap()
+        }
+        toCancel.forEach { it.cancel() }
+        endService()
+    }
+
+    /**
+     * Android allows this work six hours a day in the background, then ends the
+     * service that holds the phone awake.
+     *
+     * Nothing is cancelled. The system freezes the app some time after this and
+     * thaws it, on the frame it was on, when it is opened. That is what the notice
+     * asks for: opening the app is also what gives the service its hours back.
+     */
+    fun onServiceTimeout() {
+        val waiting = synchronized(jobsLock) { runs.isNotEmpty().also { outOfServiceTime = it } }
+        stopService()
+        if (waiting) showPaused()
+        log("local analysis: out of background time${if (waiting) ", waiting for the app to be opened" else ""}")
+    }
+
+    /** The app is on screen again: a run that [onServiceTimeout] left waiting gets its service back. */
+    fun onAppForegrounded() {
+        val waiting = synchronized(jobsLock) {
+            (outOfServiceTime && runs.isNotEmpty()).also { outOfServiceTime = false }
+        }
+        if (!waiting) return
+        hidePaused()
+        // Without it the run still goes on, for as long as the app is on screen.
+        runCatching { startService("Analyzing") }
+            .onFailure { log("local analysis: could not get the service back: $it") }
+    }
+
+    /**
+     * Says which of [entryIds] an earlier start of the app was analyzing when it was
+     * closed. Otherwise the match reads as if it had never been asked for.
+     */
+    fun reportInterrupted(entryIds: Set<String>) {
+        val owner = ownerId?.invoke()
+        if (ownerId != null && owner == null) return
+        val lost = ledger?.takeInterrupted(owner, entryIds).orEmpty()
+        if (lost.isEmpty()) return
+        log("local analysis: ${lost.size} runs were lost with the app")
+        states.update { now ->
+            lost.filter { it !in now }.associateWith { LocalAnalysisState.Failed(DeviceRunCopy.INTERRUPTED) } + now
+        }
+    }
+
+    private fun failureMessage(e: Throwable): String =
+        if (e is OutOfMemoryError) DeviceRunCopy.OUT_OF_MEMORY
+        else e.message ?: e::class.simpleName ?: "analysis failed"
 
     /** Drops settled (done/failed) in-memory states on sign-out so a later account never sees them. */
     fun clearSettled() = states.update { map -> map.filterValues(::isDeviceRunInFlight) }
@@ -679,11 +748,17 @@ class LocalAnalysisRunner internal constructor(
     private fun set(entryId: String, s: LocalAnalysisState) =
         states.update { it + (entryId to s) }
 
-    private fun setIfValid(entryId: String, runGen: Long, runOwner: String?, s: LocalAnalysisState) {
+    private fun setIfValid(entryId: String, run: Run, s: LocalAnalysisState) {
         synchronized(jobsLock) {
-            if (generation == runGen && isOwnerStillCurrent(runOwner)) {
+            if (runs[entryId] === run && isOwnerStillCurrent(run.owner)) {
                 states.update { it + (entryId to s) }
             }
+        }
+    }
+
+    private fun clearState(entryId: String, run: Run) {
+        synchronized(jobsLock) {
+            if (runs[entryId] === run) states.update { it - entryId }
         }
     }
 

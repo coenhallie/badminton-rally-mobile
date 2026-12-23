@@ -146,7 +146,7 @@ class ClipCutter {
             var sawInputEos = false
             var sawDecodeEos = false
             var sawEncodeEos = false
-            val watchdog = ClipCutWatchdog(clockMs = { System.nanoTime() / 1_000_000L })
+            val watchdog = ClipCutWatchdog(clockMs = RunningClock())
 
             while (!sawEncodeEos) {
                 if (isCancelled() || Thread.currentThread().isInterrupted) {

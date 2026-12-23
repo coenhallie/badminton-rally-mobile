@@ -139,6 +139,10 @@ private struct BackgroundWorkClickKey: EnvironmentKey {
     static let defaultValue: () -> Void = {}
 }
 
+private struct StopDeviceRunKey: EnvironmentKey {
+    static let defaultValue: (String) -> Void = { _ in }
+}
+
 private struct BackgroundWorkSheetChangeKey: EnvironmentKey {
     static let defaultValue: (Bool) -> Void = { _ in }
 }
@@ -161,6 +165,13 @@ extension EnvironmentValues {
     var backgroundWorkClick: () -> Void {
         get { self[BackgroundWorkClickKey.self] }
         set { self[BackgroundWorkClickKey.self] = newValue }
+    }
+
+    /// Stops the on-device run of this entry. Port of Android's
+    /// `LocalStopDeviceRun`.
+    var stopDeviceRun: (String) -> Void {
+        get { self[StopDeviceRunKey.self] }
+        set { self[StopDeviceRunKey.self] = newValue }
     }
 
     /// Whether the indicator's detail sheet is open, said to whoever hosts the

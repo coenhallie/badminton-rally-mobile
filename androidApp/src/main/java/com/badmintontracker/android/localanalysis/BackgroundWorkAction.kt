@@ -35,10 +35,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.badmintontracker.android.ui.components.ConfirmDialog
 import com.badmintontracker.android.ui.components.courtsideContentWidth
 import com.badmintontracker.android.ui.theme.VolleyaSpacing
+import com.badmintontracker.shared.local.DeviceRunCopy
 import com.badmintontracker.shared.localvideo.BackgroundWork
 import kotlinx.coroutines.flow.StateFlow
 
@@ -62,6 +65,10 @@ val LocalBackgroundWork: ProvidableCompositionLocal<StateFlow<BackgroundWork?>?>
 val LocalBackgroundWorkClick: ProvidableCompositionLocal<() -> Unit> =
     staticCompositionLocalOf { {} }
 
+/** Stops the on-device run of this entry. */
+val LocalStopDeviceRun: ProvidableCompositionLocal<(String) -> Unit> =
+    staticCompositionLocalOf { {} }
+
 /**
  * The bar-facing form. Renders nothing unless something is running.
  *
@@ -77,6 +84,7 @@ fun BackgroundWorkAction() {
     // Read at composition, not inside the callback: a composition local cannot
     // be read from a plain lambda.
     val goToClips = LocalBackgroundWorkClick.current
+    val stop = LocalStopDeviceRun.current
     var showDetail by remember { mutableStateOf(false) }
 
     BackgroundWorkAction(work, onClick = { showDetail = true })
@@ -97,6 +105,7 @@ fun BackgroundWorkAction() {
                 showDetail = false
                 goToClips()
             },
+            onStop = stop,
         )
     }
 }
@@ -107,7 +116,24 @@ private fun BackgroundWorkSheet(
     work: BackgroundWork,
     onDismiss: () -> Unit,
     onOpenClips: () -> Unit,
+    onStop: (String) -> Unit,
 ) {
+    var stoppingId by remember { mutableStateOf<String?>(null) }
+    // Looked up rather than held: a run that ends under the question takes the
+    // question with it.
+    val stopping = work.items.firstOrNull { it.stoppableEntryId != null && it.stoppableEntryId == stoppingId }
+    if (stopping != null) {
+        ConfirmDialog(
+            title = DeviceRunCopy.STOP_TITLE,
+            message = DeviceRunCopy.stopMessage(stopping.title ?: stopping.label),
+            confirmLabel = DeviceRunCopy.STOP,
+            onConfirm = {
+                stoppingId = null
+                stopping.stoppableEntryId?.let(onStop)
+            },
+            onDismiss = { stoppingId = null },
+        )
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         // Pinned rather than left to surfaceContainerLow (the same bgSecondary
@@ -139,7 +165,25 @@ private fun BackgroundWorkSheet(
                         }
                     }
                     Spacer(Modifier.size(16.dp))
-                    Text(item.label, style = MaterialTheme.typography.bodyMedium)
+                    Column(Modifier.weight(1f)) {
+                        Text(item.label, style = MaterialTheme.typography.bodyMedium)
+                        item.title?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    item.stoppableEntryId?.let { entryId ->
+                        val description = DeviceRunCopy.stopDescription(item.title ?: item.label)
+                        TextButton(
+                            onClick = { stoppingId = entryId },
+                            modifier = Modifier.semantics { contentDescription = description },
+                        ) { Text(DeviceRunCopy.STOP) }
+                    }
                 }
             }
 

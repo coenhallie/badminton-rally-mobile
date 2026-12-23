@@ -75,6 +75,14 @@ struct RootView: View {
                 authState = state
             }
         }
+        // On every list, not once: which account's videos these are is only known
+        // some time after the first one.
+        .task(id: authState) {
+            guard authState == .authenticated else { return }
+            for await entries in rally.localVideos.entries {
+                localAnalysis.reportInterrupted(entryIds: Set(entries.map(\.id)))
+            }
+        }
         .task {
             for await mode in rally.themePrefs.mode {
                 themeMode = mode

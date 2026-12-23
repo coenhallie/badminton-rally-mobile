@@ -53,6 +53,7 @@
 		35E9DFB5DA399E019AB10648 /* VolleyaEmptyState.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6D64677AB67C62A18FD488B /* VolleyaEmptyState.swift */; };
 		39C3563A29B0C742C993740C /* KotlinThrowBridgingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C653800D88FDA4EFB8C42457 /* KotlinThrowBridgingTests.swift */; };
 		39DA9DB707B5EA1141368278 /* ReplayLabels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 689E040BE4096BDC0E420AC2 /* ReplayLabels.swift */; };
+		3A13254950ABF406A0A7A711 /* LocalAnalysisRunnerLossTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F5EA2D2B9BEBC5556E5FE89 /* LocalAnalysisRunnerLossTests.swift */; };
 		3AD1A4C1F76FB329D882B424 /* ScoreLogDeleteMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F86CA7E3C3A9EBC8035FF98 /* ScoreLogDeleteMessageTests.swift */; };
 		3FC4C6A0EE91F73E3DA30EC8 /* NoteFieldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 589F6387DB2814C2BBC8A3C9 /* NoteFieldTests.swift */; };
 		4005B240F6260BF74A4E1E45 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FEFF2919262131269E30566 /* SettingsView.swift */; };
@@ -241,6 +242,7 @@
 		0B444C4421DE7CF39AE7A4E5 /* LocalVideoCleanupWiringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalVideoCleanupWiringTests.swift; sourceTree = "<group>"; };
 		0CC187AFFED68849F456660E /* PlayersScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayersScreen.swift; sourceTree = "<group>"; };
 		0E663C583ADE82BEAAA61565 /* MatchListBridgingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchListBridgingTests.swift; sourceTree = "<group>"; };
+		0F5EA2D2B9BEBC5556E5FE89 /* LocalAnalysisRunnerLossTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAnalysisRunnerLossTests.swift; sourceTree = "<group>"; };
 		0F86CA7E3C3A9EBC8035FF98 /* ScoreLogDeleteMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreLogDeleteMessageTests.swift; sourceTree = "<group>"; };
 		10C92BD5DB971AB2BD6F28FA /* MatchListFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchListFeed.swift; sourceTree = "<group>"; };
 		117931940396783E0F3BACA1 /* MatchVideoSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchVideoSection.swift; sourceTree = "<group>"; };
@@ -607,6 +609,7 @@
 				A64093BD01220E5A47C287B1 /* KeepAwakeTests.swift */,
 				C653800D88FDA4EFB8C42457 /* KotlinThrowBridgingTests.swift */,
 				2773B3FC4873D44B5C253B68 /* LabelsLogicTests.swift */,
+				0F5EA2D2B9BEBC5556E5FE89 /* LocalAnalysisRunnerLossTests.swift */,
 				B0119C7C5331221AC41B89A6 /* LocalAnalysisRunnerTests.swift */,
 				6955A81E13F652ADD80B48B2 /* LocalInferenceEngineTests.swift */,
 				AB45406F46D44B0C4C3EDC8A /* LocalPlayerModelTests.swift */,
@@ -1197,6 +1200,7 @@
 				FBD81E3F8DC5B517AE143AA3 /* KeepAwakeTests.swift in Sources */,
 				39C3563A29B0C742C993740C /* KotlinThrowBridgingTests.swift in Sources */,
 				A7F76CE03E6A6D6ECA3A84B0 /* LabelsLogicTests.swift in Sources */,
+				3A13254950ABF406A0A7A711 /* LocalAnalysisRunnerLossTests.swift in Sources */,
 				8B8018837BA09FD76C11D957 /* LocalAnalysisRunnerTests.swift in Sources */,
 				C374FCB3243BA5345C2C3F95 /* LocalInferenceEngineTests.swift in Sources */,
 				98BDD82EF78912541A3F52DF /* LocalPlayerModelTests.swift in Sources */,

@@ -14,6 +14,7 @@ import SwiftUI
 struct BackgroundWorkAction: View {
     @Environment(\.backgroundWork) private var work
     @Environment(\.backgroundWorkClick) private var goToAllMatches
+    @Environment(\.stopDeviceRun) private var stopDeviceRun
     @Environment(\.backgroundWorkSheetChange) private var reportSheet
     @State private var showDetail = false
 
@@ -40,7 +41,7 @@ struct BackgroundWorkAction: View {
                 // along it is.
                 .accessibilityLabel(work.label)
                 .sheet(isPresented: $showDetail) {
-                    BackgroundWorkSheet(work: work) {
+                    BackgroundWorkSheet(work: work, onStop: stopDeviceRun) {
                         showDetail = false
                         goToAllMatches()
                     }
@@ -132,12 +133,16 @@ struct BackgroundWorkAction: View {
 /// What each run is doing, in words, under the ring that could only spin.
 private struct BackgroundWorkSheet: View {
     let work: BackgroundWork
+    let onStop: (String) -> Void
     let onOpenMatches: () -> Void
 
     @State private var contentHeight: CGFloat
+    /// The entry whose run the coach is being asked about.
+    @State private var stoppingId: String?
 
-    init(work: BackgroundWork, onOpenMatches: @escaping () -> Void) {
+    init(work: BackgroundWork, onStop: @escaping (String) -> Void, onOpenMatches: @escaping () -> Void) {
         self.work = work
+        self.onStop = onStop
         self.onOpenMatches = onOpenMatches
         _contentHeight = State(initialValue: Self.estimatedHeight(work))
     }
@@ -146,7 +151,7 @@ private struct BackgroundWorkSheet: View {
     /// the button, and the padding around all of it — used as the initial detent
     /// seed so the sheet never jumps from 0pt before geometry settles.
     private static func estimatedHeight(_ work: BackgroundWork) -> CGFloat {
-        let rows = CGFloat(work.items.count) * 44
+        let rows = CGFloat(work.items.count) * 60
         let caption: CGFloat = work.items.contains { $0.fraction == nil } ? 64 : 0
         return 160 + rows + caption
     }
@@ -174,10 +179,21 @@ private struct BackgroundWorkSheet: View {
                             }
                         }
                         .frame(width: 18, height: 18)
-                        Text(item.label)
-                            .volleyaType(VolleyaType.bodyMedium)
-                            .foregroundStyle(Volleya.text)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(item.label)
+                                .volleyaType(VolleyaType.bodyMedium)
+                                .foregroundStyle(Volleya.text)
+                            if let title = item.title {
+                                Text(title)
+                                    .volleyaType(VolleyaType.bodySmall)
+                                    .foregroundStyle(Volleya.textTertiary)
+                                    .lineLimit(1)
+                            }
+                        }
                         Spacer(minLength: 0)
+                        if let entryId = item.stoppableEntryId {
+                            stopButton(entryId, video: item.title ?? item.label)
+                        }
                     }
                     .padding(.vertical, 8)
                 }
@@ -217,5 +233,28 @@ private struct BackgroundWorkSheet: View {
         .presentationDetents([.height(contentHeight)])
         .presentationDragIndicator(.visible)
         .presentationBackground(Volleya.bgSecondary)
+        // A run that ends under the question takes the question with it.
+        .onChange(of: work.items.compactMap(\.stoppableEntryId)) { _, running in
+            if let stoppingId, !running.contains(stoppingId) { self.stoppingId = nil }
+        }
+    }
+
+    private func stopButton(_ entryId: String, video: String) -> some View {
+        Button(DeviceRunCopy.shared.STOP) { stoppingId = entryId }
+            .buttonStyle(CompactPillButtonStyle(fullTarget: true))
+            .accessibilityLabel(DeviceRunCopy.shared.stopDescription(video: video))
+            .confirmationDialog(
+                DeviceRunCopy.shared.STOP_TITLE,
+                isPresented: Binding(
+                    get: { stoppingId == entryId },
+                    set: { if !$0, stoppingId == entryId { stoppingId = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button(DeviceRunCopy.shared.STOP, role: .destructive) { onStop(entryId) }
+                Button(DeviceRunCopy.shared.STOP_CANCEL, role: .cancel) {}
+            } message: {
+                Text(DeviceRunCopy.shared.stopMessage(video: video))
+            }
     }
 }

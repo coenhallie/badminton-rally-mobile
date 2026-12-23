@@ -32,8 +32,9 @@ enum LocalAnalysisState: Equatable {
     /// What is genuinely lost is a run the system kills while suspended, which
     /// takes with it everything not yet on disk. The track and the skeleton are
     /// written before clip cutting - minutes of work - so a kill during THAT
-    /// step keeps them; a kill during the analysis itself keeps nothing,
-    /// because at that point nothing has been written.
+    /// step keeps them, and what the models found is kept from the moment they
+    /// are done (`RawCheckpoint`). A kill while they are still at it keeps
+    /// nothing, and the next start of the app says so (`reportInterrupted`).
     ///
     /// Carries the state it interrupted rather than a bare fraction, because a
     /// run can be frozen while preparing or while cutting clips too, and
@@ -223,7 +224,12 @@ final class LocalAnalysisRunner {
     /// matching Android's `LocalAnalysisRunner.BASE_SHARE`.
     nonisolated static let baseThroughputShare = 0.51
 
+    /// One run of one video, and whether it was stopped.
     private final class CancellationFlag: @unchecked Sendable {
+        /// The account it is for. Nil when there are no accounts, in tests.
+        let owner: String?
+        init(owner: String?) { self.owner = owner }
+
         private let state = OSAllocatedUnfairLock<Bool>(initialState: false)
         var isCancelled: Bool { state.withLock { $0 } }
         func cancel() { state.withLock { $0 = true } }
@@ -260,12 +266,38 @@ final class LocalAnalysisRunner {
     /// which of two words a row uses for the same live run.
     private var isBackgrounded = false
 
+    typealias MakeEngine = @Sendable (
+        _ wantsPose: Bool, _ marks: AnalysisCourtKeypoints, _ isCancelled: @escaping @Sendable () -> Bool
+    ) -> LocalInferenceEngine
+    typealias CutClips = @Sendable (
+        _ source: URL, _ windows: [ClipWindow], _ stage: URL,
+        _ onProgress: @escaping @Sendable (Int) -> Void, _ isCancelled: @escaping @Sendable () -> Bool
+    ) async throws -> [PlayerTrackStore.Clip]
+
+    /// Which runs are going, for the next start of the app.
+    private nonisolated let ledger: DeviceRunLedger?
+    /// Nil: this build's own models, if it has them.
+    private nonisolated let makeEngine: MakeEngine?
+    private nonisolated let cutClips: CutClips
+
+    /// `makeEngine` and `cutClips` are for tests: the first needs models and
+    /// minutes, the second a full phone to fail.
     init(
         log: @escaping @Sendable (String) -> Void = { _ in },
-        throughput: DeviceThroughputRepository? = nil
+        throughput: DeviceThroughputRepository? = nil,
+        ledger: DeviceRunLedger? = nil,
+        makeEngine: MakeEngine? = nil,
+        cutClips: @escaping CutClips = { source, windows, stage, onProgress, isCancelled in
+            try await ClipCutter().cut(
+                source: source, windows: windows, into: stage, onProgress: onProgress, isCancelled: isCancelled
+            )
+        }
     ) {
         self.log = log
         self.throughput = throughput
+        self.ledger = ledger
+        self.makeEngine = makeEngine
+        self.cutClips = cutClips
     }
 
     /// The sink the app hands its runners: the system log, under this app's
@@ -478,12 +510,13 @@ final class LocalAnalysisRunner {
             set(.failed(message: AnalysisFiles.Failure.signedOut.localizedDescription), for: entryId)
             return
         }
-        guard ModelCatalog.canAnalyseOnDevice else {
+        guard makeEngine != nil || ModelCatalog.canAnalyseOnDevice else {
             entryGenerations[entryId] = currentGen
             set(.failed(message: IosLocalInferenceEngine.Failure.noModels.localizedDescription), for: entryId)
             return
         }
-        let cancelFlag = CancellationFlag()
+        let cancelFlag = CancellationFlag(owner: Self.owner(of: runScope))
+        ledger?.begin(ownerId: cancelFlag.owner, entryId: entryId)
         let runGeneration: UInt64 = runLock.withLock { state in
             state.cancelFlags[entryId] = cancelFlag
             return state.generation
@@ -512,13 +545,9 @@ final class LocalAnalysisRunner {
             } catch is CancellationError {
                 // Cancelled via cancelAll() or account change — drop silently.
             } catch {
-                if isRunValid() {
-                    await self.finishIfValid(
-                        entryId: entryId,
-                        generation: runGeneration,
-                        with: .failed(message: error.localizedDescription)
-                    )
-                }
+                await self.report(
+                    entryId: entryId, with: .failed(message: error.localizedDescription), if: isRunValid
+                )
             }
             await self.released(entryId, generation: runGeneration, cancelFlag: cancelFlag)
         }
@@ -537,22 +566,59 @@ final class LocalAnalysisRunner {
     }
 
     private func released(_ entryId: String, generation: UInt64, cancelFlag: CancellationFlag) {
-        let currentGen = runLock.withLock { state -> UInt64 in
-            if state.cancelFlags[entryId] === cancelFlag {
-                state.cancelFlags.removeValue(forKey: entryId)
-                state.activeTasks.removeValue(forKey: entryId)
-            }
-            return state.generation
+        // Only for the run the entry is waiting for. One that was stopped may get
+        // here seconds later, when the entry is already another run's.
+        let isCurrent = runLock.withLock { state -> Bool in
+            guard state.cancelFlags[entryId] === cancelFlag else { return false }
+            state.cancelFlags.removeValue(forKey: entryId)
+            state.activeTasks.removeValue(forKey: entryId)
+            return state.generation == generation
         }
-        if currentGen == generation && entryGenerations[entryId] == generation {
-            running.remove(entryId)
-        }
+        guard isCurrent else { return }
+        ledger?.end(ownerId: cancelFlag.owner, entryId: entryId)
+        if entryGenerations[entryId] == generation { running.remove(entryId) }
     }
 
-    private func finishIfValid(entryId: String, generation: UInt64, with state: LocalAnalysisState) {
-        let genMatches = runLock.withLock { $0.generation == generation }
-        guard genMatches else { return }
+    /// Asked here, on the main actor, and not where the news came from: a run can
+    /// be stopped between the two.
+    private func report(entryId: String, with state: LocalAnalysisState, if isRunValid: @Sendable () -> Bool) {
+        guard isRunValid() else { return }
         set(state, for: entryId)
+    }
+
+    private nonisolated static func owner(of scope: AnalysisFiles.OwnerScope) -> String? {
+        if case .user(let uid) = scope { return uid }
+        return nil
+    }
+
+    /// Stops this video's run at once, as far as anyone can see: the work itself
+    /// ends at the next frame it looks up from. An inference that was already
+    /// complete is kept, so analyzing the video again picks it up.
+    func cancel(entryId: String) {
+        let stopped = runLock.withLock { state -> (CancellationFlag, Task<Void, Never>?)? in
+            guard let flag = state.cancelFlags.removeValue(forKey: entryId) else { return nil }
+            return (flag, state.activeTasks.removeValue(forKey: entryId))
+        }
+        guard let (flag, task) = stopped else { return }
+        flag.cancel()
+        task?.cancel()
+        ledger?.end(ownerId: flag.owner, entryId: entryId)
+        running.remove(entryId)
+        set(nil, for: entryId)
+    }
+
+    /// Says which of `entryIds` an earlier start of the app was analyzing when it
+    /// was closed. Otherwise the match reads as if it had never been asked for.
+    func reportInterrupted(entryIds: Set<String>) {
+        let scope = AnalysisFiles.currentScope
+        guard scope != .signedOut, let ledger else { return }
+        let lost = ledger.takeInterrupted(ownerId: Self.owner(of: scope), entryIds: entryIds)
+        guard !lost.isEmpty else { return }
+        log("local analysis: \(lost.count) runs were lost with the app")
+        for entryId in lost where states[entryId] == nil {
+            entryGenerations[entryId] = runLock.withLock { $0.generation }
+            set(.failed(message: DeviceRunCopy.shared.INTERRUPTED), for: entryId)
+        }
     }
 
     /// Synchronously invalidates every in-flight run from any thread (e.g.
@@ -561,15 +627,18 @@ final class LocalAnalysisRunner {
     /// newer account's runs.
     @discardableResult
     nonisolated func invalidateInFlightRuns() -> UInt64 {
-        let (gen, tasks, flags) = runLock.withLock { state -> (UInt64, [Task<Void, Never>], [CancellationFlag]) in
+        let (gen, tasks, flags) = runLock.withLock { state -> (UInt64, [Task<Void, Never>], [String: CancellationFlag]) in
             state.generation &+= 1
             let tasks = Array(state.activeTasks.values)
-            let flags = Array(state.cancelFlags.values)
+            let flags = state.cancelFlags
             state.activeTasks.removeAll()
             state.cancelFlags.removeAll()
             return (state.generation, tasks, flags)
         }
-        for flag in flags { flag.cancel() }
+        for (entryId, flag) in flags {
+            flag.cancel()
+            ledger?.end(ownerId: flag.owner, entryId: entryId)
+        }
         for task in tasks { task.cancel() }
         return gen
     }
@@ -672,15 +741,29 @@ final class LocalAnalysisRunner {
         let pinnedSkeletons = SkeletonStore(root: runRoot)
 
         await MainActor.run {
-            if isRunValid() { set(.analysing(fraction: 0), for: entryId) }
+            report(entryId: entryId, with: .analysing(fraction: 0), if: isRunValid)
         }
 
-        let engine = IosLocalInferenceEngine(
+        let engine = makeEngine?(wantsPose, keypoints.toAnalysis(), { !isRunValid() }) ?? IosLocalInferenceEngine(
             wantsPose: wantsPose,
             marks: keypoints.toAnalysis(),
             log: log,
             isCancelled: { !isRunValid() }
         )
+        // Best effort: a run with nowhere to keep it is a run like before.
+        let checkpoint = (try? AnalysisFiles.checkpoint(entryId: entryId, root: runRoot)).map { file in
+            RawCheckpoint(
+                file: PosixCheckpointFile(path: file.path),
+                key: RawCheckpointKt.rawCheckpointKey(
+                    keypoints: keypoints,
+                    wantsPose: wantsPose,
+                    videoBytes: Int64((try? source.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0),
+                    modelVersion: ModelCatalog.version ?? "unpinned",
+                    appBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+                ),
+                log: log
+            )
+        }
         // Marks saved before they carried a time were drawn on whichever frame
         // the marking screen's generator returned, often a later sync frame
         // than the 0.1 s it asked for. Asked again, the same way, it names that
@@ -693,7 +776,8 @@ final class LocalAnalysisRunner {
                     let seconds = await CourtFrameLoader.stillSeconds(url: URL(fileURLWithPath: path))
                     done(KotlinDouble(value: seconds))
                 }
-            }
+            },
+            checkpoint: checkpoint
         )
 
         // analyzeThrowing, not analyze: Kotlin's Result reaches Objective-C as a
@@ -707,30 +791,33 @@ final class LocalAnalysisRunner {
                 guard isRunValid() else { return }
                 let value = fraction.floatValue
                 Task { @MainActor [weak self] in
-                    guard let self, isRunValid() else { return }
+                    guard let self else { return }
                     // One assignment, two words for it: a run in the background
                     // is still moving through frames whenever the system lets
                     // it, and it is the app's own state - not the run's - that
                     // decides which of them a row shows.
-                    self.finishIfValid(
+                    self.report(
                         entryId: entryId,
-                        generation: runGeneration,
                         with: self.isBackgrounded
                             ? .paused(.analysing(fraction: value))
-                            : .analysing(fraction: value)
+                            : .analysing(fraction: value),
+                        if: isRunValid
                     )
                 }
             }
         )
         guard isRunValid() else { throw CancellationError() }
 
-        let inferenceMs = Date().timeIntervalSince(inferenceStarted) * 1000.0
-        Self.recordMeasuredThroughput(
-            into: throughput,
-            inferenceMs: inferenceMs,
-            totalFrames: Int(result.result.totalFrames),
-            wantsPose: wantsPose
-        )
+        // Not when an earlier run's inference was read back, which took a second
+        // and says nothing about how fast this phone analyses.
+        if !result.inferenceReused {
+            Self.recordMeasuredThroughput(
+                into: throughput,
+                inferenceMs: Date().timeIntervalSince(inferenceStarted) * 1000.0,
+                totalFrames: Int(result.result.totalFrames),
+                wantsPose: wantsPose
+            )
+        }
 
         guard isRunValid() else { throw CancellationError() }
 
@@ -769,38 +856,36 @@ final class LocalAnalysisRunner {
 
         let windows = metrics.contains(.rallyClips) ? result.clipWindows : []
         await MainActor.run {
-            if isRunValid() {
-                finishIfValid(
-                    entryId: entryId,
-                    generation: runGeneration,
-                    with: isBackgrounded
-                        ? .paused(.cutting(done: 0, total: windows.count))
-                        : .cutting(done: 0, total: windows.count)
-                )
-            }
+            report(
+                entryId: entryId,
+                with: isBackgrounded
+                    ? .paused(.cutting(done: 0, total: windows.count))
+                    : .cutting(done: 0, total: windows.count),
+                if: isRunValid
+            )
         }
         let clips: [PlayerTrackStore.Clip]
         if metrics.contains(.rallyClips) {
             clips = try await pinnedTracks.replaceClips(entryId: entryId, shouldCommit: isRunValid) { stage in
                 guard !windows.isEmpty else { return [] }
-                return try await ClipCutter().cut(
-                    source: source,
-                    windows: windows,
-                    into: stage,
-                    onProgress: { done in
+                return try await cutClips(
+                    source,
+                    windows,
+                    stage,
+                    { done in
                         guard isRunValid() else { return }
                         Task { @MainActor [weak self] in
-                            guard let self, isRunValid() else { return }
-                            self.finishIfValid(
+                            guard let self else { return }
+                            self.report(
                                 entryId: entryId,
-                                generation: runGeneration,
                                 with: self.isBackgrounded
                                     ? .paused(.cutting(done: done, total: windows.count))
-                                    : .cutting(done: done, total: windows.count)
+                                    : .cutting(done: done, total: windows.count),
+                                if: isRunValid
                             )
                         }
                     },
-                    isCancelled: { !isRunValid() }
+                    { !isRunValid() }
                 )
             }
         } else {
@@ -809,12 +894,13 @@ final class LocalAnalysisRunner {
 
         guard isRunValid() else { throw CancellationError() }
 
+        // Everything made of it is on disk now.
+        checkpoint?.clear()
+
         let elapsed = Date().timeIntervalSince(started)
         await MainActor.run {
-            guard isRunValid() else { return }
-            finishIfValid(
+            report(
                 entryId: entryId,
-                generation: runGeneration,
                 with: .done(LocalAnalysisState.Done(
                     rallies: result.result.rallies.count,
                     shuttleVisible: result.result.shuttlePositions.values.filter(\.visible).count,
@@ -825,13 +911,12 @@ final class LocalAnalysisRunner {
                     fps: result.result.fps,
                     skeletonSaved: skeleton == .save,
                     farTrack: result.selections.first { $0.side == .far }?.track
-                ))
+                )),
+                if: isRunValid
             )
         }
         log("local analysis done: \(clips.count) clips in \(Int(elapsed))s")
     }
-
-    func clear(entryId: String) { set(nil, for: entryId) }
 
     /// Drops settled (done/failed) in-memory states on sign-out so a later account never sees them.
     func clearSettled() {

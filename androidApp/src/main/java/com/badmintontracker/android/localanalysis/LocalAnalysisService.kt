@@ -3,6 +3,7 @@ package com.badmintontracker.android.localanalysis
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -14,6 +15,7 @@ import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import com.badmintontracker.shared.local.DeviceRunCopy
 
 /**
  * Keeps an on-device analysis alive while the phone is asleep or the app is in
@@ -36,9 +38,11 @@ import androidx.core.app.ServiceCompat
  * Activity's, this service declares no `stopWithTask` and overrides no
  * `onTaskRemoved`. Whether an aggressive OEM kills the process anyway on task
  * removal is not yet confirmed on the S23. What it certainly does not survive
- * is the process dying - a force-stop, or an out-of-memory kill. There is no
- * checkpoint, so the run is lost rather than resumed; resume needs the shuttle
- * track persisted as it is produced and is design section 9's Stage 5.
+ * is the process dying - a force-stop, or a kill under memory pressure. The run
+ * is then lost, and says so at the next start (`DeviceRunLedger`). What the models
+ * found is kept from the moment they are done (`RawCheckpoint`), so only a run that
+ * dies during the inference itself starts over; picking that up halfway needs the
+ * shuttle track persisted as it is produced and is design section 9's Stage 5.
  */
 class LocalAnalysisService : Service() {
 
@@ -85,16 +89,16 @@ class LocalAnalysisService : Service() {
     }
 
     /**
-     * Android 15+ enforces a 6-hour cumulative timeout on `dataSync` foreground
-     * services. Failing to stop within a few seconds triggers a
-     * `RemoteServiceException` crash; release the wake lock, cancel in-flight
-     * work, and stop cleanly.
+     * Android 15+ gives an app's `dataSync` services six hours a day in the
+     * background. Failing to stop within a few seconds of this ends the app with a
+     * `RemoteServiceException`, so the service goes; the run does not, see
+     * [LocalAnalysisRunner.onServiceTimeout].
      */
     override fun onTimeout(startId: Int, fgsType: Int) {
         notificationState.onStopped()
         releaseWakeLock()
         onServiceTimeout?.invoke()
-        stopSelf(startId)
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -133,6 +137,8 @@ class LocalAnalysisService : Service() {
     companion object {
         private const val CHANNEL = "local-analysis"
         private const val NOTIFICATION_ID = 4711
+        private const val PAUSED_CHANNEL = "local-analysis-paused"
+        private const val PAUSED_NOTIFICATION_ID = 4712
         private const val EXTRA_TEXT = "text"
         private const val EXTRA_TIMEOUT = "lock-timeout-millis"
         private const val EXTRA_REFRESH = "refresh-interval-millis"
@@ -162,7 +168,7 @@ class LocalAnalysisService : Service() {
 
         private val notificationState = ServiceNotificationState()
 
-        /** Invoked when Android triggers [onTimeout] so in-flight work cancels promptly. */
+        /** Told when Android ends the service under a run, see [onTimeout]. */
         @Volatile
         var onServiceTimeout: (() -> Unit)? = null
 
@@ -207,6 +213,41 @@ class LocalAnalysisService : Service() {
         fun stop(context: Context) {
             notificationState.onStopped()
             context.stopService(Intent(context, LocalAnalysisService::class.java))
+        }
+
+        /**
+         * Says that a run waits for the app to be opened.
+         *
+         * A notification of its own, not the service's: that one goes with the
+         * service. On its own channel, because this one asks for something and the
+         * other, shown for hours, must stay silent.
+         */
+        fun showPaused(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                manager.createNotificationChannel(
+                    NotificationChannel(PAUSED_CHANNEL, "Paused analysis", NotificationManager.IMPORTANCE_DEFAULT)
+                        .apply { description = "Shown when an analysis waits for the app to be opened." },
+                )
+            }
+            val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
+                PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
+            }
+            manager.notify(
+                PAUSED_NOTIFICATION_ID,
+                NotificationCompat.Builder(context, PAUSED_CHANNEL)
+                    .setContentTitle(DeviceRunCopy.PAUSED_TITLE)
+                    .setContentText(DeviceRunCopy.PAUSED_TEXT)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(DeviceRunCopy.PAUSED_TEXT))
+                    .setSmallIcon(android.R.drawable.stat_sys_warning)
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build(),
+            )
+        }
+
+        fun hidePaused(context: Context) {
+            context.getSystemService(NotificationManager::class.java)?.cancel(PAUSED_NOTIFICATION_ID)
         }
 
         private fun buildNotification(context: Context, text: String): Notification {

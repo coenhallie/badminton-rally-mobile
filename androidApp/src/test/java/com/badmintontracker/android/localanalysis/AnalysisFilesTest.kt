@@ -82,6 +82,17 @@ class AnalysisFilesTest {
     }
 
     @Test
+    fun `an unfinished run's inference goes with the video it was made from`() {
+        // 40 to 80 MB that only a second run over the same file can use.
+        for (reason in LocalVideoRemoval.entries) {
+            val kept = write("checkpoints/e1.raw")
+            val halfWritten = write("checkpoints/e1.raw.tmp")
+            AnalysisFiles.deleteAll(temp.root, "e1", reason)
+            listOf(kept, halfWritten).map { it.exists() } shouldBe List(2) { false }
+        }
+    }
+
+    @Test
     fun `leaves another video's analysis alone`() {
         // Prefix matching would take these with it: the ids are opaque strings
         // and nothing stops one from starting with another.

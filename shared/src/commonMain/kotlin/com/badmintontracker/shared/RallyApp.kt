@@ -7,6 +7,7 @@ import com.badmintontracker.shared.invites.PlayerAccessRepositoryImpl
 import com.badmintontracker.shared.localvideo.AnalyzeCoordinator
 import com.badmintontracker.shared.localvideo.LocalAnnotationsRepository
 import com.badmintontracker.shared.local.CloudPoseCoordinator
+import com.badmintontracker.shared.local.DeviceRunLedger
 import com.badmintontracker.shared.local.DeviceThroughputRepository
 import com.badmintontracker.shared.local.RallyReviews
 import com.badmintontracker.shared.localvideo.LocalVideoEntry
@@ -132,8 +133,12 @@ class RallyApp(
 
     // On-device local video registry + annotations (account-scoped persistence, native UI).
     val rallyReviews = RallyReviews(settings, currentOwnerId)
+
+    /** The on-device runs that have begun and not ended, so one the app was closed under is not lost silently. */
+    val deviceRuns: DeviceRunLedger = DeviceRunLedger(settings)
     val localVideos = LocalVideoRepository(settings, { entry, reason ->
         if (reason == LocalVideoRemoval.DISCARDED) rallyReviews.discard(entry.id)
+        deviceRuns.end(currentOwnerId(), entry.id)
         onLocalVideoRemoved(entry, reason)
     }, currentOwnerId)
     val localAnnotations: LocalAnnotationsRepository    = LocalAnnotationsRepository(settings, currentOwnerId)

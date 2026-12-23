@@ -98,8 +98,10 @@ class RallyAndroidApp : Application(), SingletonImageLoader.Factory {
             throughput = throughput,
             log = { if (BuildConfig.DEBUG) Log.i("LocalAnalysis", it) },
             ownerId = { rally.auth.currentUserId() },
+            ledger = rally.deviceRuns,
+            appBuild = BuildConfig.VERSION_CODE.toString(),
         )
-        LocalAnalysisService.onServiceTimeout = { localAnalysis.cancelAll() }
+        LocalAnalysisService.onServiceTimeout = localAnalysis::onServiceTimeout
         rally.registerOnAccountCleared {
             localAnalysis.cancelAll()
             val imageLoader = SingletonImageLoader.get(this)

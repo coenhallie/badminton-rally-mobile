@@ -49,14 +49,19 @@ data class LocalAnalysisOutcome(
     /** What [poses] are measured in, so a renderer can fit them to a display box. */
     val videoWidth: Int,
     val videoHeight: Int,
+    /**
+     * Whether the models ran at all this time, or an earlier run's inference was
+     * picked up. Such a run says nothing about how fast this phone is.
+     */
+    val inferenceReused: Boolean = false,
 )
 
 /**
  * Runs a local analysis: raw model output in, results and clip windows out.
  *
  * The local sibling of AnalyzeCoordinator, and deliberately narrower than it.
- * This does no I/O and no networking - it takes a RawInference from the
- * injected engine, calls runPhase1, and returns. Uploading is a separate
+ * This does no networking and no I/O of its own - it takes a RawInference from
+ * the injected engine or the injected checkpoint, calls runPhase1, and returns. Uploading is a separate
  * concern, which is what keeps the entire computation path testable in CI
  * against a fake engine, with no device and no Supabase.
  */
@@ -74,6 +79,8 @@ class LocalAnalysisCoordinator(
      * with the same tolerances, which frame that was.
      */
     private val legacyMarkingTime: suspend (videoPath: String) -> Double = { DEFAULT_MARKING_TIME_S },
+    /** Where the inference waits until the run's results are stored. Null: a failed run starts over. */
+    private val checkpoint: RawCheckpoint? = null,
 ) {
 
     /**
@@ -94,11 +101,16 @@ class LocalAnalysisCoordinator(
         // stops.
         // The marks' own time when they carry one: the camera is followed
         // from the frame the coach drew on, whatever the video did after it.
-        val markingTimeS = keypoints.markedAtSeconds ?: legacyMarkingTime(videoPath)
-        val raw = engine.run(videoPath, markingTimeS) { onProgress(it.coerceAtMost(0.999f)) }
-        log("inference produced ${raw.frames.size} frames")
+        val kept = checkpoint?.load()
+        val raw = kept ?: run {
+            val markingTimeS = keypoints.markedAtSeconds ?: legacyMarkingTime(videoPath)
+            // Before anything is made of it: the steps that follow are the ones
+            // that run out of memory or space.
+            engine.run(videoPath, markingTimeS) { onProgress(it.coerceAtMost(0.999f)) }.also { checkpoint?.save(it) }
+        }
+        log("inference ${if (kept == null) "produced" else "picked up with"} ${raw.frames.size} frames")
 
-        val outcome = analyse(raw, keypoints, videoPath)
+        val outcome = analyse(raw, keypoints, videoPath).copy(inferenceReused = kept != null)
         onProgress(1f)
         outcome
     }
