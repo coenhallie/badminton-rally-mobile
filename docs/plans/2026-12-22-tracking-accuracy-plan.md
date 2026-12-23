@@ -270,3 +270,35 @@ Built on 22 December 2026, on local branches: `feat/tracking-accuracy` here and
 Open: a shuttle tossed up off the floor can be solved as a flight across the net. The chain sometimes
 settles a shot into the net as a drive at the other player. Repeat removal and overlapping windows are
 not on the phone yet: `devC` shows what they would give.
+
+### Decisions made while building
+
+Each one with what it costs if it is wrong.
+
+1. "The recommended steps" are the five tasks. Repeat removal and overlapping windows on the phone wait:
+   one more task later.
+2. Clips follow the flights only for analyses on the phone. A cloud analysis misses about 3 of 29 rallies
+   as before, and the replay lists them.
+3. Bad marks get a note at marking time, not a new court finder.
+4. No marking note while the screen is busy, the one on saved marks included: one line in `screenNote`.
+5. The Skeleton panel uses the corrected feet too: a small signature change on both platforms.
+6. Court 0a654e34 keeps its note: one note too many.
+7. A clip window that ended one picture late was fixed here. Cloud replays with repeated pictures change by
+   one picture: one line to revert.
+8. Two groups of flights 2 to 3.1 s apart stay two clips: one rally cut in two, both halves kept.
+9. Marks that pass but give no 3D camera get no note, because a camera can fail for other reasons. With 5 to
+   6 px of error that is 7 to 11% on bangkok2e and up to 4% on phone58.
+
+### Also open
+
+- The worker keeps only two people per picture before the tracker sees them, and its Python scorers still
+  read the raw feet. Both are older than this work.
+- Shots that can be missed: along the line of sight, and `hold 1379`, by 4 cm. `tuned 2300` settles as a
+  flight to the other player.
+- Shots that can be wrong, in simulation: a shuttle caught, held and dropped (52 of 500), and a clip off the
+  tape that drops behind the net, drawn as stopped by it. A lying shuttle whose detections jump costs up to
+  2.3 s of solving.
+- Movement after a last shot with no flight behind it lengthens that rally, at most 0.6 s in the twenty runs.
+- Saved coach calls hang on the times of a rally and can show as unmatched after a new analysis.
+- The choice of status text is there twice, in `ReplayCourt.kt` and `ReplayCourt.swift`.
+- `deleteMatch` in `ScoringBoardUITests.swift` loops without a limit when a delete cannot succeed.
