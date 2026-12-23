@@ -11,6 +11,7 @@ import com.badmintontracker.analysis.raw.RawKeypoint
 import com.badmintontracker.analysis.raw.RawPerson
 import com.badmintontracker.analysis.raw.RawShuttle
 import com.badmintontracker.analysis.replay.CourtReplay
+import com.badmintontracker.shared.invites.PlayerInviteCopy
 import com.badmintontracker.shared.model.CourtKeypoints
 import com.badmintontracker.shared.repo.CloudClipTiming
 import com.badmintontracker.shared.repo.CloudPoseArtifact
@@ -297,5 +298,35 @@ class CloudPoseCoordinatorTest {
 
         result.isFailure shouldBe true
         saved shouldBe 0
+    }
+
+    private suspend fun messageFor(bytes: ByteArray? = null, downloadError: Throwable? = null): String {
+        val repository = FakeRepository(
+            artifact = CloudPoseArtifact("v1", "uid/v1/poses.raw", 0, marks),
+            bytes = bytes,
+            downloadError = downloadError,
+        )
+        return cloudPoseError(CloudPoseCoordinator(repository).install("v1") {}.exceptionOrNull()!!)
+    }
+
+    @Test
+    fun a_file_from_a_newer_worker_asks_for_an_update_and_does_not_blame_the_connection() = runTest {
+        // 2026-12-23: the worker wrote version 3, the build on the phone read
+        // up to 2, and the coach was sent to check a connection that was fine.
+        val newer = streamOf(0).also { it[RawInferenceCodec.VERSION_OFFSET] = (RawInferenceCodec.VERSION + 1).toByte() }
+
+        messageFor(bytes = newer) shouldBe PlayerInviteCopy.ANALYSIS_NEEDS_UPDATE
+    }
+
+    @Test
+    fun a_file_that_cannot_be_read_does_not_blame_the_connection() = runTest {
+        messageFor(bytes = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)) shouldBe PlayerInviteCopy.ANALYSIS_UNREADABLE
+        messageFor(bytes = streamOf(0).copyOf(12)) shouldBe PlayerInviteCopy.ANALYSIS_UNREADABLE
+    }
+
+    @Test
+    fun a_transfer_that_breaks_off_still_points_at_the_connection() = runTest {
+        messageFor(downloadError = IllegalStateException("connection lost")) shouldBe
+            PlayerInviteCopy.ANALYSIS_DOWNLOAD_FAILED
     }
 }

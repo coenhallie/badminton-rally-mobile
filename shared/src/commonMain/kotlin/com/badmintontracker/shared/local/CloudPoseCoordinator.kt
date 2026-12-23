@@ -2,6 +2,7 @@ package com.badmintontracker.shared.local
 
 import com.badmintontracker.analysis.player.PlayerTrack
 import com.badmintontracker.analysis.player.RejectionReason
+import com.badmintontracker.analysis.raw.NewerRawInferenceException
 import com.badmintontracker.analysis.raw.RawInference
 import com.badmintontracker.analysis.raw.RawInferenceCodec
 import com.badmintontracker.analysis.replay.hasReplayShuttleObservations
@@ -68,7 +69,12 @@ class CloudPoseCoordinator(
         // Throws on a bad magic or a truncated stream, deliberately, and the
         // throw becomes a failed Result here rather than a video that quietly
         // has no heatmap. See RawInferenceCodec's Reader.take.
-        val raw = RawInferenceCodec.decode(bytes)
+        val raw = try {
+            RawInferenceCodec.decode(bytes)
+        } catch (e: IllegalArgumentException) {
+            log("cloud pose: ${bytes.size} bytes arrived and cannot be read: ${e.message}")
+            throw if (e is NewerRawInferenceException) CloudPoseNeedsUpdate(e) else CloudPoseUnreadable(e)
+        }
         // A missing clip list must never cost a player their tracks or heatmap.
         val clips = if (raw.hasReplayShuttleObservations()) {
             repository.clipTimings(videoId).getOrElse {
@@ -99,11 +105,15 @@ class CloudPoseCoordinator(
 
 class CloudPoseStorageFailure : IllegalStateException(PlayerInviteCopy.ANALYSIS_STORAGE_FAILED)
 class CloudPoseUnavailable : IllegalStateException(PlayerInviteCopy.ANALYSIS_UNAVAILABLE)
+class CloudPoseNeedsUpdate(cause: Throwable) : IllegalStateException(PlayerInviteCopy.ANALYSIS_NEEDS_UPDATE, cause)
+class CloudPoseUnreadable(cause: Throwable) : IllegalStateException(PlayerInviteCopy.ANALYSIS_UNREADABLE, cause)
 
 fun cloudPoseError(error: Throwable): String = when (error) {
     is CancellationException -> throw error
     is CloudPoseStorageFailure -> PlayerInviteCopy.ANALYSIS_STORAGE_FAILED
     is CloudPoseUnavailable -> PlayerInviteCopy.ANALYSIS_UNAVAILABLE
+    is CloudPoseNeedsUpdate -> PlayerInviteCopy.ANALYSIS_NEEDS_UPDATE
+    is CloudPoseUnreadable -> PlayerInviteCopy.ANALYSIS_UNREADABLE
     else -> PlayerInviteCopy.ANALYSIS_DOWNLOAD_FAILED
 }
 

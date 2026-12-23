@@ -136,6 +136,8 @@ The mobile app is versioned independently from the web app.
   not fit says which, because the two need different fixes.
 
 ### Fixed
+- **An analysis the app cannot read no longer blames your connection.** When a
+  match was analyzed for a newer version of the app, it now says to update.
 - **iPhone no longer deletes a recording of more than 10 GB.** A long recording
   was thrown away before it was saved to Photos, because the app only took
   videos up to 10 GB. So was one that finished while another was still being

@@ -108,6 +108,8 @@ object PlayerInviteCopy {
     const val ANALYSIS_UNAVAILABLE = "No analysis is available for this video yet."
     const val ANALYSIS_STORAGE_FAILED = "Couldn’t save the analysis. Check available storage and try again."
     const val ANALYSIS_DOWNLOAD_FAILED = "Couldn't download analysis. Check your connection and try again."
+    const val ANALYSIS_NEEDS_UPDATE = "This analysis was made for a newer version of Volleya. Update the app to open it."
+    const val ANALYSIS_UNREADABLE = "Couldn't read this analysis. Try again, or analyze the video again."
     const val ANALYSIS_RETRY = "Retry"
     const val REFRESH_REPLAY = "Refresh cloud replay"
     const val NO_REPLAY_TIMING = "This cloud replay has no rally timing yet."

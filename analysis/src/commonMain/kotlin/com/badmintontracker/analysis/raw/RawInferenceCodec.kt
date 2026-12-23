@@ -3,6 +3,11 @@ package com.badmintontracker.analysis.raw
 import com.badmintontracker.analysis.camera.CameraMotion
 import com.badmintontracker.analysis.camera.CameraSample
 
+/** A whole and valid stream, as far as this build can tell, from a writer that is ahead of it. */
+class NewerRawInferenceException(version: Int) : IllegalArgumentException(
+    "unsupported RawInference version $version, this build reads ${RawInferenceCodec.READABLE_VERSIONS}",
+)
+
 /**
  * The RawInference wire format: little-endian, fixed width, no framing.
  *
@@ -160,6 +165,7 @@ object RawInferenceCodec {
             "not a RawInference stream: expected magic RAWI, got ${magic.decodeToString()}"
         }
         val version = r.int()
+        if (version > VERSION) throw NewerRawInferenceException(version)
         require(version in READABLE_VERSIONS) {
             "unsupported RawInference version $version, this build reads $READABLE_VERSIONS"
         }
