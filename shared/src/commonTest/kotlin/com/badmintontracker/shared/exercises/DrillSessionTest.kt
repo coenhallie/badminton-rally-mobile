@@ -151,7 +151,7 @@ class DrillSessionTest {
         val pronounRegex = Regex("""\b(he|she|his|her|they|their)\b""", RegexOption.IGNORE_CASE)
         val strings = listOf(
             ExercisesCopy.TRAINING_LOG_HEADING,
-            ExercisesCopy.START_DRILL,
+            ExercisesCopy.OPEN_DRILL,
             ExercisesCopy.START_SESSION,
             ExercisesCopy.COMPLETE_SET,
             ExercisesCopy.SKIP_REST,

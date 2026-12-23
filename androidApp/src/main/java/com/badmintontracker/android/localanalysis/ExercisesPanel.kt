@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +11,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,7 +38,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -64,17 +63,18 @@ import com.badmintontracker.analysis.player.CourtAnalysis
 import com.badmintontracker.analysis.player.CourtSide
 import com.badmintontracker.analysis.player.PlayerTrack
 import com.badmintontracker.analysis.player.RallyWindow
+import com.badmintontracker.android.drillstage.DrillStill
 import com.badmintontracker.android.match.AnalysisFocus
 import com.badmintontracker.android.match.LocalFocusedAnalysisPlayer
 import com.badmintontracker.android.match.LocalMatchReview
 import com.badmintontracker.android.ui.components.CourtsideHeading
-import com.badmintontracker.android.ui.components.VolleyaButton
 import com.badmintontracker.android.ui.components.VolleyaStatTile
 import com.badmintontracker.android.ui.components.courtsideContentWidth
 import com.badmintontracker.android.ui.icons.VolleyaIcons
 import com.badmintontracker.android.ui.theme.VolleyaRadius
 import com.badmintontracker.android.ui.theme.VolleyaSpacing
 import com.badmintontracker.android.ui.theme.VolleyaTheme
+import com.badmintontracker.android.ui.theme.VolleyaVideoOverlay
 import com.badmintontracker.shared.analytics.CourtSideNames
 import com.badmintontracker.shared.analytics.profileArm
 import com.badmintontracker.shared.analytics.profilePlayerId
@@ -219,14 +219,10 @@ fun ExercisesPanel(
     }
     val badges = remember(scopedLogs, nowMs) { badgeMapByExercise(scopedLogs, nowMs) }
 
-    var suggestionExpandedIds by remember(shownSide, report) {
-        mutableStateOf(setOfNotNull(report.suggestions.firstOrNull()?.exercise?.id))
-    }
     var libraryOpen by rememberSaveable { mutableStateOf(false) }
     var selectedFilter by rememberSaveable { mutableStateOf(DrillLibraryFilter.ALL) }
     var recentOnly by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var libraryExpandedIds by remember { mutableStateOf(emptySet<String>()) }
 
     val recentExercises = remember(scopedLogs) { ExerciseCatalog.recentExercises(scopedLogs) }
     val effectiveRecentOnly = recentOnly && recentExercises.isNotEmpty()
@@ -353,14 +349,13 @@ fun ExercisesPanel(
                     key = { "suggestion-${it.exercise.id}" },
                 ) { suggestion ->
                     val id = suggestion.exercise.id
-                    val expanded = id in suggestionExpandedIds
                     Box(
                         modifier = Modifier
                             .courtsideContentWidth()
                             .padding(
                                 start = COURT_GUTTER,
                                 end = COURT_GUTTER,
-                                bottom = 12.dp,
+                                bottom = 14.dp,
                             ),
                     ) {
                         ExerciseCard(
@@ -369,12 +364,7 @@ fun ExercisesPanel(
                             subtitle = suggestion.evidence,
                             progressBadge = badges[id],
                             racketArm = shownArm,
-                            expanded = expanded,
-                            onToggle = {
-                                suggestionExpandedIds =
-                                    if (expanded) suggestionExpandedIds - id else suggestionExpandedIds + id
-                            },
-                            onStartDrill = { launchDrill(suggestion.exercise) },
+                            onOpen = { launchDrill(suggestion.exercise) },
                         )
                     }
                 }
@@ -398,10 +388,6 @@ fun ExercisesPanel(
             searchQuery = searchQuery,
             onSearchQueryChange = { searchQuery = it },
             visibleExercises = visibleExercises,
-            expandedIds = libraryExpandedIds,
-            onToggleCard = { id ->
-                libraryExpandedIds = if (id in libraryExpandedIds) libraryExpandedIds - id else libraryExpandedIds + id
-            },
             onStartDrill = launchDrill,
         )
 
@@ -449,7 +435,6 @@ fun PlayerDrillsTab(
     var selectedFilter by rememberSaveable { mutableStateOf(DrillLibraryFilter.ALL) }
     var recentOnly by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var expandedIds by remember { mutableStateOf(emptySet<String>()) }
 
     val recentExercises = remember(playerLogs) { ExerciseCatalog.recentExercises(playerLogs) }
     val effectiveRecentOnly = recentOnly && recentExercises.isNotEmpty()
@@ -515,10 +500,6 @@ fun PlayerDrillsTab(
             searchQuery = searchQuery,
             onSearchQueryChange = { searchQuery = it },
             visibleExercises = visibleExercises,
-            expandedIds = expandedIds,
-            onToggleCard = { id ->
-                expandedIds = if (id in expandedIds) expandedIds - id else expandedIds + id
-            },
             onStartDrill = { activeDrill = it },
         )
     }
@@ -788,8 +769,6 @@ private fun LazyListScope.drillLibraryItems(
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     visibleExercises: List<Exercise>,
-    expandedIds: Set<String>,
-    onToggleCard: (String) -> Unit,
     onStartDrill: (Exercise) -> Unit,
 ) {
     item(key = "library-heading") {
@@ -919,14 +898,13 @@ private fun LazyListScope.drillLibraryItems(
                 items = visibleExercises,
                 key = { "library-${it.id}" },
             ) { exercise ->
-                val expanded = exercise.id in expandedIds
                 Box(
                     modifier = Modifier
                         .courtsideContentWidth()
                         .padding(
                             start = COURT_GUTTER,
                             end = COURT_GUTTER,
-                            bottom = 10.dp,
+                            bottom = 14.dp,
                         ),
                 ) {
                     ExerciseCard(
@@ -935,9 +913,7 @@ private fun LazyListScope.drillLibraryItems(
                         subtitle = null,
                         progressBadge = badges[exercise.id],
                         racketArm = racketArm,
-                        expanded = expanded,
-                        onToggle = { onToggleCard(exercise.id) },
-                        onStartDrill = { onStartDrill(exercise) },
+                        onOpen = { onStartDrill(exercise) },
                     )
                 }
             }
@@ -1036,6 +1012,7 @@ private fun FilterChipPill(
     }
 }
 
+/** A drill is known by its picture: the athlete at the moment that matters, and a tap brings it to life. */
 @Composable
 private fun ExerciseCard(
     exercise: Exercise,
@@ -1043,154 +1020,75 @@ private fun ExerciseCard(
     subtitle: String?,
     progressBadge: String?,
     racketArm: RacketArm?,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    onStartDrill: () -> Unit,
+    onOpen: () -> Unit,
 ) {
     val shape = RoundedCornerShape(VolleyaRadius.large)
-    val showThumbnail = !expanded && LocalDensity.current.fontScale < 1.4f
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant, shape)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(role = Role.Button, onClickLabel = ExercisesCopy.OPEN_DRILL, onClick = onOpen),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = if (expanded) ExercisesCopy.HIDE_DRILL else ExercisesCopy.PREVIEW_DRILL,
-                    onClick = onToggle,
-                )
-                .padding(horizontal = 12.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showThumbnail) {
-                ExerciseThumbnail(exerciseId = exercise.id, racketArm = racketArm)
-                Spacer(Modifier.width(8.dp))
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+        Box {
+            DrillStill(
+                exerciseId = exercise.id,
+                leftHanded = racketArm == RacketArm.LEFT,
+                modifier = Modifier.fillMaxWidth().aspectRatio(1.62f),
+            )
+            if (progressBadge != null) {
                 Text(
-                    kicker,
+                    text = progressBadge,
                     style = MaterialTheme.typography.labelSmall,
-                    color = VolleyaTheme.extended.accentDark,
+                    color = VolleyaVideoOverlay.progress,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(12.dp)
+                        .background(VolleyaVideoOverlay.scrim, RoundedCornerShape(VolleyaRadius.pill))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
-                Text(
-                    exercise.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    exercise.prescription,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VolleyaTheme.extended.textTertiary,
-                )
-                if (progressBadge != null) {
-                    val badgeShape = RoundedCornerShape(VolleyaRadius.pill)
-                    Text(
-                        text = progressBadge,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = VolleyaTheme.extended.analysisGlyph,
-                        modifier = Modifier
-                            .background(VolleyaTheme.extended.analysisChip, badgeShape)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
-                if (subtitle != null) {
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
-
-            Spacer(Modifier.width(4.dp))
-
-            // 1-tap quick launch button directly from the card header with a 48dp touch target.
-            val playInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .semantics {
-                        contentDescription = "${ExercisesCopy.QUICK_START_LABEL} ${exercise.title}"
-                    }
-                    .clickable(
-                        interactionSource = playInteraction,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onStartDrill,
-                    ),
+                    .align(Alignment.BottomEnd)
+                    .padding(12.dp)
+                    .size(40.dp)
+                    .background(VolleyaVideoOverlay.progress, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(VolleyaTheme.extended.analysisChip, CircleShape)
-                        .indication(playInteraction, ripple()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = VolleyaIcons.Play,
-                        contentDescription = null,
-                        tint = VolleyaTheme.extended.accentDark,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
+                Icon(
+                    imageVector = VolleyaIcons.Play,
+                    contentDescription = null,
+                    tint = Color(0xFF17200A),
+                    modifier = Modifier.size(16.dp),
+                )
             }
-
-            Spacer(Modifier.width(2.dp))
-
-            Icon(
-                imageVector = if (expanded) VolleyaIcons.ChevronUp else VolleyaIcons.ChevronDown,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp),
-            )
         }
-
-        if (expanded) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ExerciseVisualView(
-                    exerciseId = exercise.id,
-                    racketArm = racketArm,
-                )
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                kicker,
+                style = MaterialTheme.typography.labelSmall,
+                color = VolleyaTheme.extended.accentDark,
+            )
+            Text(
+                exercise.title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                exercise.prescription,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (subtitle != null) {
                 Text(
-                    "${ExercisesCopy.SETUP_LABEL}: ${exercise.setup}",
+                    subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    exercise.steps.forEachIndexed { index, step ->
-                        Text(
-                            "${index + 1}. $step",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Text(
-                    "${ExercisesCopy.CUE_LABEL}: ${exercise.coachingCue}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Spacer(Modifier.height(2.dp))
-                VolleyaButton(
-                    text = ExercisesCopy.START_DRILL,
-                    onClick = onStartDrill,
-                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

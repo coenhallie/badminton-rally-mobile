@@ -1,6 +1,7 @@
 package com.badmintontracker.shared.exercises
 
 import com.badmintontracker.analysis.player.CENTRE_BAND_M
+import com.badmintontracker.shared.exercises.stage.StageCamera
 import kotlin.math.roundToInt
 
 /** Every user-facing heading, status line, and caveat rendered by the Drills panel. */
@@ -12,10 +13,6 @@ object ExercisesCopy {
     const val PEAK_SPEED_LABEL = "Peak speed (0.5 s)"
     const val SETUP_LABEL = "Setup"
     const val CUE_LABEL = "Cue"
-    const val COURT_VISUAL_CAPTION = "Court pattern"
-    const val SPEED_NORMAL = "1x"
-    const val SPEED_SLOW = "0.5x"
-    const val START_DRILL = "Start drill"
     const val START_SESSION = "Start session"
     const val COMPLETE_SET = "Complete set"
     const val SKIP_REST = "Skip rest"
@@ -30,17 +27,47 @@ object ExercisesCopy {
     const val WORK_LABEL = "WORK"
     const val REST_LABEL = "REST"
     const val RECENT_SESSIONS_LABEL = "Recent sessions"
-    const val NO_SESSIONS_YET = "Tap a drill to watch the movement. Tap play to set up a guided session."
-    const val PREVIEW_DRILL = "Show movement and instructions"
-    const val HIDE_DRILL = "Hide movement and instructions"
+    const val NO_SESSIONS_YET = "Tap a drill to watch it in 3D and set up a guided session."
     const val SEARCH_PLACEHOLDER = "Search drills by name or focus"
     const val FILTER_RECENT = "Recent"
     const val NO_SEARCH_MATCHES = "No drills match that search."
     const val CLEAR_SEARCH = "Clear search"
-    const val QUICK_START_LABEL = "Quick start"
     const val REPEAT_DRILL_LABEL = "Repeat drill"
+    const val OPEN_DRILL = "Watch in 3D"
+    const val STEPS_HEADING = "How to do it"
+    const val PLAN_HEADING = "Session plan"
+    const val STAGE_DESCRIPTION = "3D demonstration. Drag to look around, pinch to zoom."
+    const val PLAY = "Play"
+    const val PAUSE = "Pause"
+    const val PREVIOUS_POSITION = "Previous position"
+    const val NEXT_POSITION = "Next position"
+    const val SCRUBBER_LABEL = "Movement"
+    const val CAMERA_LABEL = "Camera"
 
-    fun poseCaption(phaseLabel: String): String = "Pose: $phaseLabel"
+    fun cameraLabel(camera: StageCamera): String = when (camera) {
+        StageCamera.COACH -> "Coach"
+        StageCamera.SIDE -> "Side"
+        StageCamera.FRONT -> "Front"
+        StageCamera.BACK -> "Back"
+        StageCamera.COURT -> "Court"
+        StageCamera.ABOVE -> "Above"
+        StageCamera.AROUND -> "Free"
+    }
+
+    fun speedLabel(speed: Float): String = when (speed) {
+        1f -> "1x"
+        0.5f -> "0.5x"
+        else -> "0.25x"
+    }
+
+    fun speedDescription(speed: Float): String = "Speed ${speedLabel(speed)}"
+
+    /** A position by name and number, for a screen reader. */
+    fun positionLabel(label: String, index: Int, count: Int): String = "$label, position ${index + 1} of $count"
+
+    /** The licences of the clothes ask for the makers' names where the athlete is shown. */
+    const val STAGE_CREDITS =
+        "3D athlete: shorts from “Male swimming trunks 01” by Mindfront (CC BY 4.0) and shoes from “Tennis shoes” by punkduck (CC BY 3.0), both adapted."
 
     fun setProgressLabel(currentSet: Int, totalSets: Int): String = "Set $currentSet of $totalSets"
 
@@ -52,7 +79,7 @@ object ExercisesCopy {
         if (expanded) "Hide drill library" else "Browse all $totalCount drills"
 
     fun librarySubtitle(onCourtCount: Int, offCourtCount: Int): String =
-        "$onCourtCount on-court · $offCourtCount off-court with animated guides"
+        "$onCourtCount on-court · $offCourtCount off-court, each shown in 3D"
 
     const val HONESTY_CAPTION =
         "These suggestions assume singles play with one player at each end. Feeding drills may skew the results."

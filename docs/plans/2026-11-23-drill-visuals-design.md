@@ -1,5 +1,7 @@
 # Design: Animated Pose & Court Visuals on Drill Cards
 
+> **Superseded 2026-12-23** by `2026-12-22-drills-in-3d-design.md`: the drills are real 3D now and the code described here is gone.
+
 **Date:** 2026-11-23
 **Status:** Approved by Coen
 **Branch:** `feat/exercise-suggestions` (small follow-on to `2026-11-22-exercise-suggestions-design.md`)

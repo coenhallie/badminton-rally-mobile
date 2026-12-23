@@ -147,45 +147,6 @@ final class ExercisesPanelTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(reports[.far]?.suggestions.first?.evidence).contains("backhand side"))
     }
 
-    func testExerciseVisualsBridgeSupportsSamplingAndLeftHandMirroring() throws {
-        let onCourt = ExerciseVisualsKt.visualFor(exerciseId: "forecourt-lunge-net-kill")
-        let path = try XCTUnwrap(onCourt.courtPath)
-
-        let rightPose = ExerciseVisualsKt.samplePose(sequence: onCourt.pose, phase01: 0.35, mirrorX: false)
-        let leftPose = ExerciseVisualsKt.samplePose(sequence: onCourt.pose, phase01: 0.35, mirrorX: true)
-        XCTAssertEqual(leftPose.label, rightPose.label)
-        XCTAssertEqual(leftPose.figure.head.x, 1.0 - rightPose.figure.head.x, accuracy: 0.001)
-        let rightTip = try XCTUnwrap(rightPose.figure.racketTip)
-        let leftTip = try XCTUnwrap(leftPose.figure.racketTip)
-        XCTAssertEqual(leftTip.x, 1.0 - rightTip.x, accuracy: 0.001)
-
-        let rightCourt = ExerciseVisualsKt.sampleCourtState(path: path, phase01: 0.25, mirrorX: false)
-        let leftCourt = ExerciseVisualsKt.sampleCourtState(path: path, phase01: 0.25, mirrorX: true)
-        let width = Float(Court.shared.WIDTH_DOUBLES)
-        XCTAssertEqual(leftCourt.playerPosition.x, width - rightCourt.playerPosition.x, accuracy: 0.002)
-        XCTAssertEqual(leftCourt.playerPosition.y, rightCourt.playerPosition.y, accuracy: 0.002)
-        XCTAssertEqual(rightCourt.playerTrail.count, 6)
-        XCTAssertNotNil(rightCourt.shuttlePosition)
-        XCTAssertFalse(rightCourt.smoothRoute.isEmpty)
-
-        let smash = ExerciseVisualsKt.visualFor(exerciseId: "jump-smash-and-follow")
-        let hit = try XCTUnwrap(smash.pose.keyframes.firstIndex { $0.shot == .smash })
-        let phase = smash.pose.phaseAt(index: Int32(hit))
-        let impactPose = ExerciseVisualsKt.samplePose(sequence: smash.pose, phase01: phase, mirrorX: false)
-        XCTAssertGreaterThan(try XCTUnwrap(impactPose.shuttle).impactFlash, 0.99)
-        XCTAssertEqual(Int(impactPose.keyframeIndex), hit)
-        let smashPath = try XCTUnwrap(smash.courtPath)
-        XCTAssertEqual(smashPath.destinationLabel(index: Int32(hit), mirrorX: false), "Rear right")
-        XCTAssertEqual(smashPath.destinationLabel(index: Int32(hit), mirrorX: true), "Rear left")
-        XCTAssertGreaterThan(impactPose.keyframeCount, 1)
-
-        let offCourt = ExerciseVisualsKt.visualFor(exerciseId: "split-squat-endurance")
-        XCTAssertNil(offCourt.courtPath)
-        let squatPose = ExerciseVisualsKt.samplePose(sequence: offCourt.pose, phase01: 0.5, mirrorX: false)
-        XCTAssertNil(squatPose.figure.racketTip)
-        XCTAssertNil(squatPose.shuttle)
-    }
-
     func testDrillLibraryFiltersCoverEveryCatalogExerciseFromSwift() {
         let all = ExerciseCatalog.shared.all
         XCTAssertEqual(all.count, 61)
@@ -194,9 +155,6 @@ final class ExercisesPanelTests: XCTestCase {
         let combinedIds = subFilters.flatMap { ExerciseCatalog.shared.filtered(filter: $0).map(\.id) }
         XCTAssertEqual(combinedIds.count, all.count)
         XCTAssertEqual(Set(combinedIds).count, all.count)
-        for exercise in all {
-            XCTAssertEqual(ExerciseVisualsKt.visualFor(exerciseId: exercise.id).exerciseId, exercise.id)
-        }
     }
 
     func testDrillSessionAndProgressBridgeFromSwift() {

@@ -1,5 +1,7 @@
 # Drill Visuals Implementation Plan
 
+> **Superseded 2026-12-23** by `2026-12-22-drills-in-3d-design.md`: the drills are real 3D now and the code described here is gone.
+
 > **For agentic workers:** Execute inline (Native mode approved by Coen) on branch `feat/exercise-suggestions` following TDD.
 
 **Goal:** Add animated native-Canvas court movement diagrams and articulated badminton pose animations inside every expanded card on the Drills panel across Android and iOS, driven by one shared `:shared` visual specification.

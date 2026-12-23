@@ -20,7 +20,14 @@ targets:
   iosApp:
     type: application
     platform: iOS
-    sources: [Sources, Assets.xcassets, Resources]
+    sources:
+      - Sources
+      - Assets.xcassets
+      - Resources
+      # The 3D drills, as the folder androidApp packs into its assets.
+      - path: ../drill3d
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: onnxruntime
         product: onnxruntime

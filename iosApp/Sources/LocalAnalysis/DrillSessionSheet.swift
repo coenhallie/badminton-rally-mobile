@@ -24,6 +24,9 @@ struct DrillSessionSheet: View {
     @State private var selectedEffort: DrillEffort = .solid
     @State private var noteText = ""
     @State private var awakeId = UUID()
+    @State private var live: LiveStage
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(
         exercise: Exercise,
@@ -41,6 +44,21 @@ struct DrillSessionSheet: View {
         self.onSessionSaved = onSessionSaved
         let initialPlan = drillProgress.planForExercise(exercise: exercise)
         _state = State(initialValue: DrillSessionKt.createDrillSessionWithPlan(exercise: exercise, plan: initialPlan))
+        _live = State(
+            initialValue: LiveStage(
+                exerciseId: exercise.id,
+                leftHanded: racketArm == .left,
+                playing: !UIAccessibility.isReduceMotionEnabled
+            )
+        )
+    }
+
+    private var onStage: Bool { state.phase != .summary }
+    private var setup: Bool { state.phase == .setup }
+
+    /// Between sets the athlete rests too, and starts again with the work.
+    private var athleteMoves: Bool {
+        !reduceMotion && !state.paused && (state.phase == .getReady || state.phase == .work)
     }
 
     private var activeRunning: Bool {
@@ -53,20 +71,33 @@ struct DrillSessionSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
-
-            switch state.phase {
-            case .setup:
-                setupStage
-            case .getReady, .work, .rest:
-                activeStage
-            case .summary:
-                summaryStage
+        Group {
+            if onStage {
+                stageAndWords
+            } else {
+                VStack(spacing: 0) {
+                    Button(action: requestClose) {
+                        Image(systemName: "xmark")
+                            .imageScale(.medium)
+                            .foregroundStyle(Volleya.textHeading)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    summaryStage
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Volleya.bg)
+        .statusBarHidden(onStage)
+        .onChange(of: athleteMoves) { _, moves in
+            if !setup { live.play(moves) }
+        }
         .onChange(of: activeRunning, initial: true) { _, running in
             if running {
                 keepAwake?.boardAppeared(awakeId)
@@ -95,59 +126,82 @@ struct DrillSessionSheet: View {
         }
     }
 
-    private var topBar: some View {
-        HStack(spacing: 8) {
-            Button {
-                requestClose()
-            } label: {
-                Image(systemName: "xmark")
-                    .imageScale(.medium)
-                    .foregroundStyle(Volleya.textHeading)
-                    .frame(width: 40, height: 40)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close")
-
-            Text(exercise.title)
-                .volleyaType(VolleyaType.titleMedium)
-                .foregroundStyle(Volleya.textHeading)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            if state.phase != .summary {
-                Button {
-                    soundEnabled.toggle()
-                } label: {
-                    Text(soundEnabled ? "Sound on" : "Muted")
-                        .volleyaType(VolleyaType.labelSmall)
-                        .foregroundStyle(soundEnabled ? Volleya.accentDark : Volleya.textSecondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(soundEnabled ? Volleya.bgSecondary : Volleya.bg, in: Capsule())
-                        .overlay(Capsule().stroke(Volleya.border, lineWidth: 1))
-                        .frame(minHeight: Courtside.enabled ? 44 : nil)
-                        .contentShape(Rectangle())
+    /// The drill on top, edge to edge, and what goes with it underneath.
+    private var stageAndWords: some View {
+        GeometryReader { space in
+            let whole = space.size.height + space.safeAreaInsets.top + space.safeAreaInsets.bottom
+            // The timer and its buttons need more of a small screen than the plan does.
+            let share = setup ? 0.54 : typeSize >= .xxxLarge ? 0.34 : 0.44
+            VStack(spacing: 0) {
+                ZStack(alignment: .top) {
+                    DrillStageView(
+                        live: live,
+                        topInset: space.safeAreaInsets.top + 4,
+                        dim: state.phase == .rest,
+                        scrubber: setup
+                    )
+                    HStack {
+                        StageCornerButton(symbol: "xmark", label: "Close", action: requestClose)
+                        Spacer()
+                        if setup {
+                            StageSpeed(live: live)
+                        } else {
+                            StageCornerButton(
+                                symbol: soundEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                                label: "Sound",
+                                value: soundEnabled ? "On" : "Off"
+                            ) { soundEnabled.toggle() }
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.top, space.safeAreaInsets.top + 4)
                 }
-                .buttonStyle(.plain)
+                .frame(height: whole * share)
+                if setup {
+                    setupStage
+                } else {
+                    activeStage
+                }
             }
+            .ignoresSafeArea(edges: .top)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
     }
 
     private var setupStage: some View {
         let plan = state.plan
         return VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    ExerciseVisualView(exerciseId: exercise.id, racketArm: racketArm)
+                StageCameras(live: live)
+                    .padding(.top, 8)
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(exercise.category.label) · \(exercise.focus.label)".uppercased())
+                            .volleyaType(VolleyaType.labelSmall)
+                            .foregroundStyle(Volleya.accentDark)
+                        Text(exercise.title)
+                            .volleyaType(VolleyaType.headlineMedium)
+                            .foregroundStyle(Volleya.textHeading)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(exercise.prescription)
+                            .volleyaType(VolleyaType.bodyMedium)
+                            .foregroundStyle(Volleya.textSecondary)
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(ExercisesCopy.shared.STEPS_HEADING)
+                            .volleyaType(VolleyaType.titleMedium)
+                            .foregroundStyle(Volleya.textHeading)
+                            .accessibilityAddTraits(.isHeader)
+                        StageSteps(live: live, steps: exercise.steps)
+                    }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        note(ExercisesCopy.shared.SETUP_LABEL, exercise.setup)
+                        note(ExercisesCopy.shared.CUE_LABEL, exercise.coachingCue)
+                    }
 
                     VStack(alignment: .leading, spacing: 12) {
-                        if Courtside.enabled {
-                            CourtsideHeading(title: "Session plan", icon: "timer", tint: Courtside.violet)
-                        }
+                        CourtsideHeading(title: ExercisesCopy.shared.PLAN_HEADING, icon: "timer", tint: Courtside.violet)
                         Text(DrillSessionKt.formatPlanSummary(plan: plan))
                             .volleyaType(VolleyaType.titleMedium)
                             .foregroundStyle(Volleya.textHeading)
@@ -197,17 +251,14 @@ struct DrillSessionSheet: View {
                             .stroke(Volleya.border, lineWidth: 1)
                     )
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("\(ExercisesCopy.shared.SETUP_LABEL): \(exercise.setup)")
-                            .volleyaType(VolleyaType.bodySmall)
-                            .foregroundStyle(Volleya.textSecondary)
-                        Text("\(ExercisesCopy.shared.CUE_LABEL): \(exercise.coachingCue)")
-                            .volleyaType(VolleyaType.bodySmall)
-                            .foregroundStyle(Volleya.text)
-                    }
+                    Text(ExercisesCopy.shared.STAGE_CREDITS)
+                        .volleyaType(VolleyaType.bodySmall)
+                        .foregroundStyle(Volleya.textTertiary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, VolleyaGutter.page)
-                .padding(.bottom, 12)
+                .padding(.top, 8)
+                .padding(.bottom, 16)
             }
 
             Button(ExercisesCopy.shared.START_SESSION) {
@@ -218,11 +269,31 @@ struct DrillSessionSheet: View {
             }
             .buttonStyle(PrimaryButtonStyle())
             .padding(.horizontal, VolleyaGutter.page)
-            .padding(.vertical, 16)
+            .padding(.vertical, 10)
         }
     }
 
+    private func note(_ label: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .volleyaType(VolleyaType.labelMedium)
+                .foregroundStyle(Courtside.violet)
+            Text(text)
+                .volleyaType(VolleyaType.bodyMedium)
+                .foregroundStyle(Volleya.textSecondary)
+        }
+    }
+
+    /// A small phone gets a smaller clock, and very large text scrolls.
     private var activeStage: some View {
+        ViewThatFits(in: .vertical) {
+            activeWords(clock: 144)
+            activeWords(clock: 104)
+            ScrollView { activeWords(clock: 104) }
+        }
+    }
+
+    private func activeWords(clock: CGFloat) -> some View {
         let plan = state.plan
         let isRest = state.phase == .rest
         let isReady = state.phase == .getReady
@@ -256,7 +327,7 @@ struct DrillSessionSheet: View {
                         .frame(height: 6)
                 }
             }
-            .padding(.top, 4)
+            .padding(.top, 16)
 
             HStack {
                 Text(ExercisesCopy.shared.setProgressLabel(currentSet: state.currentSet, totalSets: plan.sets))
@@ -269,15 +340,11 @@ struct DrillSessionSheet: View {
             }
             .padding(.top, 6)
 
-            ExerciseVisualView(exerciseId: exercise.id, racketArm: racketArm)
-                .opacity(isRest ? 0.42 : 1.0)
-                .padding(.top, 12)
-
             Text("\(ExercisesCopy.shared.CUE_LABEL): \(exercise.coachingCue)")
                 .volleyaType(VolleyaType.bodySmall)
                 .foregroundStyle(Volleya.textSecondary)
                 .multilineTextAlignment(.center)
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 10)
 
             Spacer(minLength: 12)
@@ -300,10 +367,10 @@ struct DrillSessionSheet: View {
                             .stroke(ringColor, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         Text(isReady ? "\(state.remainingSeconds)" : DrillSessionKt.formatClockSeconds(seconds: state.remainingSeconds))
-                            .volleyaType(VolleyaType.display)
+                            .volleyaFixedType(VolleyaType.display.at(size: clock * 0.28))
                             .foregroundStyle(Volleya.textHeading)
                     }
-                    .frame(width: 144, height: 144)
+                    .frame(width: clock, height: clock)
                 } else {
                     VStack(spacing: 2) {
                         Text("\(plan.targetReps)")

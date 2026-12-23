@@ -26,6 +26,9 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28"/>
 
+    <!-- The drills are drawn in 3D with OpenGL ES 3. -->
+    <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
+
     <!-- allowBackup is off deliberately: shared_prefs/rally.xml holds the Supabase
          session (access + refresh token), and cloud backup / device-to-device transfer
          would copy a live refresh token off the device. Nothing else in that file

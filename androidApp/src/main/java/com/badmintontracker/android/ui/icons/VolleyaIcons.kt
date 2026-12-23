@@ -137,6 +137,12 @@ object VolleyaIcons {
             "M20 14a8 8 0 1 1-16 0a8 8 0 1 1 16 0z",
         )
     }
+    /** A drill session's beeps, on and off (Lucide `volume-2`, `volume-x`). */
+    val VolumeOn: ImageVector by lazy {
+        buildLucideSvg("VolleyaVolumeOn", SPEAKER, "M16 9a5 5 0 0 1 0 6", "M19.364 18.364a9 9 0 0 0 0-12.728")
+    }
+    val VolumeOff: ImageVector by lazy { buildLucideSvg("VolleyaVolumeOff", SPEAKER, "M22 9l-6 6", "M16 9l6 6") }
+
     /** All matches & Matches tab (`rectangle.stack` / Lucide `layers`). */
     val Stack: ImageVector by lazy {
         buildLucideSvg(
@@ -489,6 +495,9 @@ private fun buildLucide(name: String, pathData: androidx.compose.ui.graphics.vec
  * parser handles the arcs and the implicit linetos after a moveto that some of
  * these rely on (see LucideGlyphsTest).
  */
+private const val SPEAKER =
+    "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"
+
 private fun buildLucideSvg(name: String, vararg d: String): ImageVector =
     ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
         .apply {

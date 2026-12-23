@@ -10,6 +10,14 @@ The mobile app is versioned independently from the web app.
 ## [Unreleased]
 
 ### Added
+- **Every drill in 3D.** All 61 drills are now shown by a 3D player on a real
+  court or gym floor, with the racket, bands and weights the drill needs and a
+  shuttle that flies the way a shuttle does. The library shows each drill as a
+  large picture of its key moment. Tap one and the player fills the top of the
+  screen: drag to walk around, pinch to come closer, pick a side, slow it down
+  or step from position to position while the written steps light up along with
+  the movement. The same player stays on screen during a guided session, works
+  when you work and rests when you rest. Left-handers see a left-hander.
 - **Stop an analysis on the phone.** The list behind the progress ring now names
   the video being worked on and has a Stop button. Android asks for permission to
   show notifications the first time an analysis starts on the phone, so it can

@@ -6,6 +6,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,11 +16,14 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -38,6 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -51,19 +57,32 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import com.badmintontracker.android.drillstage.DrillStageView
+import com.badmintontracker.android.drillstage.LiveStage
+import com.badmintontracker.android.drillstage.StageCameras
+import com.badmintontracker.android.drillstage.StageSpeed
+import com.badmintontracker.android.drillstage.StageSteps
+import com.badmintontracker.android.drillstage.rememberLiveStage
+import com.badmintontracker.android.drillstage.rememberReduceMotion
 import com.badmintontracker.android.ui.components.ConfirmDialog
 import com.badmintontracker.android.ui.components.CourtsideHeading
 import com.badmintontracker.android.ui.components.VolleyaButton
@@ -75,6 +94,7 @@ import com.badmintontracker.android.ui.icons.VolleyaIcons
 import com.badmintontracker.android.ui.theme.VolleyaRadius
 import com.badmintontracker.android.ui.theme.VolleyaTheme
 import com.badmintontracker.android.ui.theme.VolleyaTypeExtras
+import com.badmintontracker.android.ui.theme.VolleyaVideoOverlay
 import com.badmintontracker.shared.exercises.DrillCueEvent
 import com.badmintontracker.shared.exercises.DrillEffort
 import com.badmintontracker.shared.exercises.DrillPhase
@@ -194,119 +214,39 @@ fun DrillSessionDialog(
             usePlatformDefaultWidth = false,
             dismissOnBackPress = true,
             dismissOnClickOutside = false,
+            decorFitsSystemWindows = false,
         ),
     ) {
+        val live = rememberLiveStage(exercise.id, leftHanded = racketArm == RacketArm.LEFT)
+        val reduceMotion = rememberReduceMotion()
+        val onStage = state.phase != DrillPhase.SUMMARY
+        SystemIcons(overStage = onStage)
+
+        // Between sets the athlete rests too, and starts again with the work.
+        LaunchedEffect(live, state.phase, state.paused) {
+            if (state.phase == DrillPhase.SETUP) return@LaunchedEffect
+            live.play(!reduceMotion && !state.paused && state.phase != DrillPhase.REST && onStage)
+        }
+
+        val soundToggle: @Composable () -> Unit = {
+            StageCornerButton(
+                icon = if (soundEnabled) VolleyaIcons.VolumeOn else VolleyaIcons.VolumeOff,
+                label = "Sound",
+                state = if (soundEnabled) "On" else "Off",
+                onClick = { soundEnabled = !soundEnabled },
+            )
+        }
+
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing),
-            ) {
-                // Top bar: Close, Drill title, Sound toggle.
-                Row(
-                    modifier = Modifier
-                        .courtsideContentWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = ::requestClose) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
+            if (!onStage) {
+                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                    IconButton(onClick = ::requestClose, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onBackground)
                     }
-                    Text(
-                        text = exercise.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                    )
-                    if (state.phase != DrillPhase.SUMMARY) {
-                        val soundShape = RoundedCornerShape(VolleyaRadius.pill)
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clickable(role = Role.Button) { soundEnabled = !soundEnabled },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(soundShape)
-                                    .background(
-                                        if (soundEnabled) MaterialTheme.colorScheme.surfaceVariant
-                                        else MaterialTheme.colorScheme.background,
-                                        soundShape,
-                                    )
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, soundShape)
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                            ) {
-                                Text(
-                                    text = if (soundEnabled) "Sound on" else "Muted",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (soundEnabled) VolleyaTheme.extended.accentDark
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                when (state.phase) {
-                    DrillPhase.SETUP -> SetupStage(
-                        exercise = exercise,
-                        racketArm = racketArm,
-                        state = state,
-                        onAdjustSets = { state = adjustPlanSets(state, it) },
-                        onAdjustWork = { state = adjustPlanWork(state, it) },
-                        onAdjustRest = { state = adjustPlanRest(state, it) },
-                        onStart = {
-                            drillProgress.savePlan(exercise.id, state.plan)
-                            val next = startDrillSession(state)
-                            state = next.state
-                            playCue(next.cue)
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-
-                    DrillPhase.GET_READY, DrillPhase.WORK, DrillPhase.REST -> ActiveStage(
-                        exercise = exercise,
-                        racketArm = racketArm,
-                        state = state,
-                        windowSize = windowSize,
-                        onSkipReady = {
-                            val next = skipGetReady(state)
-                            state = next.state
-                            playCue(next.cue)
-                        },
-                        onCompleteSet = {
-                            val next = completeCurrentSet(state)
-                            state = next.state
-                            playCue(next.cue)
-                        },
-                        onSkipRest = {
-                            val next = skipRest(state)
-                            state = next.state
-                            playCue(next.cue)
-                        },
-                        onExtendRest = { state = extendRest(state, 15) },
-                        onTogglePause = { state = toggleSessionPause(state) },
-                        onFinishEarly = {
-                            val next = finishSessionEarly(state)
-                            state = next.state
-                            playCue(next.cue)
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-
-                    DrillPhase.SUMMARY -> SummaryStage(
+                    SummaryStage(
                         exercise = exercise,
                         state = state,
                         selectedEffort = selectedEffort,
@@ -331,6 +271,98 @@ fun DrillSessionDialog(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                return@Surface
+            }
+
+            val setup = state.phase == DrillPhase.SETUP
+            val stage: @Composable (Modifier) -> Unit = { stageModifier ->
+                Box(stageModifier) {
+                    val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+                    DrillStageView(
+                        live = live,
+                        topInset = top + 4.dp,
+                        dim = state.phase == DrillPhase.REST,
+                        scrubber = setup,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        StageCornerButton(Icons.Default.Close, "Close", onClick = ::requestClose)
+                        Spacer(Modifier.weight(1f))
+                        if (setup) StageSpeed(live) else soundToggle()
+                    }
+                }
+            }
+            val words: @Composable (Modifier) -> Unit = { wordsModifier ->
+                if (setup) SetupStage(
+                    exercise = exercise,
+                    live = live,
+                    state = state,
+                    onAdjustSets = { state = adjustPlanSets(state, it) },
+                    onAdjustWork = { state = adjustPlanWork(state, it) },
+                    onAdjustRest = { state = adjustPlanRest(state, it) },
+                    onStart = {
+                        drillProgress.savePlan(exercise.id, state.plan)
+                        val next = startDrillSession(state)
+                        state = next.state
+                        playCue(next.cue)
+                    },
+                    modifier = wordsModifier,
+                ) else ActiveStage(
+                    exercise = exercise,
+                    state = state,
+                    windowSize = windowSize,
+                    onSkipReady = {
+                        val next = skipGetReady(state)
+                        state = next.state
+                        playCue(next.cue)
+                    },
+                    onCompleteSet = {
+                        val next = completeCurrentSet(state)
+                        state = next.state
+                        playCue(next.cue)
+                    },
+                    onSkipRest = {
+                        val next = skipRest(state)
+                        state = next.state
+                        playCue(next.cue)
+                    },
+                    onExtendRest = { state = extendRest(state, 15) },
+                    onTogglePause = { state = toggleSessionPause(state) },
+                    onFinishEarly = {
+                        val next = finishSessionEarly(state)
+                        state = next.state
+                        playCue(next.cue)
+                    },
+                    modifier = wordsModifier,
+                )
+            }
+
+            if (windowSize.width > windowSize.height && windowSize.width >= 560.dp) {
+                Row(Modifier.fillMaxSize()) {
+                    stage(Modifier.weight(1.15f).fillMaxHeight())
+                    words(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End)),
+                    )
+                }
+            } else {
+                // The timer and its buttons need more of a small screen than the plan does.
+                val share = if (setup) 0.54f else if (LocalDensity.current.fontScale >= 1.3f) 0.34f else 0.44f
+                Column(Modifier.fillMaxSize()) {
+                    stage(Modifier.fillMaxWidth().height(windowSize.height * share))
+                    words(
+                        Modifier
+                            .weight(1f)
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+                    )
+                }
             }
         }
     }
@@ -349,10 +381,50 @@ fun DrillSessionDialog(
     }
 }
 
+/** The stage is dark in both themes and runs under the status bar, so the clock and battery turn light over it. */
+@Composable
+private fun SystemIcons(overStage: Boolean) {
+    val view = LocalView.current
+    val window = (view.parent as? DialogWindowProvider)?.window ?: return
+    val lightTheme = !VolleyaTheme.extended.isDark
+    LaunchedEffect(window, overStage, lightTheme) {
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = lightTheme && !overStage
+            isAppearanceLightNavigationBars = lightTheme
+        }
+    }
+}
+
+@Composable
+private fun StageCornerButton(icon: ImageVector, label: String, state: String? = null, onClick: () -> Unit) {
+    val touch = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clickable(touch, indication = null, role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = label
+                if (state != null) stateDescription = state
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(VolleyaVideoOverlay.scrim)
+                .indication(touch, ripple()),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = VolleyaVideoOverlay.text, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
 @Composable
 private fun SetupStage(
     exercise: Exercise,
-    racketArm: RacketArm?,
+    live: LiveStage,
     state: DrillSessionState,
     onAdjustSets: (Int) -> Unit,
     onAdjustWork: (Int) -> Unit,
@@ -366,11 +438,46 @@ private fun SetupStage(
             modifier = Modifier
                 .weight(1f)
                 .courtsideContentWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = COURT_GUTTER),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .verticalScroll(rememberScrollState()),
         ) {
-            ExerciseVisualView(exerciseId = exercise.id, racketArm = racketArm)
+            StageCameras(live, Modifier.padding(top = 8.dp), gutter = COURT_GUTTER)
+            Column(
+                modifier = Modifier.padding(horizontal = COURT_GUTTER).padding(top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "${exercise.category.label} · ${exercise.focus.label}".uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VolleyaTheme.extended.accentDark,
+                )
+                Text(
+                    exercise.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    exercise.prescription,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    ExercisesCopy.STEPS_HEADING,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.semantics { heading() },
+                )
+                StageSteps(live, exercise.steps)
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DrillNote(ExercisesCopy.SETUP_LABEL, exercise.setup)
+                DrillNote(ExercisesCopy.CUE_LABEL, exercise.coachingCue)
+            }
 
             // Customizable volume steppers.
             val cardShape = RoundedCornerShape(VolleyaRadius.large)
@@ -384,7 +491,7 @@ private fun SetupStage(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 CourtsideHeading(
-                    title = "Session plan",
+                    title = ExercisesCopy.PLAN_HEADING,
                     icon = VolleyaIcons.Timer,
                     tint = VolleyaTheme.extended.violet,
                 )
@@ -430,25 +537,18 @@ private fun SetupStage(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    "${ExercisesCopy.SETUP_LABEL}: ${exercise.setup}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "${ExercisesCopy.CUE_LABEL}: ${exercise.coachingCue}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
+            Text(
+                ExercisesCopy.STAGE_CREDITS,
+                style = MaterialTheme.typography.bodySmall,
+                color = VolleyaTheme.extended.textTertiary,
+            )
             }
-            Spacer(Modifier.height(8.dp))
         }
 
         Box(
             modifier = Modifier
                 .courtsideContentWidth()
-                .padding(horizontal = COURT_GUTTER, vertical = 16.dp),
+                .padding(horizontal = COURT_GUTTER, vertical = 10.dp),
         ) {
             VolleyaButton(
                 text = ExercisesCopy.START_SESSION,
@@ -456,6 +556,14 @@ private fun SetupStage(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+@Composable
+private fun DrillNote(label: String, text: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = VolleyaTheme.extended.violet)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -559,7 +667,6 @@ private fun StepperButton(
 @Composable
 private fun ActiveStage(
     exercise: Exercise,
-    racketArm: RacketArm?,
     state: DrillSessionState,
     windowSize: DpSize,
     onSkipReady: () -> Unit,
@@ -576,7 +683,7 @@ private fun ActiveStage(
     val isTimedDisplay = isReady || isRest || plan.mode == DrillWorkMode.TIMED
     val density = LocalDensity.current
     val fontScale = density.fontScale
-    val compactHeight = windowSize.height > 0.dp && windowSize.height < 560.dp
+    val compactHeight = windowSize.height > 0.dp && windowSize.height < 720.dp
     val stackButtons = fontScale >= 1.3f || (windowSize.width > 0.dp && windowSize.width < 350.dp)
 
     Column(
@@ -585,7 +692,7 @@ private fun ActiveStage(
     ) {
         // Segmented set progress bar.
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             for (setIdx in 1..plan.sets) {
@@ -636,13 +743,6 @@ private fun ActiveStage(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
             ) {
-                if (!compactHeight) {
-                    // Live animation dims calmly during Rest so the eye rests between sets.
-                    Box(modifier = Modifier.alpha(if (isRest) 0.42f else 1f)) {
-                        ExerciseVisualView(exerciseId = exercise.id, racketArm = racketArm)
-                    }
-                }
-
                 Text(
                     text = "${ExercisesCopy.CUE_LABEL}: ${exercise.coachingCue}",
                     style = MaterialTheme.typography.bodySmall,

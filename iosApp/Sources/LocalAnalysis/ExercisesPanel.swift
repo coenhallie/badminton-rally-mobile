@@ -30,7 +30,6 @@ struct ExercisesPanel: View {
         if let review { return review.startingSide(sideNames) ?? .near }
         return sideOverride ?? AnalysisFocus.side(for: focusedPlayerId, names: sideNames) ?? .near
     }
-    @State private var expandedBySide: [CourtSide: Set<String>] = [:]
     @State private var logs: [DrillSessionLog] = []
     @State private var allPlayers = false
     @State private var cached = true
@@ -75,7 +74,6 @@ struct ExercisesPanel: View {
         .task(id: inputs) {
             resolved = false
             reportsBySide = [:]
-            expandedBySide = [:]
             guard !isDoubles else { return }
             let currentSource = source
             let rallies = windows
@@ -85,15 +83,6 @@ struct ExercisesPanel: View {
             }.value
             guard !Task.isCancelled else { return }
             reportsBySide = measured
-            var initialExpanded: [CourtSide: Set<String>] = [:]
-            for (courtSide, sideReport) in measured {
-                if let firstId = sideReport.suggestions.first?.exercise.id {
-                    initialExpanded[courtSide] = [firstId]
-                } else {
-                    initialExpanded[courtSide] = []
-                }
-            }
-            expandedBySide = initialExpanded
             resolved = true
         }
         .fullScreenCover(item: $activeSession) { launch in
@@ -194,32 +183,19 @@ struct ExercisesPanel: View {
                 case .insufficientData, .balanced:
                     PanelMessage(text: report.message ?? ExercisesCopy.shared.NO_COUNTED_RALLIES)
                 case .suggestions:
-                    let expandedIds = expandedBySide[activeSide] ?? []
                     Volleya.sectionLabel(ExercisesCopy.shared.SUGGESTIONS_HEADING)
                         .padding(.horizontal, VolleyaGutter.page)
                         .padding(.top, 20)
                         .padding(.bottom, 10)
-                    LazyVStack(spacing: 12) {
+                    LazyVStack(spacing: 16) {
                         ForEach(report.suggestions, id: \.exercise.id) { suggestion in
-                            let id = suggestion.exercise.id
-                            let expanded = expandedIds.contains(id)
                             ExerciseCard(
                                 exercise: suggestion.exercise,
                                 kicker: suggestion.exercise.category.label.uppercased(),
                                 subtitle: suggestion.evidence,
-                                progressBadge: badges[id],
+                                progressBadge: badges[suggestion.exercise.id],
                                 racketArm: activeArm,
-                                expanded: expanded,
-                                onToggle: {
-                                    var next = expandedBySide[activeSide] ?? []
-                                    if expanded {
-                                        next.remove(id)
-                                    } else {
-                                        next.insert(id)
-                                    }
-                                    expandedBySide[activeSide] = next
-                                },
-                                onStartDrill: { launchDrill(suggestion.exercise) }
+                                onOpen: { launchDrill(suggestion.exercise) }
                             )
                         }
                     }
@@ -622,7 +598,6 @@ private struct DrillLibrarySection: View {
     @State private var selectedFilter: DrillLibraryFilter = .all
     @State private var recentOnly = false
     @State private var searchQuery = ""
-    @State private var expandedIds: Set<String> = []
 
     init(
         racketArm: RacketArm?,
@@ -773,24 +748,15 @@ private struct DrillLibrarySection: View {
                     .padding(.horizontal, VolleyaGutter.page)
                     .padding(.vertical, 24)
                 } else {
-                    LazyVStack(spacing: 10) {
+                    LazyVStack(spacing: 16) {
                         ForEach(visible, id: \.id) { exercise in
-                            let expanded = expandedIds.contains(exercise.id)
                             ExerciseCard(
                                 exercise: exercise,
                                 kicker: "\(exercise.category.label) · \(exercise.focus.label)".uppercased(),
                                 subtitle: nil,
                                 progressBadge: badges[exercise.id],
                                 racketArm: racketArm,
-                                expanded: expanded,
-                                onToggle: {
-                                    if expanded {
-                                        expandedIds.remove(exercise.id)
-                                    } else {
-                                        expandedIds.insert(exercise.id)
-                                    }
-                                },
-                                onStartDrill: { onStartDrill(exercise) }
+                                onOpen: { onStartDrill(exercise) }
                             )
                         }
                     }
@@ -825,117 +791,78 @@ private struct FilterChipPill: View {
     }
 }
 
+/// A drill in the list: its key moment in 3D over the full width, what it is
+/// underneath, and one tap to watch it and set up a session.
 private struct ExerciseCard: View {
     let exercise: Exercise
     let kicker: String
     let subtitle: String?
     let progressBadge: String?
     let racketArm: RacketArm?
-    let expanded: Bool
-    let onToggle: () -> Void
-    let onStartDrill: () -> Void
+    let onOpen: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 6) {
-                Button(action: onToggle) {
-                    HStack(spacing: 8) {
-                        if !expanded {
-                            ExerciseThumbnail(exerciseId: exercise.id, racketArm: racketArm)
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(kicker)
+        let shape = RoundedRectangle(cornerRadius: VolleyaRadius.large, style: .continuous)
+        Button(action: onOpen) {
+            VStack(alignment: .leading, spacing: 0) {
+                DrillStill(exerciseId: exercise.id, leftHanded: racketArm == .left)
+                    .aspectRatio(1.62, contentMode: .fit)
+                    .overlay(alignment: .topLeading) {
+                        if let progressBadge {
+                            Text(progressBadge)
                                 .volleyaType(VolleyaType.labelSmall)
-                                .foregroundStyle(Volleya.accentDark)
-                            Text(exercise.title)
-                                .volleyaType(VolleyaType.titleMedium)
-                                .foregroundStyle(Volleya.textHeading)
-                            Text(exercise.prescription)
-                                .volleyaType(VolleyaType.bodySmall)
-                                .foregroundStyle(Volleya.textTertiary)
-                            if let progressBadge {
-                                Text(progressBadge)
-                                    .volleyaType(VolleyaType.labelSmall)
-                                    .foregroundStyle(Volleya.analysisGlyph)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 2)
-                                    .background(Volleya.analysisChip, in: Capsule())
-                            }
-                            if let subtitle {
-                                Text(subtitle)
-                                    .volleyaType(VolleyaType.bodySmall)
-                                    .foregroundStyle(Volleya.textSecondary)
-                            }
+                                .foregroundStyle(VolleyaVideoOverlay.progress)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(VolleyaVideoOverlay.scrim, in: Capsule())
+                                .padding(12)
                         }
-                        .multilineTextAlignment(.leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(
-                    subtitle.map { "\(exercise.title), \(exercise.category.label), \(exercise.prescription). \($0)" }
-                        ?? "\(exercise.title), \(exercise.category.label), \(exercise.prescription)"
-                )
-                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                .accessibilityHint(expanded ? ExercisesCopy.shared.HIDE_DRILL : ExercisesCopy.shared.PREVIEW_DRILL)
-
-                // 1-tap quick launch button directly from the card header.
-                Button(action: onStartDrill) {
-                    Image(systemName: "play.fill")
-                        .imageScale(.small)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "play.fill")
+                            .volleyaFixedType(VolleyaType.titleLarge)
+                            .foregroundStyle(Color(rgb: 0x17200A))
+                            .frame(width: 40, height: 40)
+                            .background(VolleyaVideoOverlay.progress, in: Circle())
+                            .padding(12)
+                    }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(kicker)
+                        .volleyaType(VolleyaType.labelSmall)
                         .foregroundStyle(Volleya.accentDark)
-                        .frame(width: 34, height: 34)
-                        .background(Volleya.analysisChip, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(ExercisesCopy.shared.QUICK_START_LABEL) \(exercise.title)")
-
-                Button(action: onToggle) {
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .imageScale(.small)
+                    Text(exercise.title)
+                        .volleyaType(VolleyaType.titleLarge)
+                        .foregroundStyle(Volleya.textHeading)
+                    Text(exercise.prescription)
+                        .volleyaType(VolleyaType.bodySmall)
                         .foregroundStyle(Volleya.textSecondary)
-                        .frame(width: 22, height: 34)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHidden(true)
-            }
-            .padding(.leading, 12)
-            .padding(.trailing, 10)
-            .padding(.vertical, 14)
-
-            if expanded {
-                Rectangle()
-                    .fill(Volleya.border)
-                    .frame(height: 1)
-                VStack(alignment: .leading, spacing: 10) {
-                    ExerciseVisualView(exerciseId: exercise.id, racketArm: racketArm)
-                    Text("\(ExercisesCopy.shared.SETUP_LABEL): \(exercise.setup)")
-                        .volleyaType(VolleyaType.bodySmall)
-                        .foregroundStyle(Volleya.text)
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(exercise.steps.enumerated()), id: \.offset) { index, step in
-                            Text("\(index + 1). \(step)")
-                                .volleyaType(VolleyaType.bodySmall)
-                                .foregroundStyle(Volleya.textSecondary)
-                        }
+                    if let subtitle {
+                        Text(subtitle)
+                            .volleyaType(VolleyaType.bodySmall)
+                            .foregroundStyle(Volleya.textSecondary)
                     }
-                    Text("\(ExercisesCopy.shared.CUE_LABEL): \(exercise.coachingCue)")
-                        .volleyaType(VolleyaType.bodySmall)
-                        .foregroundStyle(Volleya.text)
-                    Button(ExercisesCopy.shared.START_DRILL, action: onStartDrill)
-                        .buttonStyle(PrimaryButtonStyle())
-                        .padding(.top, 2)
                 }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
             }
+            .background(Volleya.bgSecondary)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Volleya.border, lineWidth: 1))
+            .contentShape(shape)
         }
-        .background(Volleya.bgSecondary, in: RoundedRectangle(cornerRadius: VolleyaRadius.large))
-        .overlay(
-            RoundedRectangle(cornerRadius: VolleyaRadius.large)
-                .stroke(Volleya.border, lineWidth: 1)
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(
+            [exercise.title, exercise.category.label, exercise.prescription, progressBadge, subtitle]
+                .compactMap { $0 }
+                .joined(separator: ", ")
         )
+        .accessibilityHint(ExercisesCopy.shared.OPEN_DRILL)
+        .accessibilityIdentifier("drill.\(exercise.id)")
+        .accessibilityAction { onOpen() }
     }
 }

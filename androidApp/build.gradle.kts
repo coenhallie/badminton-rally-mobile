@@ -323,7 +323,17 @@ val copyTestOnlyOnnxModels by tasks.registering(Sync::class) {
     into(onnxTestAssetsDir.map { it.dir("models") })
 }
 
+// The 3D athlete and every drill's performance, which tools/drill3d writes. iOS
+// bundles the same folder.
+val stageAssetsDir = layout.buildDirectory.dir("generated/drillStageAssets")
+val copyDrillStage by tasks.registering(Sync::class) {
+    description = "Stage the 3D drills as app assets."
+    from(rootProject.layout.projectDirectory.dir("drill3d"))
+    into(stageAssetsDir.map { it.dir("drill3d") })
+}
+
 android.sourceSets.getByName("main").assets.srcDir(onnxAssetsDir)
+android.sourceSets.getByName("main").assets.srcDir(stageAssetsDir)
 android.sourceSets.getByName("androidTest").assets.srcDir(onnxTestAssetsDir)
 // Lint is here alongside the asset merge because it builds its own model of the
 // variant, assets included, so it reads this directory too. Without the edge,
@@ -340,4 +350,4 @@ tasks.matching {
     // Matching "Lint" alone silently misses every task of the second kind.
     (it.name.startsWith("merge") && it.name.endsWith("Assets")) ||
         it.name.contains("lint", ignoreCase = true)
-}.configureEach { dependsOn(copyOnnxModels, copyTestOnlyOnnxModels) }
+}.configureEach { dependsOn(copyOnnxModels, copyTestOnlyOnnxModels, copyDrillStage) }
