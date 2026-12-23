@@ -113,6 +113,21 @@ class AnalyzeCoordinatorTest {
     }
 
     @Test
+    fun a_recording_over_the_size_cap_says_so_instead_of_uploading() = runTest {
+        // Intake keeps a recording whatever its size, so the cap is met here.
+        val tooLarge = LocalVideoLimits.MAX_SIZE_BYTES + 1
+        localVideos.add(entry().copy(sizeBytes = tooLarge))
+        coordinator().startAnalysis("e1", keypoints())
+        runCurrent()
+
+        videos.uploadCalls shouldBe emptyList<String>()
+        val failed = localVideos.get("e1").shouldNotBeNull()
+        failed.stage shouldBe AnalyzeStage.FAILED
+        failed.failedStep shouldBe AnalyzeStep.UPLOAD
+        failed.failureMessage shouldBe LocalVideoLimits.oversizeMessage(tooLarge)
+    }
+
+    @Test
     fun trigger_failure_retry_skips_upload_and_row_creation() = runTest {
         localVideos.add(entry())
         clips.clips.value = listOf(clipFor("e1"))

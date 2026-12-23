@@ -249,6 +249,11 @@ class AnalyzeCoordinator(
 
         if (startFrom <= AnalyzeStep.UPLOAD) {
             if (!sameOwner()) return
+            // Said here and not at intake for a recording: it is the only copy, so
+            // the phone keeps it whatever its size, and analyses it itself.
+            LocalVideoLimits.oversizeMessage(entry.sizeBytes)?.let {
+                return fail(entryId, AnalyzeStep.UPLOAD, it, initiatingOwner)
+            }
             localVideos.update(entryId) {
                 it.copy(stage = AnalyzeStage.UPLOADING, failedStep = null, failureMessage = null)
             }

@@ -123,9 +123,7 @@
 		8E35A4DD6924A2EC26032707 /* PlayerPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 595B6D24720303E4E7CB4EB7 /* PlayerPicker.swift */; };
 		8F1E95C569434B36DEC8E615 /* VolleyaStatTile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99662E63E248E6B5884152B3 /* VolleyaStatTile.swift */; };
 		91B8C5D25ECDBED219829FAB /* VolleyaTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = D341106A58B784222DD0B373 /* VolleyaTheme.swift */; };
-		BC367D3343D042B08482C975 /* Courtside.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B02E489B764D44878F58A2 /* Courtside.swift */; };
 		93172A8D8DDA9DC6A12A0364 /* ReplayCourt.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4D5397755DE7AB5EE556F7A /* ReplayCourt.swift */; };
-		09F8AC9A55A44478808DF4BD /* CourtsideReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AC1471E2FE4469DB7505279 /* CourtsideReplay.swift */; };
 		95794E8018C9496824465D70 /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 885655E32045E2602F8D7B90 /* OFL.txt */; };
 		98BDD82EF78912541A3F52DF /* LocalPlayerModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB45406F46D44B0C4C3EDC8A /* LocalPlayerModelTests.swift */; };
 		98C7929FEE3E00A1456DBFB7 /* ClipSortTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25C15D0B8A64F98A767DDCCE /* ClipSortTests.swift */; };
@@ -151,6 +149,7 @@
 		B068D22B02B14DAA77376E48 /* PoseRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E67BD8A82174D4DA74ABDDB3 /* PoseRunner.swift */; };
 		B192F3341A3FCAAAF3F0E22C /* VolleyaPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF5BA64A333F8AE11F1EE0FC /* VolleyaPlayer.swift */; };
 		B398503E425A2ED544386E80 /* ExercisesPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F5CEB3315707485860D9767 /* ExercisesPanel.swift */; };
+		B412067E71A7E7C4D8384645 /* LocalVideoIntakeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A24C9482594858AA17DC545 /* LocalVideoIntakeTests.swift */; };
 		B5B1EA467916705BDEFC3105 /* TestVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDB45733DE4B47AB71347191 /* TestVideo.swift */; };
 		B6D3144F61F38617C614736F /* VolleyaTransportBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EA33934CD0D3FF34C6DA8EE /* VolleyaTransportBar.swift */; };
 		BB3FF60079FC7C57E86511A5 /* VolleyaTextField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 663A84D931650B44DD7B851A /* VolleyaTextField.swift */; };
@@ -188,6 +187,7 @@
 		E46BBC6E50115271F9911887 /* AnalysisStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8127EA47FC14384B73D1368D /* AnalysisStoreTests.swift */; };
 		E5468FE9FDE5BA94AF508B7B /* MatchListRowViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D42A7D485F1B339CE936E7D /* MatchListRowViewTests.swift */; };
 		E5EF7BE2E827D420E6814B01 /* RedeemInviteSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2608A9A5DBCC9ECE6EF3B24 /* RedeemInviteSheet.swift */; };
+		E681177446A7CA051049A217 /* Courtside.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70FF12F2C5DCDA2DEE8696BF /* Courtside.swift */; };
 		E877315410B463404B5DCE25 /* Archivo-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 145EC4AB0D71A09BE80F75B0 /* Archivo-Regular.ttf */; };
 		E9317E046BD0CDA91B74CCDA /* ArchivoFontTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B3FFABDAE597442DCC03C13 /* ArchivoFontTests.swift */; };
 		EA223747B60B6A6E5B32F05C /* ModelCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B976577885618A37CA34DB74 /* ModelCatalog.swift */; };
@@ -205,6 +205,7 @@
 		F6E6B5EF3C2DEEF79282ADCE /* Archivo-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A7E5E9D329D5BCA69DF98CB4 /* Archivo-SemiBold.ttf */; };
 		F7509D2B7CD52897A9D362BE /* RallyRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D97CDE8D77081E3E94DAC501 /* RallyRow.swift */; };
 		F8C5397B52E49266CE9579FC /* VolleyaTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C5FB757B2849FFD861FF8DB /* VolleyaTarget.swift */; };
+		F8DDAE77800B768EECCA323B /* CourtsideReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7293029415AFB4A82BF1BEC7 /* CourtsideReplay.swift */; };
 		FAB79A300959A2B5080B2DFF /* CourtCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AFBCE65971EDF3A28170ED3 /* CourtCard.swift */; };
 		FBD81E3F8DC5B517AE143AA3 /* KeepAwakeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A64093BD01220E5A47C287B1 /* KeepAwakeTests.swift */; };
 		FD4474BB93EFB1A22E703360 /* VolleyaPillTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF5467104A43F1A89C3A87F4 /* VolleyaPillTabs.swift */; };
@@ -267,6 +268,7 @@
 		35E8EB6B4003A3F141A4A1F8 /* AddMatchButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddMatchButton.swift; sourceTree = "<group>"; };
 		36DA4D40D7C6052946C3CC35 /* ClipListModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipListModel.swift; sourceTree = "<group>"; };
 		374F7ADDCA02DFBA8D628BFB /* SystemImageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemImageTests.swift; sourceTree = "<group>"; };
+		3A24C9482594858AA17DC545 /* LocalVideoIntakeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalVideoIntakeTests.swift; sourceTree = "<group>"; };
 		3A34A957F901EA635D1BAA96 /* LocalVideoFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalVideoFiles.swift; sourceTree = "<group>"; };
 		3A9896412F77DC2290D32532 /* MatchModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchModelTests.swift; sourceTree = "<group>"; };
 		3B73CA1FE4E565320C2F9144 /* ExercisesPanelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExercisesPanelTests.swift; sourceTree = "<group>"; };
@@ -310,7 +312,9 @@
 		6C5B27600965924A07B660E8 /* LoadingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadingView.swift; sourceTree = "<group>"; };
 		6D42A7D485F1B339CE936E7D /* MatchListRowViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchListRowViewTests.swift; sourceTree = "<group>"; };
 		70E5927A0FF5276512DACA06 /* PointsFacet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointsFacet.swift; sourceTree = "<group>"; };
+		70FF12F2C5DCDA2DEE8696BF /* Courtside.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Courtside.swift; sourceTree = "<group>"; };
 		7102866CDAE872422ABCAFA0 /* ClipCutter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipCutter.swift; sourceTree = "<group>"; };
+		7293029415AFB4A82BF1BEC7 /* CourtsideReplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourtsideReplay.swift; sourceTree = "<group>"; };
 		739F5E2460248188119CF618 /* MatchLegendTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchLegendTests.swift; sourceTree = "<group>"; };
 		7592E76C9425B17AB11947DF /* DeviceRalliesSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceRalliesSection.swift; sourceTree = "<group>"; };
 		762585589EF13DC6CF30B088 /* RunToastUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunToastUpdate.swift; sourceTree = "<group>"; };
@@ -408,7 +412,6 @@
 		D030A719D36D3641BD15D7B2 /* AppConfig.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = AppConfig.xcconfig; sourceTree = "<group>"; };
 		D250166604400690A47635F2 /* RunToastUpdateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunToastUpdateTests.swift; sourceTree = "<group>"; };
 		D341106A58B784222DD0B373 /* VolleyaTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolleyaTheme.swift; sourceTree = "<group>"; };
-		A7B02E489B764D44878F58A2 /* Courtside.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Courtside.swift; sourceTree = "<group>"; };
 		D6782F122F9F86ADCC034D76 /* OrientationLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrientationLock.swift; sourceTree = "<group>"; };
 		D75E7C46412BEAF4B6640F9D /* PlaybackSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSettingsSheet.swift; sourceTree = "<group>"; };
 		D8AA053DD42B2C5F92F0EE84 /* ScoringView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoringView.swift; sourceTree = "<group>"; };
@@ -423,7 +426,6 @@
 		E2F75F01604943A3636A5B51 /* ThroughputMeasurementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThroughputMeasurementTests.swift; sourceTree = "<group>"; };
 		E36B0519348EBFE0F594C518 /* PlayerAccessModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerAccessModel.swift; sourceTree = "<group>"; };
 		E4D5397755DE7AB5EE556F7A /* ReplayCourt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayCourt.swift; sourceTree = "<group>"; };
-		3AC1471E2FE4469DB7505279 /* CourtsideReplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourtsideReplay.swift; sourceTree = "<group>"; };
 		E67BD8A82174D4DA74ABDDB3 /* PoseRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoseRunner.swift; sourceTree = "<group>"; };
 		E6D64677AB67C62A18FD488B /* VolleyaEmptyState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolleyaEmptyState.swift; sourceTree = "<group>"; };
 		E764F7DB51182B2B498F5CD6 /* LocalVideoStatusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalVideoStatusTests.swift; sourceTree = "<group>"; };
@@ -604,6 +606,7 @@
 				6955A81E13F652ADD80B48B2 /* LocalInferenceEngineTests.swift */,
 				AB45406F46D44B0C4C3EDC8A /* LocalPlayerModelTests.swift */,
 				0B444C4421DE7CF39AE7A4E5 /* LocalVideoCleanupWiringTests.swift */,
+				3A24C9482594858AA17DC545 /* LocalVideoIntakeTests.swift */,
 				8F48D800419AB5B1F89A5DD9 /* LocalVideoLogicTests.swift */,
 				E764F7DB51182B2B498F5CD6 /* LocalVideoStatusTests.swift */,
 				B0808EB7D7A1AF8A36818AEE /* MatchGroupingTests.swift */,
@@ -765,6 +768,7 @@
 				7D2961711BF7990332B0F37C /* BackgroundWorkModel.swift */,
 				FCC53A8C7A4C1183BC9582CB /* BasePositionPanel.swift */,
 				7102866CDAE872422ABCAFA0 /* ClipCutter.swift */,
+				7293029415AFB4A82BF1BEC7 /* CourtsideReplay.swift */,
 				95B96E99BED4A10A8FDA5011 /* DetectorRunner.swift */,
 				9EA3AEEE9185F11C91C596E8 /* DrillSessionSheet.swift */,
 				9F5CEB3315707485860D9767 /* ExercisesPanel.swift */,
@@ -780,7 +784,6 @@
 				ABB5230079D3AB202DC9DC26 /* PlayerTrackStore.swift */,
 				E67BD8A82174D4DA74ABDDB3 /* PoseRunner.swift */,
 				E4D5397755DE7AB5EE556F7A /* ReplayCourt.swift */,
-				3AC1471E2FE4469DB7505279 /* CourtsideReplay.swift */,
 				6293EAE7905DB2258CC08058 /* SkeletonOverlay.swift */,
 				C1ACBE9D30DCB9F555945BD9 /* SkeletonPanel.swift */,
 				B36AC954A5FAEE6AF5F20CA8 /* SkeletonStore.swift */,
@@ -832,12 +835,12 @@
 		F382516A24A5D01B051FF4D9 /* Theme */ = {
 			isa = PBXGroup;
 			children = (
+				70FF12F2C5DCDA2DEE8696BF /* Courtside.swift */,
 				0862593A361A2926ACC91008 /* VolleyaGutter.swift */,
 				580D42D8E42B64C05B0BAC42 /* VolleyaPalette.swift */,
 				3BB54188EA8182E0133D9282 /* VolleyaRadius.swift */,
 				5C5FB757B2849FFD861FF8DB /* VolleyaTarget.swift */,
 				D341106A58B784222DD0B373 /* VolleyaTheme.swift */,
-				A7B02E489B764D44878F58A2 /* Courtside.swift */,
 				B5170D3655E8A0C0F9801629 /* VolleyaType.swift */,
 			);
 			path = Theme;
@@ -1048,6 +1051,8 @@
 				521BA70452F31751FF57239A /* CourtHeatmapView.swift in Sources */,
 				A0D4B364A2C644E52BE9AD50 /* CourtMarkingView.swift in Sources */,
 				8C5CF8AD1B54D54976AE62C2 /* CourtTapMath.swift in Sources */,
+				E681177446A7CA051049A217 /* Courtside.swift in Sources */,
+				F8DDAE77800B768EECCA323B /* CourtsideReplay.swift in Sources */,
 				117445DC856780CB80574F1E /* DetectorRunner.swift in Sources */,
 				DF09B618121F7D7925557AFB /* DeviceRalliesSection.swift in Sources */,
 				463AA1D446BAF218F9A84D50 /* DrawerList.swift in Sources */,
@@ -1121,7 +1126,6 @@
 				F7509D2B7CD52897A9D362BE /* RallyRow.swift in Sources */,
 				E5EF7BE2E827D420E6814B01 /* RedeemInviteSheet.swift in Sources */,
 				93172A8D8DDA9DC6A12A0364 /* ReplayCourt.swift in Sources */,
-				09F8AC9A55A44478808DF4BD /* CourtsideReplay.swift in Sources */,
 				39DA9DB707B5EA1141368278 /* ReplayLabels.swift in Sources */,
 				210C98D968AE1CAE9BF1B44B /* RootAnnouncements.swift in Sources */,
 				77F381D4EA05BBFC12F5FFD2 /* RootView.swift in Sources */,
@@ -1153,7 +1157,6 @@
 				F8C5397B52E49266CE9579FC /* VolleyaTarget.swift in Sources */,
 				BB3FF60079FC7C57E86511A5 /* VolleyaTextField.swift in Sources */,
 				91B8C5D25ECDBED219829FAB /* VolleyaTheme.swift in Sources */,
-				BC367D3343D042B08482C975 /* Courtside.swift in Sources */,
 				33D4F000C602791196A05D4F /* VolleyaToast.swift in Sources */,
 				B6D3144F61F38617C614736F /* VolleyaTransportBar.swift in Sources */,
 				7F8B7F7F5CA204195518BBE9 /* VolleyaType.swift in Sources */,
@@ -1191,6 +1194,7 @@
 				C374FCB3243BA5345C2C3F95 /* LocalInferenceEngineTests.swift in Sources */,
 				98BDD82EF78912541A3F52DF /* LocalPlayerModelTests.swift in Sources */,
 				EA714ACCC69004187438494C /* LocalVideoCleanupWiringTests.swift in Sources */,
+				B412067E71A7E7C4D8384645 /* LocalVideoIntakeTests.swift in Sources */,
 				C5EB2C372C4CEC4BA1449043 /* LocalVideoLogicTests.swift in Sources */,
 				864D7A8CB1907E1F181FE602 /* LocalVideoStatusTests.swift in Sources */,
 				80422B2E577D3C2F2F960B7D /* MatchGroupingTests.swift in Sources */,

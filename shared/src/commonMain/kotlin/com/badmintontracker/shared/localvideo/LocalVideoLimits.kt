@@ -3,13 +3,16 @@ package com.badmintontracker.shared.localvideo
 /**
  * What the app says about a video's size, shared so Android and iOS cannot
  * drift apart on either the numbers or the wording: the file size above which
- * intake refuses it, and the resolution below which an analysis is warned about.
+ * it is not taken in or not uploaded, and the resolution below which an analysis is warned about.
  */
 object LocalVideoLimits {
 
     /**
-     * 10 GiB. Both platforms check this before an entry is created; nothing
-     * downstream re-checks, so this is the app's only size gate.
+     * 10 GiB. An import over it is refused before an entry is created: the
+     * original stays where it was picked from, and so does an Android recording,
+     * which the camera leaves in the gallery. An iOS recording is never refused,
+     * because the file the camera hands over is the only copy there is; its
+     * upload is, by AnalyzeCoordinator.
      *
      * The cap only bounds what the client will attempt. Supabase Storage
      * applies its own per-project upload limit at TUS session creation, and an

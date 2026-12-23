@@ -13,18 +13,31 @@ struct MatchTarget {
 }
 
 /// Mirrors Android's VideoIntake.addEntryFromUri: copy into the store, extract
-/// metadata, enforce the shared size cap (`LocalVideoLimits`), persist a LOCAL-stage entry.
+/// metadata, enforce the shared size cap (`LocalVideoLimits`) on imports, persist a
+/// LOCAL-stage entry. Calls may overlap: each works on its own file and its own entry.
 @MainActor @Observable
 final class LocalVideoIntake {
     let rally: RallyApp
     var error: String? = nil
-    /// True while `add(...)` is copying and storing a picked or recorded video.
-    private(set) var isImporting: Bool = false
     /// Id of the entry this intake just persisted, for the host view to open the
     /// details sheet over. Cleared by the host once it has acted on it.
     var lastAddedId: String? = nil
 
-    init(rally: RallyApp) { self.rally = rally }
+    private let exportToPhotos: (URL) async -> Bool
+    private let store: @Sendable (URL) throws -> String
+
+    /// `exportToPhotos` and `store` are the app's own unless a test hands in
+    /// others: the real export raises the system's permission alert, and the
+    /// real store cannot be made to fail on demand.
+    init(
+        rally: RallyApp,
+        exportToPhotos: @escaping (URL) async -> Bool = LocalVideoIntake.saveToPhotos,
+        store: @escaping @Sendable (URL) throws -> String = { try LocalVideoFiles.store(tempURL: $0) }
+    ) {
+        self.rally = rally
+        self.exportToPhotos = exportToPhotos
+        self.store = store
+    }
 
     /// tempURL: file handed over by the picker/camera (consumed by this call).
     /// suggestedName: picker-provided name; recordings pass nil and get the
@@ -36,16 +49,12 @@ final class LocalVideoIntake {
         tempURL: URL, suggestedName: String?, isRecording: Bool,
         forMatch: MatchTarget?, forPlayer: String?
     ) async {
-        guard !isImporting else {
-            try? FileManager.default.removeItem(at: tempURL)
-            return
-        }
-        isImporting = true
-        defer { isImporting = false }
         error = nil
         let sizeBytes = (try? FileManager.default
             .attributesOfItem(atPath: tempURL.path)[.size] as? Int64).flatMap { $0 } ?? 0
-        if let message = LocalVideoLogic.oversizeMessage(bytes: sizeBytes) {
+        // An import only: its original is still in Photos. A recording is the only
+        // copy there is, and its upload is where the cap is met.
+        if !isRecording, let message = LocalVideoLogic.oversizeMessage(bytes: sizeBytes) {
             try? FileManager.default.removeItem(at: tempURL)
             error = message
             return
@@ -53,23 +62,21 @@ final class LocalVideoIntake {
 
         let epochMs = Int64(Date().timeIntervalSince1970 * 1000)
         let displayName = suggestedName ?? "volleya_\(epochMs).mp4"
-
-        if isRecording {
-            await saveToPhotos(tempURL) // best-effort; in-app copy is authoritative
-        }
+        // Read before the file moves, so nothing stands between the store taking
+        // it and the registry naming it: a file no entry names is an orphan, and
+        // the next launch deletes those.
+        let durationMs = await loadDurationMs(tempURL)
 
         let relativePath: String
         do {
-            relativePath = try await Task.detached(priority: .userInitiated) {
-                try LocalVideoFiles.store(tempURL: tempURL)
+            relativePath = try await Task.detached(priority: .userInitiated) { [store] in
+                try store(tempURL)
             }.value
         } catch {
-            try? FileManager.default.removeItem(at: tempURL)
-            self.error = "Couldn't save the video. Please try again."
+            await storeFailed(tempURL: tempURL, isRecording: isRecording)
             return
         }
 
-        let durationMs = await loadDurationMs(LocalVideoFiles.resolve(relativePath: relativePath))
         // Persist first, then surface the id: a dismissed details sheet, a
         // backgrounded app or a crash must never cost the video just taken.
         let id = UUID().uuidString
@@ -79,6 +86,29 @@ final class LocalVideoIntake {
             forMatch: forMatch, forPlayer: forPlayer
         ))
         lastAddedId = id
+
+        // Last, because the first one waits on the system's permission alert for
+        // as long as that stays up. Best-effort: the app's copy is authoritative.
+        if isRecording {
+            _ = await exportToPhotos(LocalVideoFiles.resolve(relativePath: relativePath))
+        }
+    }
+
+    /// The app's store would not take the file at `tempURL`. An import is simply
+    /// picked again. A recording gets its second chance in Photos, and its file
+    /// is deleted only once Photos has it.
+    private func storeFailed(tempURL: URL, isRecording: Bool) async {
+        guard isRecording else {
+            try? FileManager.default.removeItem(at: tempURL)
+            error = "Couldn't save the video. Please try again."
+            return
+        }
+        if await exportToPhotos(tempURL) {
+            try? FileManager.default.removeItem(at: tempURL)
+            error = "Couldn't keep the recording in the app. It is in your Photos library: import it from there."
+        } else {
+            error = "Couldn't save the recording. Please check the free space on this phone."
+        }
     }
 
     /// The entry a new recording or import is stored as, at the LOCAL stage.
@@ -124,11 +154,12 @@ final class LocalVideoIntake {
         return seconds.isFinite ? Int64(seconds * 1000) : 0
     }
 
-    private func saveToPhotos(_ url: URL) async {
+    /// Whether Photos now has a copy of the recording at `url`.
+    private static func saveToPhotos(_ url: URL) async -> Bool {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard status == .authorized || status == .limited else { return }
+        guard status == .authorized || status == .limited else { return false }
         // Copy first: creationRequestForAssetFromVideo needs the file to outlive
-        // the change block, and store(tempURL:) moves the original afterwards.
+        // the change block, and the video at `url` can be removed meanwhile.
         let photosCopy = FileManager.default.temporaryDirectory
             .appendingPathComponent("photos-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: photosCopy) }
@@ -140,9 +171,14 @@ final class LocalVideoIntake {
             )
             return true
         }.value
-        guard copied else { return }
-        try? await PHPhotoLibrary.shared().performChanges {
-            PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: photosCopy)
+        guard copied else { return false }
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: photosCopy)
+            }
+            return true
+        } catch {
+            return false
         }
     }
 }
