@@ -144,6 +144,35 @@ select pg_temp.check_ok(public.finish_match_cleanup(:'reuse_job_id', :reuse_atte
                         'reused video_id cleanup not confirmed');
 reset role;
 
+-- iPhones name their files after the id in capitals; the column is a uuid and
+-- reads back in small letters. They are the same match, for the guard and the queue.
+\set iphone 'abcdef00-0000-0000-0000-00000000000a'
+select upper(:'iphone') as "IPHONE" \gset
+\set capitals :owner '/' :IPHONE
+insert into public.videos(id, owner_id, filename, size, storage_path, status)
+values (:'iphone', :'owner', 'ios.mp4', 1, :'capitals' || '.mp4', 'completed');
+insert into public.rally_clips(video_id, owner_id, rally_index, start_timestamp, end_timestamp,
+                               duration_seconds, clip_storage_path, thumbnail_storage_path)
+values (:'iphone', :'owner', 1, 0, 1, 1, :'capitals' || '/1.mp4', :'capitals' || '/1.jpg');
+insert into storage.objects(bucket_id, name)
+values ('videos', :'capitals' || '.mp4'), ('clips', :'capitals' || '/1.mp4'),
+       ('results', :'capitals' || '/results.json');
+set local role authenticated;
+delete from storage.objects where name like :'capitals' || '%';
+reset role;
+select pg_temp.check_ok((select count(*) from storage.objects where name like :'capitals' || '%') = 3,
+                        'an iPhone match lost its files while it was still there');
+set local role authenticated;
+select public.delete_match(:'iphone', true);
+reset role;
+select pg_temp.check_ok(
+    (select array_agg(item->>'path' order by item->>'path') from private.match_media_cleanup q,
+            jsonb_array_elements(q.objects) item where q.video_id = :'iphone')
+    = array(select unnest(array[:'capitals' || '.mp4', :'capitals' || '/1.jpg', :'capitals' || '/1.mp4',
+                                :'capitals' || '/results.json']) order by 1),
+    'files of an iPhone match were left out of the cleanup');
+update private.match_media_cleanup set finished_at = now() where video_id = :'iphone';
+
 -- Dead-letter bound: jobs with attempts >= 20 are never re-claimed.
 insert into private.match_media_cleanup(video_id, owner_id, objects, attempts, available_at)
 values ('22222222-0000-0000-0000-000000000009', :'owner', '[]'::jsonb, 20, now() - interval '1 minute');
