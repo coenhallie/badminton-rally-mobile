@@ -6,13 +6,19 @@ import Shared
 /// this sheet has no room to ask about one - so a label created here would have
 /// its scope guessed on the owner's behalf. `labels` is already the clip-scoped
 /// subset when this is presented.
+///
+/// Stays open on the text until the note is saved, so one that could not be saved
+/// is still there to be added again.
 struct AddAnnotationSheet: View {
     let labels: [AnnotationLabel]
-    let onAdd: (AnnotationLabel?, String) -> Void
+    /// Saves the note: nil once it is in, or the sentence saying why not.
+    let onAdd: (AnnotationLabel?, String) async -> String?
 
     @Environment(\.dismiss) private var dismiss
     @State private var selected: AnnotationLabel? = nil
     @State private var body_ = ""
+    @State private var saving = false
+    @State private var problem: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -32,15 +38,19 @@ struct AddAnnotationSheet: View {
                 }
             }
             VolleyaTextField(selected == nil ? "Note" : "Note (optional)", text: $body_, minLines: 3)
+                .disabled(saving)
+            if let problem { ErrorBanner(message: problem) }
             HStack(spacing: 12) {
                 Button("Cancel") { dismiss() }
                     .buttonStyle(SecondaryPillButtonStyle())
-                Button("Add") {
-                    onAdd(selected, body_)
-                    dismiss()
+                Button { add() } label: {
+                    HStack(spacing: 8) {
+                        if saving { ProgressView().tint(Volleya.onAccent).controlSize(.small) }
+                        Text("Add")
+                    }
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(selected == nil && body_.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(saving || (selected == nil && body_.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
             }
             .padding(.top, 8)
         }
@@ -50,6 +60,15 @@ struct AddAnnotationSheet: View {
         .sizedToContentSheet(defaultHeight: 380, expandable: true)
         .presentationDragIndicator(.visible)
         .presentationBackground(Volleya.bgSecondary)
+    }
+
+    private func add() {
+        saving = true
+        Task {
+            problem = await onAdd(selected, body_)
+            saving = false
+            if problem == nil { dismiss() }
+        }
     }
 
     private func chip(_ label: AnnotationLabel) -> some View {
@@ -71,4 +90,11 @@ struct AddAnnotationSheet: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
+}
+
+/// What the sheet is up for: a note at the moment + was tapped, wherever the video
+/// has got to by the time the note is written.
+struct AddSheetItem: Identifiable {
+    let timestamp: Float
+    let id = UUID()
 }

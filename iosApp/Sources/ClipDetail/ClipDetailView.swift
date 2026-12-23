@@ -7,7 +7,7 @@ struct ClipDetailView: View {
     let rally: RallyApp
     let clipId: String
     @State private var model: ClipDetailModel?
-    @State private var showAddSheet = false
+    @State private var addSheet: AddSheetItem? = nil
     @State private var deleteTarget: RallyAnnotation? = nil
 
     var body: some View {
@@ -54,11 +54,14 @@ struct ClipDetailView: View {
         // is clear, so without this the page showed the system background,
         // which in dark is pure black against the palette's near-black.
         .background(Volleya.bg)
-        .sheet(isPresented: $showAddSheet) {
+        .sheet(item: $addSheet) { item in
             AddAnnotationSheet(
                 labels: model.labels,
                 onAdd: { label, body in
-                    Task { await model.add(label: label, body: body) }
+                    let problem = await model.saveNote(label: label, body: body, atSeconds: item.timestamp)
+                    // Closed meanwhile: only the page under it is left to say so.
+                    if addSheet?.id != item.id, let problem { model.actionError = problem }
+                    return problem
                 }
             )
         }
@@ -122,7 +125,7 @@ struct ClipDetailView: View {
             Spacer()
             if model.isOwner {
                 Button {
-                    showAddSheet = true
+                    addSheet = AddSheetItem(timestamp: model.currentTimeSeconds())
                 } label: {
                     Image(systemName: "plus")
                         .foregroundStyle(Courtside.enabled ? Volleya.onAccent : Color.accentColor)

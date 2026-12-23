@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,7 +78,8 @@ fun ClipDetailScreen(
     val isLandscape = windowSize.width > windowSize.height
     val player = remember { frameExactPlayer(ctx) }
     val snackbar = remember { SnackbarHostState() }
-    var addDialog by remember { mutableStateOf<Float?>(null) }
+    // Saveable, like the sheet's own text: the app can be ended in the background.
+    var addDialog by rememberSaveable { mutableStateOf<Float?>(null) }
     var pendingDelete by remember { mutableStateOf<RallyAnnotation?>(null) }
     var isFullscreen by remember { mutableStateOf(false) }
 
@@ -296,14 +298,17 @@ fun ClipDetailScreen(
         )
     }
 
-    addDialog?.let { ts ->
+    // Not before the clip is back: restored with the app, the sheet would be over
+    // a clip there is nothing to save to yet.
+    addDialog?.takeIf { canAddNote }?.let { ts ->
         AddAnnotationSheet(
             labels = state.labels,
-            onDismiss = { addDialog = null },
-            onConfirm = { body, label ->
-                vm.addAnnotation(ts, body, label)
+            save = state.noteSave,
+            onDismiss = {
                 addDialog = null
+                vm.closeNote()
             },
+            onConfirm = { body, label -> vm.saveNote(ts, body, label) },
         )
     }
 

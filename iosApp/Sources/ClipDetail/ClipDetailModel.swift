@@ -22,9 +22,22 @@ final class ClipDetailModel {
     private var statusObservation: NSKeyValueObservation?
     private var fps: Float = 0
 
-    init(rally: RallyApp, clipId: String) {
+    /// Sends one note: its row once the server has it, or the sentence saying why not.
+    typealias SendNote = (Float, String, AnnotationLabel?) async -> (row: RallyAnnotation?, problem: String?)
+    private let sendNote: SendNote
+
+    /// `isOwner` and `sendNote` are for tests, which have no server to load a clip
+    /// from or to send a note to.
+    init(rally: RallyApp, clipId: String, isOwner: Bool = false, sendNote: SendNote? = nil) {
         self.rally = rally
         self.clipId = clipId
+        self.isOwner = isOwner
+        self.sendNote = sendNote ?? { seconds, body, label in
+            guard let outcome = try? await SwiftInteropKt.addAnnotationForSwift(
+                rally.annotations, clipId: clipId, timestampSeconds: seconds, body: body, label: label
+            ) else { return (nil, "Couldn't add note") }
+            return (outcome.annotation, outcome.errorMessage)
+        }
     }
 
     func load() async {
@@ -159,26 +172,22 @@ final class ClipDetailModel {
     }
 
     func addQuickTag(label: AnnotationLabel, positionMs: Int64) async {
-        await add(label: label, body: "", atSeconds: Float(positionMs) / 1000)
+        if let problem = await saveNote(label: label, body: "", atSeconds: Float(positionMs) / 1000) {
+            actionError = problem
+        }
     }
 
-    func add(label: AnnotationLabel?, body: String, atSeconds: Float? = nil) async {
-        guard isOwner else { return }
+    /// The add-note sheet's save: nil once the server has the note, or the sentence
+    /// saying why not, for the sheet to show over the text it still holds.
+    func saveNote(label: AnnotationLabel?, body: String, atSeconds: Float) async -> String? {
+        guard isOwner else { return nil }
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty && label == nil { return }
-        let ts = max(0, atSeconds ?? currentTimeSeconds())
-        guard let outcome = try? await SwiftInteropKt.addAnnotationForSwift(
-            rally.annotations, clipId: clipId, timestampSeconds: ts, body: trimmed, label: label
-        ) else {
-            actionError = "Couldn't add note"
-            return
-        }
-        if let row = outcome.annotation {
-            annotations = (annotations + [row]).sorted { $0.timestampSeconds < $1.timestampSeconds }
-            actionError = nil
-        } else {
-            actionError = outcome.errorMessage
-        }
+        if trimmed.isEmpty && label == nil { return nil }
+        let outcome = await sendNote(max(0, atSeconds), trimmed, label)
+        guard let row = outcome.row else { return outcome.problem ?? "Couldn't add note" }
+        annotations = (annotations + [row]).sorted { $0.timestampSeconds < $1.timestampSeconds }
+        actionError = nil
+        return nil
     }
 
     func delete(id: String) async {

@@ -35,6 +35,8 @@ data class ClipDetailState(
     val actionError: String? = null,
     val isOwner: Boolean = false,
     val labels: List<AnnotationLabel> = emptyList(),
+    /** Where the note in the open add-note sheet has got to. */
+    val noteSave: NoteSave = NoteSave.Editing,
 )
 
 class ClipDetailViewModel(
@@ -136,11 +138,23 @@ class ClipDetailViewModel(
         }
     }
 
-    fun addAnnotation(timestampSeconds: Float, body: String, label: AnnotationLabel?) {
+    /** A quick tag: one tap, no sheet to say anything in. */
+    fun addAnnotation(timestampSeconds: Float, body: String, label: AnnotationLabel?) =
+        add(timestampSeconds, body, label, onFailed = { message -> state.update { it.copy(actionError = message) } })
+
+    private fun add(
+        timestampSeconds: Float,
+        body: String,
+        label: AnnotationLabel?,
+        onStart: () -> Unit = {},
+        onSaved: () -> Unit = {},
+        onFailed: (String) -> Unit,
+    ) {
         if (!state.value.isOwner) return
         val trimmed = body.trim()
         if (trimmed.isEmpty() && label == null) return
         val ts = timestampSeconds.coerceAtLeast(0f)
+        onStart()
         viewModelScope.launch {
             annotations.add(clipId, ts, trimmed, label)
                 .onSuccess { row ->
@@ -150,11 +164,35 @@ class ClipDetailViewModel(
                             actionError = null,
                         )
                     }
+                    onSaved()
                 }
-                .onFailure { e ->
-                    state.update { it.copy(actionError = e.userFacingMessage("Couldn't add note")) }
-                }
+                .onFailure { e -> onFailed(e.userFacingMessage("Couldn't add note")) }
         }
+    }
+
+    /**
+     * The add-note sheet's save. The sheet stays open on the text until the server
+     * has it, so a failure is said there, where it can be tried again.
+     */
+    fun saveNote(timestampSeconds: Float, body: String, label: AnnotationLabel?) {
+        if (state.value.noteSave == NoteSave.Saving) return
+        add(
+            timestampSeconds, body, label,
+            onStart = { state.update { it.copy(noteSave = NoteSave.Saving) } },
+            onSaved = { state.update { if (it.noteSave == NoteSave.Saving) it.copy(noteSave = NoteSave.Saved) else it } },
+            onFailed = { message ->
+                state.update {
+                    // Closed meanwhile: only the screen under it is left to say so.
+                    if (it.noteSave == NoteSave.Saving) it.copy(noteSave = NoteSave.Failed(message))
+                    else it.copy(actionError = message)
+                }
+            },
+        )
+    }
+
+    /** The add-note sheet has gone, saved or not. */
+    fun closeNote() {
+        state.update { it.copy(noteSave = NoteSave.Editing) }
     }
 
     fun deleteAnnotation(id: String) {

@@ -283,6 +283,64 @@ class ClipDetailViewModelTest {
     }
 
     @Test
+    fun a_note_is_saved_only_once_the_server_has_it() = runTest {
+        val (vm, _, _, _) = setup()
+        advanceUntilIdle()
+
+        vm.saveNote(1f, "x", null)
+        vm.state.value.noteSave shouldBe NoteSave.Saving
+        advanceUntilIdle()
+
+        vm.state.value.noteSave shouldBe NoteSave.Saved
+        vm.state.value.annotations.map { it.body } shouldBe listOf("x")
+    }
+
+    @Test
+    fun a_note_that_did_not_save_says_so_to_the_sheet_still_holding_it() = runTest {
+        val (vm, _, _, ann) = setup()
+        ann.addError = RuntimeException("boom")
+        advanceUntilIdle()
+
+        vm.saveNote(1f, "x", null)
+        advanceUntilIdle()
+
+        vm.state.value.noteSave shouldBe NoteSave.Failed("boom")
+        // Said in the sheet. The snackbar is behind it.
+        vm.state.value.actionError shouldBe null
+
+        ann.addError = null
+        vm.saveNote(1f, "x", null)
+        advanceUntilIdle()
+        vm.state.value.noteSave shouldBe NoteSave.Saved
+    }
+
+    @Test
+    fun a_note_that_fails_after_its_sheet_was_closed_is_still_reported() = runTest {
+        val (vm, _, _, ann) = setup()
+        ann.addError = RuntimeException("boom")
+        advanceUntilIdle()
+
+        vm.saveNote(1f, "x", null)
+        vm.closeNote()
+        advanceUntilIdle()
+
+        vm.state.value.noteSave shouldBe NoteSave.Editing
+        vm.state.value.actionError shouldBe "boom"
+    }
+
+    @Test
+    fun a_second_tap_on_add_does_not_send_the_note_twice() = runTest {
+        val (vm, _, _, ann) = setup()
+        advanceUntilIdle()
+
+        vm.saveNote(1f, "x", null)
+        vm.saveNote(1f, "x", null)
+        advanceUntilIdle()
+
+        ann.added.size shouldBe 1
+    }
+
+    @Test
     fun deleteAnnotation_removes_from_state() = runTest {
         val a1 = RallyAnnotation("a1", "c1", 1f, "one", createdAt = Instant.parse("2026-05-04T12:00:00Z"))
         val a2 = RallyAnnotation("a2", "c1", 2f, "two", createdAt = Instant.parse("2026-05-04T12:00:00Z"))

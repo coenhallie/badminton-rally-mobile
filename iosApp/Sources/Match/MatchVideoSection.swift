@@ -84,7 +84,9 @@ struct MatchVideoSection: View {
             AddAnnotationSheet(
                 labels: model.labels,
                 onAdd: { label, body in
+                    // Into this phone's own store, which has it at once.
                     model.add(label: label, body: body, atSeconds: item.timestamp)
+                    return nil
                 }
             )
         }
@@ -239,9 +241,4 @@ private enum NotesHeaderMetrics {
 /// margin above and below, which is what the list gave these rows before.
 private enum NoteRow {
     static let insets = EdgeInsets(top: 11, leading: VolleyaGutter.page, bottom: 11, trailing: VolleyaGutter.page)
-}
-
-private struct AddSheetItem: Identifiable {
-    let timestamp: Float
-    let id = UUID()
 }

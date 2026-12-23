@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +51,7 @@ import androidx.media3.common.Player
 import com.badmintontracker.android.clipdetail.AddAnnotationSheet
 import com.badmintontracker.android.clipdetail.FullscreenLabels
 import com.badmintontracker.android.clipdetail.LabelBadge
+import com.badmintontracker.android.clipdetail.NoteSave
 import com.badmintontracker.android.clipdetail.PlaybackErrorOverlay
 import com.badmintontracker.android.clipdetail.PlaybackSettingsSheet
 import com.badmintontracker.android.clipdetail.ReplayLabelRow
@@ -120,7 +122,8 @@ fun MatchVideoSection(
     val labelOptions by vm.labelOptions.collectAsStateWithLifecycle()
     val labelErrorMessage by vm.errorMessage.collectAsStateWithLifecycle()
     val player = remember { frameExactPlayer(ctx) }
-    var addDialog by remember { mutableStateOf<Float?>(null) }
+    var addDialog by rememberSaveable { mutableStateOf<Float?>(null) }
+    var noteSave by remember { mutableStateOf<NoteSave>(NoteSave.Editing) }
     var pendingDelete by remember { mutableStateOf<LocalAnnotation?>(null) }
     var playbackError by remember { mutableStateOf<String?>(null) }
 
@@ -324,10 +327,15 @@ fun MatchVideoSection(
     addDialog?.let { ts ->
         AddAnnotationSheet(
             labels = labelOptions,
-            onDismiss = { addDialog = null },
-            onConfirm = { body, label ->
-                vm.addAnnotation(ts, body, label)
+            save = noteSave,
+            onDismiss = {
                 addDialog = null
+                noteSave = NoteSave.Editing
+            },
+            onConfirm = { body, label ->
+                // Into this phone's own store, which has it at once.
+                vm.addAnnotation(ts, body, label)
+                noteSave = NoteSave.Saved
             },
         )
     }

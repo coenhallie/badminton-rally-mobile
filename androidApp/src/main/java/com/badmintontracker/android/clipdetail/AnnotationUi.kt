@@ -36,10 +36,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.badmintontracker.android.ui.components.CourtsideHeading
+import com.badmintontracker.android.ui.components.ErrorBanner
 import com.badmintontracker.android.ui.components.VolleyaButton
 import com.badmintontracker.android.ui.components.VolleyaButtonVariant
 import com.badmintontracker.android.ui.components.courtsideContentWidth
@@ -124,19 +127,35 @@ internal fun AnnotationRow(
     }
 }
 
+/** Where the note in an [AddAnnotationSheet] has got to. */
+sealed interface NoteSave {
+    data object Editing : NoteSave
+    data object Saving : NoteSave
+    data class Failed(val message: String) : NoteSave
+    data object Saved : NoteSave
+}
+
+/**
+ * Picks a label for a note and takes its text. Closes itself once [save] is
+ * [NoteSave.Saved] and stays open on the text until then, so a note that could not
+ * be saved is still there to be added again.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun AddAnnotationSheet(
     labels: List<AnnotationLabel>,
+    save: NoteSave,
     onDismiss: () -> Unit,
     onConfirm: (body: String, label: AnnotationLabel?) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    var body by remember { mutableStateOf("") }
-    var label by remember { mutableStateOf<AnnotationLabel?>(null) }
+    var body by rememberSaveable { mutableStateOf("") }
+    var labelId by rememberSaveable { mutableStateOf<String?>(null) }
+    val label = labels.firstOrNull { it.id == labelId }
     var hiding by remember { mutableStateOf(false) }
-    val canAdd = !hiding && (label != null || body.isNotBlank())
+    val saving = save == NoteSave.Saving || save == NoteSave.Saved
+    val canAdd = !hiding && !saving && (label != null || body.isNotBlank())
 
     fun hideThen(action: () -> Unit) {
         if (hiding) return
@@ -144,6 +163,12 @@ internal fun AddAnnotationSheet(
         scope.launch { sheetState.hide() }.invokeOnCompletion {
             if (!sheetState.isVisible) action() else hiding = false
         }
+    }
+
+    LaunchedEffect(save) {
+        if (save != NoteSave.Saved) return@LaunchedEffect
+        // A drag that interrupts the slide must not leave a saved note open.
+        try { sheetState.hide() } finally { onDismiss() }
     }
 
     ModalBottomSheet(
@@ -173,7 +198,7 @@ internal fun AddAnnotationSheet(
                     LabelChip(
                         label = candidate,
                         selected = label?.id == candidate.id,
-                        onClick = { label = if (label?.id == candidate.id) null else candidate },
+                        onClick = { if (!saving) labelId = candidate.id.takeIf { it != label?.id } },
                     )
                 }
             }
@@ -181,15 +206,20 @@ internal fun AddAnnotationSheet(
             OutlinedTextField(
                 value = body,
                 onValueChange = { body = it },
+                // Read only rather than disabled, which would drop the keyboard
+                // and move the sheet under a coach about to try again.
+                readOnly = saving,
                 placeholder = { Text("Note (optional)") },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            if (save is NoteSave.Failed) ErrorBanner(save.message)
+
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 VolleyaButton(text = "Cancel", onClick = { hideThen { onDismiss() } }, variant = VolleyaButtonVariant.Secondary)
                 Spacer(Modifier.width(8.dp))
-                VolleyaButton(text = "Add", onClick = { hideThen { onConfirm(body, label) } }, enabled = canAdd)
+                VolleyaButton(text = "Add", onClick = { onConfirm(body, label) }, enabled = canAdd, loading = saving)
             }
         }
     }
