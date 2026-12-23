@@ -48,7 +48,27 @@ object RawInferenceCodec {
     const val VERSION_OFFSET: Int = 4
     const val TOTAL_FRAMES_OFFSET: Int = 16
 
+    /** The whole stream in one array. For a match, prefer [write]: this is 42 to 81 MB of it. */
     fun encode(inference: RawInference): ByteArray {
+        val total = validatedSize(inference)
+        require(total <= Int.MAX_VALUE.toLong()) {
+            "RawInference stream exceeds maximum array size ($total bytes)"
+        }
+        val out = Writer(ByteArray(total.toInt()))
+        write(inference, out)
+        return out.toByteArray()
+    }
+
+    /** The same stream handed to [sink] in pieces: the first `count` bytes of an array that is used again. */
+    fun write(inference: RawInference, sink: (bytes: ByteArray, count: Int) -> Unit) {
+        validatedSize(inference)
+        val out = Writer(ByteArray(PIECE_BYTES), sink)
+        write(inference, out)
+        out.flush()
+    }
+
+    /** How long the stream will be. Throws on an inference that cannot be written. */
+    private fun validatedSize(inference: RawInference): Long {
         val modelVersionBytes = inference.header.modelVersion.encodeToByteArray()
         var totalBytes = 4L + 4L + 8L + 4L + 4L + 4L + 4L + modelVersionBytes.size.toLong() + 4L
         for (f in inference.frames) {
@@ -74,11 +94,12 @@ object RawInferenceCodec {
             require(it.size == inference.frames.size) { "${it.size} content times for ${inference.frames.size} frames" }
             totalBytes += it.size.toLong() * 8L
         }
-        require(totalBytes <= Int.MAX_VALUE.toLong()) {
-            "RawInference stream exceeds maximum array size ($totalBytes bytes)"
-        }
+        return totalBytes
+    }
 
-        val out = Writer(totalBytes.toInt())
+    private fun write(inference: RawInference, out: Writer) {
+        val modelVersionBytes = inference.header.modelVersion.encodeToByteArray()
+        val camera = inference.camera
         out.bytes(MAGIC)
         out.int(VERSION)
         out.double(inference.header.fps)
@@ -121,11 +142,19 @@ object RawInferenceCodec {
         val clock = inference.contentTimes
         out.byte(if (clock == null) 0 else 1)
         clock?.forEach(out::double)
-        return out.toByteArray()
     }
 
-    fun decode(bytes: ByteArray): RawInference {
-        val r = Reader(bytes)
+    fun decode(bytes: ByteArray): RawInference = decode(Reader(bytes))
+
+    /**
+     * [decode] for a stream of [size] bytes that is not in memory: [source] puts up
+     * to `count` more of them into the array at `offset` and says how many it put.
+     * Zero or less means there are no more.
+     */
+    fun read(size: Long, source: (into: ByteArray, offset: Int, count: Int) -> Int): RawInference =
+        decode(Reader(size, source))
+
+    private fun decode(r: Reader): RawInference {
         val magic = r.bytes(4)
         require(magic.contentEquals(MAGIC)) {
             "not a RawInference stream: expected magic RAWI, got ${magic.decodeToString()}"
@@ -222,7 +251,7 @@ object RawInferenceCodec {
                 }
             }
         } else null
-        require(r.remaining() == 0) { "trailing bytes after RawInference stream" }
+        require(r.remaining() == 0L) { "trailing bytes after RawInference stream" }
         return RawInference(header, frames, camera, contentTimes)
     }
 
@@ -237,21 +266,37 @@ object RawInferenceCodec {
     private const val FRAME_MIN_BYTES = 4 + 8 + 1 + 4 + 4
     /** A camera sample: timestamp plus the eight written homography entries, all float64. */
     private const val CAMERA_SAMPLE_BYTES = 8 + 8 * 8
-    private class Writer(exactSize: Int) {
-        private val buf = ByteArray(exactSize)
+
+    /** How much of a stream is held at a time by [write] and [read]. */
+    private const val PIECE_BYTES = 64 * 1024
+
+    /** Fills [buf], and empties it into [sink] when it is full. Without a sink it has to be exactly large enough. */
+    private class Writer(private val buf: ByteArray, private val sink: ((ByteArray, Int) -> Unit)? = null) {
         private var size = 0
 
-        fun byte(v: Int) { buf[size++] = v.toByte() }
-
-        fun bytes(v: ByteArray) {
-            v.copyInto(buf, size); size += v.size
+        private fun room(n: Int) {
+            if (sink != null && size + n > buf.size) flush()
         }
 
+        fun flush() {
+            if (size > 0) sink?.invoke(buf, size)
+            size = 0
+        }
+
+        fun byte(v: Int) {
+            room(1)
+            buf[size++] = v.toByte()
+        }
+
+        fun bytes(v: ByteArray) = v.forEach { byte(it.toInt()) }
+
         fun int(v: Int) {
+            room(4)
             for (i in 0 until 4) buf[size++] = ((v ushr (8 * i)) and 0xFF).toByte()
         }
 
         fun long(v: Long) {
+            room(8)
             for (i in 0 until 8) buf[size++] = ((v ushr (8 * i)) and 0xFF).toByte()
         }
 
@@ -269,22 +314,50 @@ object RawInferenceCodec {
         }
     }
 
-    private class Reader(private val buf: ByteArray) {
+    /** Reads [total] bytes: all of them in [buf] already, or a piece at a time from [source]. */
+    private class Reader private constructor(
+        private val buf: ByteArray,
+        private var limit: Int,
+        private val total: Long,
+        private val source: ((ByteArray, Int, Int) -> Int)?,
+    ) {
+        constructor(bytes: ByteArray) : this(bytes, bytes.size, bytes.size.toLong(), null)
+        constructor(size: Long, source: (ByteArray, Int, Int) -> Int) :
+            this(ByteArray(minOf(size, PIECE_BYTES.toLong()).toInt()), 0, size, source)
+
         private var pos = 0
+
+        /** Bytes of the stream not consumed yet, whether they are in [buf] or not. */
+        private var left = total
 
         // Every read goes through this. A truncated stream must fail loudly:
         // decoding a half-written file into a plausible shorter video would
         // move every rally boundary with nothing reporting why.
         private fun take(n: Int): Int {
-            // n against what is LEFT, not pos + n against the size: that sum wraps
-            // negative for a large n, and a wrapped sum passes.
-            require(n >= 0 && n <= buf.size - pos) {
-                "truncated RawInference stream: wanted $n bytes at $pos, have ${buf.size}"
-            }
+            // n against what is LEFT, not the position + n against the size: that
+            // sum wraps negative for a large n, and a wrapped sum passes.
+            require(n >= 0 && n <= left) { truncated("wanted $n bytes") }
+            if (limit - pos < n) refill(n)
             val at = pos
             pos += n
+            left -= n
             return at
         }
+
+        /** Moves the unread rest to the front of [buf] and reads on until [n] bytes are there. */
+        private fun refill(n: Int) {
+            buf.copyInto(buf, 0, pos, limit)
+            limit -= pos
+            pos = 0
+            while (limit < n) {
+                val got = source?.invoke(buf, limit, buf.size - limit) ?: 0
+                require(got > 0) { truncated("the source ended") }
+                limit += got
+            }
+        }
+
+        private fun truncated(what: String) =
+            "truncated RawInference stream: $what at ${total - left}, have $total"
 
         /**
          * A count of records that follow, each at least [minRecordBytes] long.
@@ -296,9 +369,8 @@ object RawInferenceCodec {
          */
         fun count(minRecordBytes: Int): Int {
             val n = int()
-            require(n >= 0 && n.toLong() * minRecordBytes <= buf.size - pos) {
-                "truncated RawInference stream: $n records of at least $minRecordBytes bytes " +
-                    "claimed at $pos, have ${buf.size}"
+            require(n >= 0 && n.toLong() * minRecordBytes <= left) {
+                truncated("$n records of at least $minRecordBytes bytes claimed")
             }
             return n
         }
@@ -306,8 +378,9 @@ object RawInferenceCodec {
         fun byte(): Byte = buf[take(1)]
 
         fun bytes(n: Int): ByteArray {
-            val at = take(n)
-            return buf.copyOfRange(at, at + n)
+            require(n in 0..left) { truncated("wanted $n bytes") }
+            // One at a time: the one text in a stream may be longer than a piece.
+            return ByteArray(n) { byte() }
         }
 
         fun int(): Int {
@@ -343,6 +416,6 @@ object RawInferenceCodec {
         }
 
         /** Bytes not yet consumed, for the trailing-bytes check at the end of [decode]. */
-        fun remaining(): Int = buf.size - pos
+        fun remaining(): Long = left
     }
 }
