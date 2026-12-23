@@ -696,4 +696,85 @@ class ScoringViewModelTest {
         vm.state.value.match!!.moments.single().comment shouldBe "tight"
         repo.get(id)!!.status shouldBe ScoreLogStatus.UNBOUND
     }
+
+    @Test
+    fun leaving_the_app_saves_the_note_being_typed() = runTest(dispatcher) {
+        // Android can end the process in the background, and does it without a word.
+        val (repo, id, vm) = fixture()
+        vm.score(Side.HOME)
+        vm.setNoteText(0, "net cord ")
+        vm.saveDrafts()
+        repo.get(id)!!.state().points[0].comment shouldBe "net cord"
+    }
+
+    @Test
+    fun a_note_continued_after_coming_back_is_saved_again() = runTest(dispatcher) {
+        val (repo, id, vm) = fixture()
+        vm.score(Side.HOME)
+        vm.setNoteText(0, "net cord")
+        vm.saveDrafts()
+        vm.setNoteText(0, "net cord, lucky")
+        vm.commitNote()
+        repo.get(id)!!.state().points[0].comment shouldBe "net cord, lucky"
+    }
+
+    @Test
+    fun a_note_that_ends_as_it_was_adds_nothing_to_the_log() = runTest(dispatcher) {
+        val (repo, id, vm) = fixture()
+        vm.score(Side.HOME)
+        vm.setNoteText(0, "net cord")
+        vm.commitNote()
+        val events = repo.get(id)!!.events
+        vm.setNoteText(0, "net cord")
+        vm.saveDrafts()
+        repo.get(id)!!.events shouldBe events
+        repo.get(id)!!.state().points[0].comment shouldBe "net cord"
+    }
+
+    @Test
+    fun leaving_the_app_saves_the_moment_being_written() = runTest(dispatcher) {
+        val (repo, id, vm) = fixture()
+        vm.openMomentDraft()
+        vm.setMomentDraftText("tight")
+        vm.saveDrafts()
+        repo.get(id)!!.state().moments.single().comment shouldBe "tight"
+    }
+
+    @Test
+    fun leaving_the_app_leaves_an_empty_composer_open() = runTest(dispatcher) {
+        val (_, _, vm) = fixture()
+        vm.openMomentDraft()
+        vm.saveDrafts()
+        advanceUntilIdle()
+        vm.state.value.momentDraft.shouldNotBeNull()
+        vm.state.value.match!!.moments.shouldBeEmpty()
+    }
+
+    @Test
+    fun a_rally_undone_with_its_note_open_comes_back_with_the_note() = runTest(dispatcher) {
+        val (_, _, vm) = fixture()
+        vm.score(Side.HOME)
+        advanceUntilIdle()
+        vm.setNoteText(0, "net cord")
+        vm.undo()
+        vm.commitNote()   // the field going away with its rally
+        vm.reverseNotice()
+        advanceUntilIdle()
+        vm.state.value.match!!.points.single().comment shouldBe "net cord"
+    }
+
+    @Test
+    fun redo_still_works_with_a_note_open_on_the_rally_before() = runTest(dispatcher) {
+        // Saving the note changes the log, which would retire the Redo.
+        val (_, _, vm) = fixture()
+        vm.score(Side.HOME)
+        vm.score(Side.AWAY)
+        vm.undo()
+        vm.setNoteText(0, "net cord")
+        vm.reverseNotice()
+        advanceUntilIdle()
+        val points = vm.state.value.match!!.points
+        points.size shouldBe 2
+        points[0].comment shouldBe "net cord"
+    }
 }

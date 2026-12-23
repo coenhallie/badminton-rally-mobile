@@ -33,6 +33,9 @@ final class ScoringModel {
     /// The open moment composer. Only ever open while `target` is moments.
     private(set) var momentDraft: MomentDraft? = nil
 
+    /// The rally note being typed, not saved yet. Nothing draws it.
+    @ObservationIgnored private var note: (ordinal: Int, text: String)? = nil
+
     /// The strip's last notice, until its action is taken or it times out.
     private var lastNotice: BoardNotice? = nil
 
@@ -163,7 +166,7 @@ final class ScoringModel {
 
     /// One tap. The tag row follows to the rally just played.
     func score(_ side: Side) {
-        commitMomentDraft()
+        commitOpenFields()
         scorer.score(side: side)
         lastNotice = nil
         readStore()
@@ -233,6 +236,33 @@ final class ScoringModel {
         readStore()
     }
 
+    /// Kept here so undo and leaving the app can save it; the field reads its own copy.
+    func setNoteText(ordinal: Int, text: String) {
+        note = (ordinal, text)
+    }
+
+    /// Saves the note being typed, once, when its field goes away or something is
+    /// about to change the log under it. One that says what the rally already says
+    /// is not written.
+    func commitNote() {
+        guard let open = note else { return }
+        note = nil
+        let trimmed = open.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed != (point(at: open.ordinal)?.comment ?? "") { setComment(ordinal: open.ordinal, text: trimmed) }
+    }
+
+    /// The app is leaving the screen, and iOS may end it there. What is being typed
+    /// goes into the log now. A composer with nothing in it stays open.
+    func saveDrafts() {
+        commitNote()
+        if momentDraft?.isEmpty == false { commitMomentDraft() }
+    }
+
+    private func commitOpenFields() {
+        commitNote()
+        commitMomentDraft()
+    }
+
     /// The details editor's save: the name, the format and who played, in one
     /// write. Nil once saved, or the sentence saying why not (a profile on a
     /// doubles match), with nothing written, so the editor stays open on it.
@@ -253,7 +283,7 @@ final class ScoringModel {
     /// Takes back the last rally. The tag row goes back to the rally before it, so
     /// the board looks exactly as it did the moment that rally was scored.
     func undo() {
-        commitMomentDraft()
+        commitOpenFields()
         guard let taken = scorer.undo() else { return }
         lastNotice = BoardNotice.RallyUndone(undone: taken)
         readStore()
@@ -266,12 +296,12 @@ final class ScoringModel {
         lastNotice = nil
         scorer.reverse(notice: notice)
         readStore()
-        // Redo moves the row onto the rally it put back, so an open composer is
+        // Redo moves the row onto the rally it put back, so an open field is
         // saved as it would be by a score tap. Saved after the redo, not before:
         // saving changes the log, which would retire the Redo. Undoing a moment
         // leaves the row on moments, and the composer open.
         if notice is BoardNotice.RallyUndone {
-            commitMomentDraft()
+            commitOpenFields()
             pendingTagOrdinal = lastOrdinal
         }
     }
@@ -283,7 +313,7 @@ final class ScoringModel {
 
     /// A correction has no individual rally to tag. The row can still log moments.
     func editScore(home: Int, away: Int, nextServer: Side?) {
-        commitMomentDraft()
+        commitOpenFields()
         guard scorer.editScore(home: Int32(home), away: Int32(away), nextServer: nextServer) else { return }
         lastNotice = nil
         readStore()
@@ -291,7 +321,7 @@ final class ScoringModel {
     }
 
     func resetCurrentGame() {
-        commitMomentDraft()
+        commitOpenFields()
         scorer.resetCurrentGame()
         lastNotice = nil
         pendingTagOrdinal = nil
@@ -299,7 +329,7 @@ final class ScoringModel {
     }
 
     func finish() {
-        commitMomentDraft()
+        commitOpenFields()
         scorer.finish()
         lastNotice = nil
         pendingTagOrdinal = nil

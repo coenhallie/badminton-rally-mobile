@@ -631,4 +631,74 @@ final class ScoringModelTests: XCTestCase {
         XCTAssertEqual(model.match?.moments.first?.comment, "tight")
         XCTAssertEqual(repo.get(id: id)?.status, .unbound)
     }
+
+    func testLeavingTheAppSavesTheNoteBeingTyped() {
+        // iOS can end the process in the background, and does it without a word.
+        let (repo, id, model) = fixture()
+        model.score(.home)
+        model.setNoteText(ordinal: 0, text: "net cord ")
+        model.saveDrafts()
+        XCTAssertEqual(repo.get(id: id)?.state().points.first?.comment, "net cord")
+    }
+
+    func testANoteContinuedAfterComingBackIsSavedAgain() {
+        let (repo, id, model) = fixture()
+        model.score(.home)
+        model.setNoteText(ordinal: 0, text: "net cord")
+        model.saveDrafts()
+        model.setNoteText(ordinal: 0, text: "net cord, lucky")
+        model.commitNote()
+        XCTAssertEqual(repo.get(id: id)?.state().points.first?.comment, "net cord, lucky")
+    }
+
+    func testANoteThatEndsAsItWasAddsNothingToTheLog() {
+        let (repo, id, model) = fixture()
+        model.score(.home)
+        model.setNoteText(ordinal: 0, text: "net cord")
+        model.commitNote()
+        let events = repo.get(id: id)?.events.count
+        model.setNoteText(ordinal: 0, text: "net cord")
+        model.saveDrafts()
+        XCTAssertEqual(repo.get(id: id)?.events.count, events)
+        XCTAssertEqual(repo.get(id: id)?.state().points.first?.comment, "net cord")
+    }
+
+    func testLeavingTheAppSavesTheMomentBeingWritten() {
+        let (repo, id, model) = fixture()
+        model.openMomentDraft()
+        model.setMomentDraftText("tight")
+        model.saveDrafts()
+        XCTAssertEqual(repo.get(id: id)?.state().moments.first?.comment, "tight")
+    }
+
+    func testLeavingTheAppLeavesAnEmptyComposerOpen() {
+        let (_, _, model) = fixture()
+        model.openMomentDraft()
+        model.saveDrafts()
+        XCTAssertNotNil(model.momentDraft)
+        XCTAssertEqual(model.match?.moments.count, 0)
+    }
+
+    func testARallyUndoneWithItsNoteOpenComesBackWithTheNote() {
+        let (_, _, model) = fixture()
+        model.score(.home)
+        model.setNoteText(ordinal: 0, text: "net cord")
+        model.undo()
+        model.commitNote()   // the field going away with its rally
+        model.reverseNotice()
+        XCTAssertEqual(model.match?.points.count, 1)
+        XCTAssertEqual(model.match?.points.first?.comment, "net cord")
+    }
+
+    func testRedoStillWorksWithANoteOpenOnTheRallyBefore() {
+        // Saving the note changes the log, which would retire the Redo.
+        let (_, _, model) = fixture()
+        model.score(.home)
+        model.score(.away)
+        model.undo()
+        model.setNoteText(ordinal: 0, text: "net cord")
+        model.reverseNotice()
+        XCTAssertEqual(model.match?.points.count, 2)
+        XCTAssertEqual(model.match?.points.first?.comment, "net cord")
+    }
 }

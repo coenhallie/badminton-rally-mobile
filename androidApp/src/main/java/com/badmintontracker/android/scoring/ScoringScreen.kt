@@ -85,6 +85,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlin.coroutines.EmptyCoroutineContext
@@ -176,6 +178,8 @@ fun ScoringScreen(
         previousMilestoneKey = milestoneKey
     }
 
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.saveDrafts() }
+
     // Keyed on the notice rather than its words, so a second notice with the same
     // words still gets its full time.
     LaunchedEffect(state.notice) {
@@ -245,7 +249,8 @@ fun ScoringScreen(
             noteOpen = noteOpen,
             onToggleTag = vm::toggleTag,
             onMomentLabel = vm::tapMomentLabel,
-            onSetComment = vm::setComment,
+            onNoteText = vm::setNoteText,
+            onNoteClose = vm::commitNote,
             onNote = {
                 when {
                     state.target is BoardTarget.Rally -> noteOpen = !noteOpen
@@ -705,7 +710,8 @@ private fun ControlBar(
     noteOpen: Boolean,
     onToggleTag: (Int, AnnotationLabel) -> Unit,
     onMomentLabel: (AnnotationLabel) -> Unit,
-    onSetComment: (Int, String) -> Unit,
+    onNoteText: (Int, String) -> Unit,
+    onNoteClose: () -> Unit,
     onNote: () -> Unit,
     onDraftText: (String) -> Unit,
     onDraftClose: () -> Unit,
@@ -779,15 +785,11 @@ private fun ControlBar(
                 }
             } else if (noteOpen && point != null) {
                 val ordinal = point.ordinal
-                val original = remember(ordinal) { point.comment.orEmpty() }
-                var text by remember(ordinal) { mutableStateOf(original) }
-                // Committed once, when the field goes away - the note moves to
-                // another rally, the row closes, or the screen leaves. Committing
-                // per keystroke would append one log entry per character to a log
-                // that is stored and synced whole.
-                DisposableEffect(ordinal) {
-                    onDispose { if (text != original) onSetComment(ordinal, text) }
-                }
+                var text by remember(ordinal) { mutableStateOf(point.comment.orEmpty()) }
+                // Saved when the field goes away - the note moves to another
+                // rally, the row closes, or the screen leaves. The view model
+                // holds the text meanwhile, for what cannot wait for that.
+                DisposableEffect(ordinal) { onDispose { onNoteClose() } }
                 // Focused as it opens. Opening the note is already a deliberate
                 // detour from scoring; making the coach tap twice to start typing
                 // is the kind of thing that gets the feature abandoned.
@@ -795,7 +797,7 @@ private fun ControlBar(
                 LaunchedEffect(ordinal) { focus.requestFocus() }
                 OutlinedTextField(
                     value = text,
-                    onValueChange = { text = it },
+                    onValueChange = { text = it; onNoteText(ordinal, it) },
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     singleLine = true,
                     placeholder = { Text("Note on this rally") },

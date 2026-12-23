@@ -94,6 +94,11 @@ class ScoringViewModel(
     private val draft = MutableStateFlow<MomentDraft?>(null)
     private val lastNotice = MutableStateFlow<BoardNotice?>(null)
 
+    /** The rally note being typed, not saved yet. */
+    private var note: RallyNote? = null
+
+    private class RallyNote(val ordinal: Int, val text: String)
+
     /**
      * Eager rather than [SharingStarted.WhileSubscribed], unlike the list screens.
      * A tap has to be recorded whether or not the composition happens to be
@@ -167,7 +172,7 @@ class ScoringViewModel(
 
     /** One tap. The tag row follows to the rally just played. */
     fun score(side: Side) {
-        commitMomentDraft()
+        commitOpenFields()
         scorer.score(side)
         lastNotice.value = null
         pending.value = lastOrdinal()
@@ -229,6 +234,37 @@ class ScoringViewModel(
         scorer.tagPoint(ordinal, point.tags, text.trim().ifEmpty { null })
     }
 
+    /** Kept here so undo and leaving the app can save it; the field reads its own copy. */
+    fun setNoteText(ordinal: Int, text: String) {
+        note = RallyNote(ordinal, text)
+    }
+
+    /**
+     * Saves the note being typed, once, when its field goes away or something is
+     * about to change the log under it. Not per keystroke: each save appends to a
+     * log that is stored and synced whole. So one that says what the rally already
+     * says is not written.
+     */
+    fun commitNote() {
+        val open = note ?: return
+        note = null
+        if (open.text.trim() != pointAt(open.ordinal)?.comment.orEmpty()) setComment(open.ordinal, open.text)
+    }
+
+    /**
+     * The app is leaving the screen, and Android may end it there. What is being
+     * typed goes into the log now. A composer with nothing in it stays open.
+     */
+    fun saveDrafts() {
+        commitNote()
+        if (draft.value?.isEmpty == false) commitMomentDraft()
+    }
+
+    private fun commitOpenFields() {
+        commitNote()
+        commitMomentDraft()
+    }
+
     /**
      * The details editor's save: the name, the format and who played, in the one
      * write to the log. Null once saved, or the sentence for a combination the
@@ -251,7 +287,7 @@ class ScoringViewModel(
      * the board looks exactly as it did the moment that rally was scored.
      */
     fun undo() {
-        commitMomentDraft()
+        commitOpenFields()
         lastNotice.value = BoardNotice.RallyUndone(scorer.undo() ?: return)
         pending.value = lastOrdinal()
     }
@@ -261,12 +297,12 @@ class ScoringViewModel(
         val notice = lastNotice.value ?: return
         lastNotice.value = null
         scorer.reverse(notice)
-        // Redo moves the row onto the rally it put back, so an open composer is
+        // Redo moves the row onto the rally it put back, so an open field is
         // saved as it would be by a score tap. Saved after the redo, not before:
         // saving changes the log, which would retire the Redo. Undoing a moment
         // leaves the row on moments, and the composer open.
         if (notice is BoardNotice.RallyUndone) {
-            commitMomentDraft()
+            commitOpenFields()
             pending.value = lastOrdinal()
         }
     }
@@ -278,21 +314,21 @@ class ScoringViewModel(
 
     /** A correction has no individual rally to tag. The row can still log moments. */
     fun editScore(home: Int, away: Int, nextServer: Side?) {
-        commitMomentDraft()
+        commitOpenFields()
         if (!scorer.editScore(home, away, nextServer)) return
         lastNotice.value = null
         pending.value = lastOrdinal()
     }
 
     fun resetCurrentGame() {
-        commitMomentDraft()
+        commitOpenFields()
         scorer.resetCurrentGame()
         lastNotice.value = null
         pending.value = null
     }
 
     fun finish() {
-        commitMomentDraft()
+        commitOpenFields()
         scorer.finish()
         lastNotice.value = null
         pending.value = null

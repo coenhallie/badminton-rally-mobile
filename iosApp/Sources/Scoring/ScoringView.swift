@@ -48,6 +48,7 @@ struct ScoringView: View {
     @State private var editingDetails = false
     @State private var editingScore = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
 
     // Fires on the transition to un-scoreable, from either exit: the last point
     // the rules allow, and "Finish match" in the menu. The rule is shared with
@@ -89,6 +90,9 @@ struct ScoringView: View {
         // any upload or analysis still running. `RootView` is the one writer.
         .onAppear { keepAwake?.boardAppeared(boardId) }
         .onDisappear { keepAwake?.boardDisappeared(boardId) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { model?.saveDrafts() }
+        }
     }
 
     @ViewBuilder
@@ -560,7 +564,8 @@ struct ScoringView: View {
                 NoteField(
                     ordinal: ordinal,
                     original: point.comment ?? "",
-                    onCommit: { model.setComment(ordinal: ordinal, text: $0) },
+                    onText: { model.setNoteText(ordinal: ordinal, text: $0) },
+                    onCommit: { model.commitNote() },
                     onClose: { noteOpen = false }
                 )
                 .padding(.horizontal, 8)
@@ -851,50 +856,45 @@ private struct MomentNoteField: View {
     }
 }
 
-/// The note on one rally, committed once when the field goes away rather than per
-/// keystroke. `tagPoint` appends, so typing straight through would add one log
-/// entry per character to a log that is stored and synced whole.
-private struct NoteField: View {
+/// The note on one rally. Pushes its text to the model as it is typed, so undo and
+/// leaving the app can save it, and is saved once, when the field goes away.
+///
+/// A field of its own per rally: the row moves on to the next rally with the note
+/// still open, and a field that stayed would take the first rally's text with it.
+struct NoteField: View {
     let ordinal: Int
     let original: String
-    let onCommit: (String) -> Void
+    let onText: (String) -> Void
+    let onCommit: () -> Void
     let onClose: () -> Void
 
-    @State private var draft: String
-    @State private var committed = false
-    @FocusState private var focused: Bool
-
-    init(ordinal: Int, original: String, onCommit: @escaping (String) -> Void, onClose: @escaping () -> Void) {
-        self.ordinal = ordinal
-        self.original = original
-        self.onCommit = onCommit
-        self.onClose = onClose
-        _draft = State(initialValue: original)
-    }
-
     var body: some View {
-        TextField("Note on this rally", text: $draft)
-            .textFieldStyle(.roundedBorder)
-            .focused($focused)
-            .submitLabel(.done)
-            .onSubmit {
-                commitIfNeeded()
-                onClose()
-            }
+        Field(text: original, onText: onText, onCommit: onCommit, onClose: onClose)
             .id(ordinal)
-            // Focused as it opens. Opening the note is already a deliberate detour
-            // from scoring; making the coach tap twice to start typing is the kind
-            // of thing that gets the feature abandoned.
-            .onAppear {
-                committed = false
-                focused = true
-            }
-            .onDisappear { commitIfNeeded() }
     }
 
-    private func commitIfNeeded() {
-        guard !committed else { return }
-        committed = true
-        if draft != original { onCommit(draft) }
+    private struct Field: View {
+        @State var text: String
+        let onText: (String) -> Void
+        let onCommit: () -> Void
+        let onClose: () -> Void
+        @FocusState private var focused: Bool
+
+        var body: some View {
+            TextField("Note on this rally", text: $text)
+                .textFieldStyle(.roundedBorder)
+                .focused($focused)
+                .submitLabel(.done)
+                .onSubmit {
+                    onCommit()
+                    onClose()
+                }
+                .onChange(of: text) { _, new in onText(new) }
+                // Focused as it opens. Opening the note is already a deliberate detour
+                // from scoring; making the coach tap twice to start typing is the kind
+                // of thing that gets the feature abandoned.
+                .onAppear { focused = true }
+                .onDisappear { onCommit() }
+        }
     }
 }
